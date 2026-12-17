@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConnectionDTO, ConsoleEvent, SshCredentialDTO, SshProfileDTO, DashboardDTO, InventoryDTO, IpcResult, IvmApi, VmDetailsDTO } from '@ivm/shared';
+import type { ConnectionDTO, ConsoleEvent, SshCredentialDTO, SshProfileDTO, SshSystemInfoDTO, DashboardDTO, InventoryDTO, IpcResult, IvmApi, VmDetailsDTO } from '@ivm/shared';
 import { App } from './App';
 
 const rfbs = vi.hoisted(() => [] as Array<Record<string, any>>); // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -72,6 +72,11 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
     probeSshHostKey: vi.fn(async () => okR({ profileId: 'p1', fingerprint: 'SHA256:abc', keyType: 'ssh-ed25519', trust: 'pending' as const, previousFingerprint: null })),
     trustSshHostKey: vi.fn(async () => okR(sshP())),
     openSsh: vi.fn(async () => okR({ id: 's1', title: 'ubuntu@192.168.1.20' })),
+    getSshSystemInfo: vi.fn(async () => okR<SshSystemInfoDTO>({
+      hostname: 'ubuntu-web01', operatingSystem: 'Ubuntu 24.04.3 LTS', kernel: '6.8.0-90-generic', architecture: 'x86_64',
+      cpuModel: 'Intel Xeon E5-2670', cpuCores: 8, memoryTotalBytes: 17179869184, memoryAvailableBytes: 8589934592,
+      rootTotalBytes: 107374182400, rootAvailableBytes: 53687091200, uptimeSeconds: 93784,
+    })),
     listSshCredentials: vi.fn(async () => okR<SshCredentialDTO[]>([])),
     createSshCredential: vi.fn(async () => okR<SshCredentialDTO>({ id: 'cred1', label: 'Ubuntu admin', username: 'ubuntu', authType: 'password', hasPassphrase: false, updatedAt: '' })),
     updateSshCredential: vi.fn(async () => okR<SshCredentialDTO>({ id: 'cred1', label: 'Ubuntu admin', username: 'ubuntu', authType: 'password', hasPassphrase: false, updatedAt: '' })),
@@ -130,6 +135,27 @@ describe('App', () => {
       await user.click(within(top).getByRole('button', { name: 'Virtualização' }));
       expect(await screen.findByRole('navigation', { name: 'Navegação principal' })).toBeTruthy();
     });
+    it('exibe dados reais do sistema no painel do servidor e permite atualizar', async () => {
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP()])),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+
+      expect(await screen.findByRole('heading', { name: 'ubuntu-web01' })).toBeTruthy();
+      expect(await screen.findByText('Ubuntu 24.04.3 LTS')).toBeTruthy();
+      expect(screen.getByText('Intel Xeon E5-2670')).toBeTruthy();
+      expect(screen.getByText('16 GB')).toBeTruthy();
+      expect(screen.getByText('100 GB')).toBeTruthy();
+      expect(api.getSshSystemInfo).toHaveBeenCalledWith('p1');
+      expect(screen.queryByRole('button', { name: 'Conectar ao servidor' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Gerenciador de arquivos SFTP' })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: '↻ Atualizar dados' }));
+      await waitFor(() => expect(api.getSshSystemInfo).toHaveBeenCalledTimes(2));
+    });
+
     it('restaura abas independentes para alternar entre servidores SSH conectados', async () => {
       const second = sshP({ id: 'p2', name: 'Debian Server', host: '192.168.1.21', username: 'debian' });
       const api = mockApi({
