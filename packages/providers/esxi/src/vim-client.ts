@@ -1,0 +1,198 @@
+import http from 'node:http';
+import {
+  AuthenticationError, IvmError, PermissionError, ProviderUnavailableError, TimeoutError,
+  UnsupportedOperationError, ValidationError, VersionMismatchError,
+} from '@ivm/core';
+import { connectPinned, redactString, type Logger } from '@ivm/security';
+import { asArray, deepFind, esc, get, isObj, parseXml, str, text, type Xml } from './xml';
+
+const MAX_RESPONSE = 32 * 1024 * 1024;
+
+export interface ServiceContent {
+  rootFolder: string; propertyCollector: string; sessionManager: string; viewManager: string;
+  fullName: string; version: string; build: string; apiVersion: string; apiType: string;
+}
+export interface MoProps { type: string; id: string; props: Record<string, unknown> }
+export interface VimClientOptions {
+  host: string; port: number; pin: string | null; timeoutMs?: number; logger?: Logger;
+}
+
+class SessionExpired extends Error {}
+
+const ENVELOPE_OPEN =
+  '<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenc="http://schemas.xmlsoap.org/soap/encoding/" ' +
+  'xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" ' +
+  'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><soapenv:Body>';
+const ENVELOPE_CLOSE = '</soapenv:Body></soapenv:Envelope>';
+
+export function mapFault(faultstring: string, detail: unknown): Error {
+  const kind = JSON.stringify(detail ?? {});
+  const msg = redactString(faultstring || 'Falha desconhecida');
+  if (/InvalidLogin/.test(kind)) return new AuthenticationError('Usuário ou senha inválidos no ESXi.');
+  if (/NotAuthenticated/.test(kind)) return new SessionExpired(msg);
+  if (/NoPermission/.test(kind)) return new PermissionError(`Permissão insuficiente no ESXi: ${msg}`);
+  if (/InvalidPowerState|InvalidState|InvalidArgument|TaskInProgress|InvalidName|AlreadyExists/.test(kind)) {
+    return new ValidationError(`O ESXi recusou a operação: ${msg}`);
+  }
+  if (/NotSupported|MethodNotFound|InvalidRequest/.test(kind)) {
+    return new UnsupportedOperationError(`Operação não suportada por este ESXi: ${msg}`);
+  }
+  return new ProviderUnavailableError(`O ESXi respondeu com erro: ${msg}`);
+}
+
+/** Cliente da API vSphere Web Services (VIM/SOAP em /sdk), o mesmo protocolo do vSphere Client nativo. */
+export class VimClient {
+  private cookie: string | null = null;
+  private apiVersion = '5.5';
+  private content: ServiceContent | null = null;
+  private creds: { user: string; pass: string } | null = null;
+
+  constructor(private readonly o: VimClientOptions) {}
+
+  private async post(body: string, action: string): Promise<{ status: number; text: string; cookies: string[] }> {
+    const timeout = this.o.timeoutMs ?? 30000;
+    const socket = await connectPinned(this.o.host, this.o.port, this.o.pin, Math.min(timeout, 10000));
+    // Agent de uso único: entrega o socket JÁ verificado (pin) ao cliente HTTP. Keep-alive evita o meio-fechamento do TLS.
+    class OneShotAgent extends http.Agent { override createConnection() { return socket; } }
+    const agent = new OneShotAgent({ keepAlive: true, maxSockets: 1 });
+    const done = () => { agent.destroy(); socket.destroy(); };
+    return new Promise((resolve, reject) => {
+      const req = http.request({
+        method: 'POST', host: this.o.host, port: this.o.port, path: '/sdk', agent,
+        headers: {
+          'Content-Type': 'text/xml; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
+          SOAPAction: `"${action}"`, ...(this.cookie ? { Cookie: this.cookie } : {}),
+        },
+      }, (res) => {
+        const chunks: Buffer[] = []; let size = 0;
+        res.on('data', (c: Buffer) => {
+          size += c.length;
+          if (size > MAX_RESPONSE) { req.destroy(new ProviderUnavailableError('Resposta do ESXi grande demais.')); return; }
+          chunks.push(c);
+        });
+        res.on('end', () => {
+          done();
+          resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8'), cookies: asArray(res.headers['set-cookie']) });
+        });
+        res.on('error', (e) => { done(); reject(e); });
+      });
+      req.setTimeout(timeout, () => req.destroy(new TimeoutError(`O ESXi não respondeu em ${Math.round(timeout / 1000)} s.`)));
+      req.on('error', (err) => { done(); reject(err instanceof IvmError ? err : new ProviderUnavailableError(`Falha de comunicação com o ESXi: ${err.message}`, { cause: err })); });
+      req.end(body);
+    });
+  }
+
+  private async rawCall(method: string, thisType: string, thisId: string, args: string): Promise<{ result: Xml; cookies: string[]; text: string }> {
+    const body = `${ENVELOPE_OPEN}<${method} xmlns="urn:vim25"><_this type="${thisType}">${esc(thisId)}</_this>${args}</${method}>${ENVELOPE_CLOSE}`;
+    const t0 = Date.now();
+    const res = await this.post(body, `urn:vim25/${this.apiVersion}`);
+    this.o.logger?.debug('vim call', { method, status: res.status, ms: Date.now() - t0 });
+    let doc: Xml;
+    try { doc = parseXml(res.text); } catch (e) {
+      throw new ProviderUnavailableError(`Resposta inválida do ESXi (HTTP ${res.status}).`, { cause: e });
+    }
+    const fault = get(doc, 'Envelope', 'Body', 'Fault');
+    if (fault) throw mapFault(str(fault, 'faultstring') ?? '', get(fault, 'detail'));
+    if (res.status === 401 || res.status === 403) throw new AuthenticationError('O ESXi recusou o acesso (HTTP ' + res.status + ').');
+    if (res.status !== 200) throw new ProviderUnavailableError(`O ESXi respondeu HTTP ${res.status}. Verifique se o endereço/porta são do serviço /sdk.`);
+    const out = get(doc, 'Envelope', 'Body', `${method}Response`);
+    return { result: isObj(out) ? out : {}, cookies: res.cookies, text: res.text };
+  }
+
+  /** Chamada autenticada; sessão expirada => novo login e UMA repetição (a operação não chegou a ser executada). */
+  async callFull(method: string, thisType: string, thisId: string, args = ''): Promise<{ result: Xml; text: string }> {
+    try {
+      const r = await this.rawCall(method, thisType, thisId, args);
+      return { result: r.result, text: r.text };
+    } catch (err) {
+      if (!(err instanceof SessionExpired)) throw err;
+      if (!this.creds) throw new AuthenticationError('Sessão expirada no ESXi. Conecte novamente.');
+      this.o.logger?.info('sessão ESXi expirada; refazendo login');
+      await this.login(this.creds.user, this.creds.pass);
+      try {
+        const r = await this.rawCall(method, thisType, thisId, args);
+        return { result: r.result, text: r.text };
+      } catch (e2) {
+        if (e2 instanceof SessionExpired) throw new AuthenticationError('Sessão expirada no ESXi. Conecte novamente.');
+        throw e2;
+      }
+    }
+  }
+  async call(method: string, thisType: string, thisId: string, args = ''): Promise<Xml> {
+    return (await this.callFull(method, thisType, thisId, args)).result;
+  }
+
+  async serviceContent(): Promise<ServiceContent> {
+    if (this.content) return this.content;
+    const { result } = await this.rawCall('RetrieveServiceContent', 'ServiceInstance', 'ServiceInstance', '');
+    const rv = get(result, 'returnval');
+    const apiVersion = str(rv, 'about', 'apiVersion') ?? '';
+    if (!/^\d+\.\d+/.test(apiVersion)) throw new VersionMismatchError('O endpoint não parece ser um ESXi/vSphere (apiVersion ausente).');
+    this.content = {
+      rootFolder: str(rv, 'rootFolder') ?? '', propertyCollector: str(rv, 'propertyCollector') ?? '',
+      sessionManager: str(rv, 'sessionManager') ?? '', viewManager: str(rv, 'viewManager') ?? '',
+      fullName: str(rv, 'about', 'fullName') ?? 'VMware ESXi', version: str(rv, 'about', 'version') ?? '',
+      build: str(rv, 'about', 'build') ?? '', apiVersion, apiType: str(rv, 'about', 'apiType') ?? '',
+    };
+    this.apiVersion = apiVersion.match(/^\d+\.\d+/)![0];
+    return this.content;
+  }
+
+  async login(user: string, pass: string): Promise<void> {
+    const c = await this.serviceContent();
+    this.cookie = null;
+    const { cookies } = await this.rawCall('Login', 'SessionManager', c.sessionManager,
+      `<userName>${esc(user)}</userName><password>${esc(pass)}</password>`);
+    const raw = cookies.map((x) => x.split(';')[0] ?? '').find((x) => x.startsWith('vmware_soap_session='));
+    if (!raw) throw new ProviderUnavailableError('O ESXi não devolveu cookie de sessão após o login.');
+    this.cookie = raw;
+    this.creds = { user, pass };
+  }
+
+  async logout(): Promise<void> {
+    if (!this.cookie || !this.content) return;
+    try { await this.rawCall('Logout', 'SessionManager', this.content.sessionManager, ''); } catch { /* sessão expira sozinha */ }
+    this.cookie = null; this.creds = null;
+  }
+
+  async retrieve(type: string, paths: string[], objectSet: string): Promise<MoProps[]> {
+    const c = await this.serviceContent();
+    const spec = `<specSet><propSet><type>${type}</type>${paths.map((p) => `<pathSet>${p}</pathSet>`).join('')}</propSet>${objectSet}</specSet>`;
+    const r = await this.call('RetrieveProperties', 'PropertyCollector', c.propertyCollector, spec);
+    return asArray(get(r, 'returnval')).map((oc) => {
+      const props: Record<string, unknown> = {};
+      for (const ps of asArray(get(oc, 'propSet'))) { const name = str(ps, 'name'); if (name) props[name] = get(ps, 'val'); }
+      return { type: String(get(oc, 'obj', '@_type') ?? type), id: str(oc, 'obj') ?? '', props };
+    });
+  }
+
+  /** Todos os objetos de um tipo (VirtualMachine, HostSystem, Datastore, Network...) via ContainerView recursivo. */
+  async listObjects(type: string, paths: string[]): Promise<MoProps[]> {
+    const c = await this.serviceContent();
+    const v = await this.call('CreateContainerView', 'ViewManager', c.viewManager,
+      `<container type="Folder">${esc(c.rootFolder)}</container><type>${type}</type><recursive>true</recursive>`);
+    const viewId = str(v, 'returnval');
+    if (!viewId) throw new ProviderUnavailableError('O ESXi não criou a visão de inventário.');
+    try {
+      return await this.retrieve(type, paths,
+        `<objectSet><obj type="ContainerView">${esc(viewId)}</obj><skip>true</skip>` +
+        '<selectSet xsi:type="TraversalSpec"><name>view</name><type>ContainerView</type><path>view</path><skip>false</skip></selectSet></objectSet>');
+    } finally {
+      await this.call('DestroyView', 'ContainerView', viewId).catch(() => undefined);
+    }
+  }
+
+  /** Resposta SOAP bruta de RetrieveProperties (para ecoar dispositivos de volta ao host sem perder campos). */
+  async retrieveText(type: string, paths: string[], objectSet: string): Promise<string> {
+    const c = await this.serviceContent();
+    const spec = `<specSet><propSet><type>${type}</type>${paths.map((p) => `<pathSet>${p}</pathSet>`).join('')}</propSet>${objectSet}</specSet>`;
+    return (await this.callFull('RetrieveProperties', 'PropertyCollector', c.propertyCollector, spec)).text;
+  }
+
+  async getObject(type: string, id: string, paths: string[]): Promise<MoProps | null> {
+    const r = await this.retrieve(type, paths, `<objectSet><obj type="${type}">${esc(id)}</obj></objectSet>`);
+    return r[0] ?? null;
+  }
+}
+
+export { text, deepFind };

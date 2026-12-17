@@ -1,0 +1,245 @@
+import type { CapabilityMatrix, ConnectionStatus, Metric, PlatformType, PowerAction, PowerState, TaskState, VmConfigChange, VmDetails, VmDeviceOptions, VmEditOptions, WorkloadKind } from '@ivm/core';
+
+/** Canais IPC permitidos (lista fechada; o preload só expõe estes). */
+export const IPC_CHANNELS = {
+  connectionsList: 'ivm:connections:list',
+  connectionsCreate: 'ivm:connections:create',
+  connectionsUpdate: 'ivm:connections:update',
+  connectionsDelete: 'ivm:connections:delete',
+  connectionsTest: 'ivm:connections:test',
+  inventoryGet: 'ivm:inventory:get',
+  dashboardGet: 'ivm:dashboard:get',
+  certificateProbe: 'ivm:certificate:probe',
+  certificateTrust: 'ivm:certificate:trust',
+  vmPower: 'ivm:vm:power',
+  snapshotsList: 'ivm:snapshots:list',
+  snapshotsCreate: 'ivm:snapshots:create',
+  snapshotsRevert: 'ivm:snapshots:revert',
+  snapshotsDelete: 'ivm:snapshots:delete',
+  vmDetails: 'ivm:vm:details',
+  vmEdit: 'ivm:vm:edit',
+  vmEditOptions: 'ivm:vm:editOptions',
+  vmDeviceOptions: 'ivm:vm:deviceOptions',
+  consoleOpen: 'ivm:console:open',
+  sshProfilesList: 'ivm:ssh:list',
+  sshProfileCreate: 'ivm:ssh:create',
+  sshProfileUpdate: 'ivm:ssh:update',
+  sshProfileDelete: 'ivm:ssh:delete',
+  sshHostKeyProbe: 'ivm:ssh:probe',
+  sshHostKeyTrust: 'ivm:ssh:trust',
+  sshOpen: 'ivm:ssh:open',
+  sshCredentialsList: 'ivm:ssh:credentials:list',
+  sshCredentialCreate: 'ivm:ssh:credentials:create',
+  sshCredentialUpdate: 'ivm:ssh:credentials:update',
+  sshCredentialDelete: 'ivm:ssh:credentials:delete',
+  sftpOpen: 'ivm:sftp:open',
+  sftpList: 'ivm:sftp:list',
+  sftpMkdir: 'ivm:sftp:mkdir',
+  sftpRename: 'ivm:sftp:rename',
+  sftpDelete: 'ivm:sftp:delete',
+  sftpUpload: 'ivm:sftp:upload',
+  sftpUploadDropped: 'ivm:sftp:uploadDropped',
+  sftpOpenFile: 'ivm:sftp:openFile',
+  sftpDownload: 'ivm:sftp:download',
+  sftpDownloadMany: 'ivm:sftp:downloadMany',
+  sftpClose: 'ivm:sftp:close',
+  clipboardRead: 'ivm:clipboard:read',
+  clipboardWrite: 'ivm:clipboard:write',
+} as const;
+/** Mensagens sem resposta (renderer → main) e eventos (main → renderer): listas fechadas, como os canais invoke. */
+export const IPC_SEND = {
+  consoleSend: 'ivm:console:send', consoleClose: 'ivm:console:close',
+  sshWrite: 'ivm:ssh:write', sshResize: 'ivm:ssh:resize', sshClose: 'ivm:ssh:close',
+  sftpDragOut: 'ivm:sftp:dragOut',
+} as const;
+export const IPC_EVENTS = { consoleData: 'ivm:console:data', consoleState: 'ivm:console:state', sshData: 'ivm:ssh:data', sshState: 'ivm:ssh:state', sftpProgress: 'ivm:sftp:progress', sftpDragError: 'ivm:sftp:dragError', sftpDragDone: 'ivm:sftp:dragDone' } as const;
+export interface ConsoleOpenDTO { id: string; viewOnly: boolean; title: string }
+export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id: string; type: 'closed'; reason: string };
+
+export interface SshProfileDTO {
+  id: string; name: string; host: string; port: number; username: string; authType: 'password' | 'key';
+  hasSecret: boolean; hasPassphrase: boolean; hostKeyStatus: 'pending' | 'trusted'; createdAt: string; updatedAt: string;
+}
+export interface CreateSshProfileRequest { name: string; host: string; port?: number; username: string; authType: 'password' | 'key'; secret?: string; passphrase?: string; credentialId?: string }
+export interface UpdateSshProfileRequest { id: string; name?: string; host?: string; port?: number; username?: string; authType?: 'password' | 'key'; secret?: string; passphrase?: string; credentialId?: string }
+export interface SshCredentialDTO { id: string; label: string; username: string; authType: 'password' | 'key'; hasPassphrase: boolean; updatedAt: string }
+export interface CreateSshCredentialRequest { label: string; username: string; authType: 'password' | 'key'; secret: string; passphrase?: string }
+export interface UpdateSshCredentialRequest { id: string; label?: string; username?: string; authType?: 'password' | 'key'; secret?: string; passphrase?: string }
+export interface HostKeyProbeDTO { profileId: string; fingerprint: string; keyType: string; trust: 'pending' | 'trusted' | 'changed'; previousFingerprint: string | null }
+export interface TrustHostKeyRequest { id: string; fingerprint: string }
+export interface SshOpenRequest { profileId: string; cols: number; rows: number }
+export interface SshOpenDTO { id: string; title: string }
+export interface SftpOpenRequest { profileId: string }
+export interface SftpOpenDTO { id: string; currentPath: string; server: string }
+export interface SftpListRequest { sessionId: string; path: string }
+export interface SftpEntryDTO { name: string; path: string; kind: 'directory' | 'file' | 'symlink' | 'other'; size: number; modifiedAt: string | null; permissions: string }
+export interface SftpMkdirRequest { sessionId: string; path: string; name: string }
+export interface SftpRenameRequest { sessionId: string; path: string; newName: string }
+export interface SftpDeleteRequest { sessionId: string; path: string; kind: 'file' | 'directory' }
+export interface SftpTransferRequest { sessionId: string; path: string; overwrite?: boolean }
+export interface SftpDroppedFileDTO { name: string; size: number; type: string }
+export interface SftpDroppedUploadRequest { sessionId: string; path: string; files: SftpDroppedFileDTO[] }
+export interface SftpOpenFileRequest { sessionId: string; path: string }
+export interface SftpOpenFileResultDTO { fileName: string; opened: boolean }
+export interface SftpDragOutRequest { sessionId: string; paths: string[] }
+export interface SftpDragErrorDTO { sessionId: string; message: string }
+export interface SftpDownloadRequest { sessionId: string; path: string }
+export interface SftpDownloadManyRequest { sessionId: string; paths: string[] }
+export interface SftpTransferResultDTO { files: string[]; count: number }
+export interface SftpProgressDTO { sessionId: string; direction: 'upload' | 'download'; fileName: string; transferredBytes: number; totalBytes: number; fileIndex: number; fileCount: number }
+export type SshEvent = { id: string; type: 'data'; data: Uint8Array } | { id: string; type: 'closed'; reason: string };
+
+export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
+
+export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
+
+/** Conexão como o renderer a vê: NUNCA contém segredo, apenas `hasSecret`. */
+export interface ConnectionDTO {
+  id: string;
+  name: string;
+  platform: PlatformType;
+  host: string;
+  port: number;
+  username: string | null;
+  readOnly: boolean;
+  enabled: boolean;
+  tlsStatus: 'pending' | 'trusted';
+  hasSecret: boolean;
+  status: ConnectionStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateConnectionRequest {
+  name: string;
+  platform: PlatformType;
+  host: string;
+  port: number;
+  username?: string;
+  readOnly?: boolean;
+  /** Senha ou token. Atravessa o IPC uma única vez, em direção ao processo principal. */
+  secret?: string;
+}
+
+export interface UpdateConnectionRequest {
+  id: string;
+  name?: string;
+  host?: string;
+  port?: number;
+  username?: string;
+  readOnly?: boolean;
+  enabled?: boolean;
+  secret?: string;
+}
+
+export interface ConnectionTestResultDTO {
+  connectionId: string;
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  status: ConnectionStatus;
+  simulated: boolean;
+}
+
+export interface VmDTO {
+  id: string; name: string; kind: WorkloadKind; powerState: PowerState; ipAddress: string | null;
+}
+export interface HostNodeDTO { id: string; name: string; vms: VmDTO[] }
+export interface ConnectionInventoryDTO {
+  connection: ConnectionDTO;
+  simulated: boolean;
+  hosts: HostNodeDTO[];
+  capabilities: CapabilityMatrix | null;
+  error: string | null;
+}
+export interface InventoryDTO { simulated: boolean; generatedAt: string; connections: ConnectionInventoryDTO[] }
+
+export interface DashboardDTO {
+  simulated: boolean;
+  generatedAt: string;
+  connections: Array<{ id: string; name: string; platform: PlatformType; status: ConnectionStatus }>;
+  vmCounts: { on: number; off: number; suspended: number; unknown: number; total: number };
+  metrics: Metric[];
+}
+
+export interface CertificateProbeDTO {
+  connectionId: string;
+  fingerprintSha256: string;
+  fingerprintSha1: string;
+  subject: string;
+  issuer: string;
+  validFrom: string;
+  validTo: string;
+  selfSigned: boolean;
+  trust: 'pending' | 'trusted' | 'changed';
+  previousFingerprintSha256: string | null;
+}
+export interface TrustCertificateRequest { id: string; fingerprintSha256: string }
+
+export interface VmRef { connectionId: string; vmId: string }
+export interface PowerRequest extends VmRef { action: PowerAction; confirmed?: boolean }
+export interface SnapshotDTO { id: string; name: string; description: string; createdAt: string; parentId: string | null }
+export interface CreateSnapshotRequest extends VmRef { name: string; description?: string }
+export interface SnapshotActionRequest extends VmRef { snapshotId: string; confirmed?: boolean }
+export type VmDetailsDTO = VmDetails;
+export type VmEditOptionsDTO = VmEditOptions;
+export type VmDeviceOptionsDTO = VmDeviceOptions;
+export interface EditVmRequest extends VmRef, VmConfigChange { confirmed?: boolean }
+export interface OperationResultDTO { state: TaskState; message: string }
+
+export interface IvmApi {
+  listConnections(): Promise<IpcResult<ConnectionDTO[]>>;
+  createConnection(req: CreateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;
+  updateConnection(req: UpdateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;
+  deleteConnection(id: string): Promise<IpcResult<null>>;
+  testConnection(id: string): Promise<IpcResult<ConnectionTestResultDTO>>;
+  getInventory(): Promise<IpcResult<InventoryDTO>>;
+  getDashboard(): Promise<IpcResult<DashboardDTO>>;
+  probeCertificate(id: string): Promise<IpcResult<CertificateProbeDTO>>;
+  trustCertificate(req: TrustCertificateRequest): Promise<IpcResult<ConnectionDTO>>;
+  powerAction(req: PowerRequest): Promise<IpcResult<OperationResultDTO>>;
+  getVmDetails(req: VmRef): Promise<IpcResult<VmDetailsDTO>>;
+  getVmEditOptions(req: VmRef): Promise<IpcResult<VmEditOptionsDTO>>;
+  getVmDeviceOptions(req: VmRef): Promise<IpcResult<VmDeviceOptionsDTO>>;
+  openConsole(req: VmRef): Promise<IpcResult<ConsoleOpenDTO>>;
+  sendConsole(id: string, data: Uint8Array): void;
+  closeConsole(id: string): void;
+  onConsoleEvent(cb: (e: ConsoleEvent) => void): () => void;
+  listSshProfiles(): Promise<IpcResult<SshProfileDTO[]>>;
+  createSshProfile(req: CreateSshProfileRequest): Promise<IpcResult<SshProfileDTO>>;
+  updateSshProfile(req: UpdateSshProfileRequest): Promise<IpcResult<SshProfileDTO>>;
+  deleteSshProfile(id: string): Promise<IpcResult<null>>;
+  probeSshHostKey(id: string): Promise<IpcResult<HostKeyProbeDTO>>;
+  trustSshHostKey(req: TrustHostKeyRequest): Promise<IpcResult<SshProfileDTO>>;
+  openSsh(req: SshOpenRequest): Promise<IpcResult<SshOpenDTO>>;
+  listSshCredentials(): Promise<IpcResult<SshCredentialDTO[]>>;
+  createSshCredential(req: CreateSshCredentialRequest): Promise<IpcResult<SshCredentialDTO>>;
+  updateSshCredential(req: UpdateSshCredentialRequest): Promise<IpcResult<SshCredentialDTO>>;
+  deleteSshCredential(id: string): Promise<IpcResult<null>>;
+  openSftp(req: SftpOpenRequest): Promise<IpcResult<SftpOpenDTO>>;
+  listSftp(req: SftpListRequest): Promise<IpcResult<SftpEntryDTO[]>>;
+  mkdirSftp(req: SftpMkdirRequest): Promise<IpcResult<null>>;
+  renameSftp(req: SftpRenameRequest): Promise<IpcResult<null>>;
+  deleteSftp(req: SftpDeleteRequest): Promise<IpcResult<null>>;
+  uploadSftp(req: SftpTransferRequest): Promise<IpcResult<SftpTransferResultDTO>>;
+  uploadSftpDropped(req: SftpDroppedUploadRequest): Promise<IpcResult<SftpTransferResultDTO>>;
+  openSftpFile(req: SftpOpenFileRequest): Promise<IpcResult<SftpOpenFileResultDTO>>;
+  startSftpDrag(req: SftpDragOutRequest): void;
+  onSftpDragError(cb: (error: SftpDragErrorDTO) => void): () => void;
+  onSftpDragDone(cb: (sessionId: string) => void): () => void;
+  downloadSftp(req: SftpDownloadRequest): Promise<IpcResult<SftpTransferResultDTO>>;
+  downloadSftpMany(req: SftpDownloadManyRequest): Promise<IpcResult<SftpTransferResultDTO>>;
+  closeSftp(sessionId: string): Promise<IpcResult<null>>;
+  onSftpProgress(cb: (progress: SftpProgressDTO) => void): () => void;
+  writeSsh(id: string, data: string | Uint8Array): void;
+  resizeSsh(id: string, cols: number, rows: number): void;
+  closeSsh(id: string): void;
+  onSshEvent(cb: (e: SshEvent) => void): () => void;
+  readClipboard(): Promise<IpcResult<string>>;
+  writeClipboard(text: string): Promise<IpcResult<null>>;
+  editVm(req: EditVmRequest): Promise<IpcResult<OperationResultDTO>>;
+  listSnapshots(req: VmRef): Promise<IpcResult<SnapshotDTO[]>>;
+  createSnapshot(req: CreateSnapshotRequest): Promise<IpcResult<OperationResultDTO>>;
+  revertSnapshot(req: SnapshotActionRequest): Promise<IpcResult<OperationResultDTO>>;
+  deleteSnapshot(req: SnapshotActionRequest): Promise<IpcResult<OperationResultDTO>>;
+}
