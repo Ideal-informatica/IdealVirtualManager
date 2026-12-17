@@ -14,6 +14,11 @@ import { buildWebPreferences } from './window-options';
 
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
 const smokeTest = process.argv.includes('--smoke-test');
+const ALLOWED_EXTERNAL_LINKS = new Set([
+  'https://t.me/idealinformatica',
+  'https://github.com/Ideal-informatica',
+  'https://github.com/Ideal-informatica/IdealVirtualManager',
+]);
 const SFTP_DRAG_ICON_PNG = 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABE0lEQVR4nO2ZsRHCMAxFPxxHS8UEVHQ0HA2DZAOGSJ0h2CCD0HA0dFSZgCotBVCAjsOQI7KcyCF6rR3ZT7rIhQDD6DcDzubT+XKTHFaUV8wmw69r8+mYdRei1kfSixNFeQWASgmALzLibE62e872D7JkCeAhkuaHt7V8s/KKWZ2KJ5R96eVdSIag+Nxq/xRoElfCB1UBQC6hLgDIJKIQAPwlohEAXm2WQ1QCAF+C9Q5IcXu/i89bEF0FuJiANiagTecFvNvoMV2LD19kO3GM/lYgRPZC0PkKmIA21oW0sS6kjQlo03oXCv3v9LcC1oUCYQLamIA2/y9AQzffGVZdKD53yNfqlLIOjQgQTYr4zokNQ8gdcjVIvJXDTU4AAAAASUVORK5CYII=';
 
 /** Cifra do SO. Sem backend seguro (ex.: Linux "basic_text") o cofre se recusa a gravar: nunca há texto puro. */
@@ -34,7 +39,10 @@ function createWindow(): BrowserWindow {
     webPreferences: buildWebPreferences(join(__dirname, '../preload/index.js')),
   });
   win.once('ready-to-show', () => win.show());
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (ALLOWED_EXTERNAL_LINKS.has(url)) void shell.openExternal(url).catch(() => undefined);
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', (event, url) => {
     if (!isTrustedSender(url, devServerUrl)) event.preventDefault();
   });

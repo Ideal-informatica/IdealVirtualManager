@@ -7,6 +7,7 @@ import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, Empty } from '../components';
 import { SftpFileManager } from './SftpFileManager';
 import { SftpSidebarList } from './SftpSidebarList';
+import { IVM_TERMINAL_THEME } from '../terminalTheme';
 
 type WorkspaceMode = 'servers' | 'workspace' | 'sftp';
 interface Props {
@@ -32,7 +33,7 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
   const cb = useRef(onState); cb.current = onState;
   useEffect(() => {
     const el = host.current!;
-    const term = new Terminal({ cursorBlink: true, fontSize: 14, scrollback: 5000, fontFamily: 'Consolas, "Cascadia Mono", "Courier New", monospace', theme: { background: '#0b1220' } });
+    const term = new Terminal({ cursorBlink: true, drawBoldTextInBrightColors: true, fontSize: 14, scrollback: 5000, fontFamily: 'Consolas, "Cascadia Mono", "Courier New", monospace', theme: IVM_TERMINAL_THEME });
     const fit = new FitAddon(); term.loadAddon(fit); term.open(el);
     const doFit = () => { try { fit.fit(); } catch { /* contêiner oculto */ } };
     doFit();

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionDTO, ConsoleEvent, SshCredentialDTO, SshProfileDTO, SshSystemInfoDTO, DashboardDTO, InventoryDTO, IpcResult, IvmApi, VmDetailsDTO } from '@ivm/shared';
 import { App } from './App';
+import { ABOUT_INFO } from './about';
+import { IVM_TERMINAL_THEME } from './terminalTheme';
 
 const rfbs = vi.hoisted(() => [] as Array<Record<string, any>>); // eslint-disable-line @typescript-eslint/no-explicit-any
 vi.mock('@novnc/novnc', () => ({
@@ -128,7 +130,7 @@ describe('App', () => {
       const bar = screen.getByRole('banner');
       expect(within(bar).getByText('Ideal Virtual Manager')).toBeTruthy();
       const top = within(bar).getByRole('navigation', { name: 'Seções' });
-      expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', '▣ Servidores', '⌨ Terminal SSH', '▤ Gerenciador SFTP']);
+      expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', '▣ Servidores', '⌨ Terminal SSH', '▤ Gerenciador SFTP', 'Sobre']);
       await user.click(within(top).getByRole('button', { name: 'Servidores' }));
       expect(screen.queryByText('IDEAL VIRTUAL MANAGER')).toBeNull();
       expect(screen.queryByRole('heading', { name: 'Sessões SSH' })).toBeNull();
@@ -404,6 +406,42 @@ describe('App', () => {
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
       expect(screen.queryByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeNull();
     });
+  });
+
+
+  it('abre a página Sobre com os canais oficiais, projeto e direitos autorais', async () => {
+    mockApi();
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Sobre' }));
+
+    expect(screen.getByRole('heading', { name: 'Sobre o Desenvolvedor' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Ismael Pereira' })).toBeTruthy();
+    expect(screen.getByText(ABOUT_INFO.description)).toBeTruthy();
+
+    const expected = [
+      ['Telegram', 'https://t.me/idealinformatica'],
+      ['GitHub', 'https://github.com/Ideal-informatica'],
+      ['Projeto Ideal Virtual Manager', 'https://github.com/Ideal-informatica/IdealVirtualManager'],
+    ] as const;
+    for (const [label, url] of expected) {
+      const link = screen.getByRole('link', { name: new RegExp(label, 'i') });
+      expect(link.getAttribute('href')).toBe(url);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toContain('noopener');
+      expect(link.getAttribute('rel')).toContain('noreferrer');
+    }
+    expect(screen.queryByRole('link', { name: /Instagram|YouTube/i })).toBeNull();
+    expect(screen.getByText(new RegExp(`© ${new Date().getFullYear()} Ideal Informática`))).toBeTruthy();
+    expect(screen.getByText('Desenvolvido por Ismael Pereira.')).toBeTruthy();
+  });
+
+  it('usa paleta ANSI clássica no terminal SSH com cores intensas para negrito', () => {
+    expect(IVM_TERMINAL_THEME.background).toBe('#000000');
+    expect(IVM_TERMINAL_THEME.foreground).toBe('#E5E5E5');
+    expect(IVM_TERMINAL_THEME.green).toBe('#0DBC79');
+    expect(IVM_TERMINAL_THEME.brightGreen).toBe('#23D18B');
+    expect(IVM_TERMINAL_THEME.brightBlue).toBe('#3B8EEA');
   });
 
   it('mostra navegação, aviso de demonstração e painel vazio', async () => {
