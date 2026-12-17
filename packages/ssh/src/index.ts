@@ -252,7 +252,7 @@ export interface RemoteSystemInfo {
   cpuCores: number | null; memoryTotalBytes: number | null; memoryAvailableBytes: number | null;
   rootTotalBytes: number | null; rootAvailableBytes: number | null; uptimeSeconds: number | null;
 }
-export interface SshSystemInfoOptions extends SftpOptions {}
+export type SshSystemInfoOptions = SftpOptions;
 
 const SYSTEM_INFO_COMMAND = [
   'printf "hostname=%s\\n" "$(hostname 2>/dev/null || uname -n)"',
