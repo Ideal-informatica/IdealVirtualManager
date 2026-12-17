@@ -244,8 +244,11 @@ describe('App', () => {
       await user.click(await screen.findByRole('button', { name: 'Conectar' }));
       await waitFor(() => expect(api.openSsh).toHaveBeenCalled());
       await waitFor(() => expect(api.openSftp).toHaveBeenCalledWith({ profileId: 'p1' }));
-      expect(await screen.findByLabelText('Arquivos de Ubuntu Server')).toBeTruthy();
+      const remoteFiles = await screen.findByLabelText('Arquivos de Ubuntu Server');
+      expect(remoteFiles.querySelector('.ssh-remote-head')).toBeNull();
+      expect(within(remoteFiles).getByRole('button', { name: 'Atualizar arquivos' })).toBeTruthy();
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
+      expect(document.querySelector('.ssh-terminal-head')).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
       const serverItem = screen.getByRole('treeitem');
       fireEvent.click(serverItem.querySelector('.ssh-server-select')!);
@@ -253,6 +256,7 @@ describe('App', () => {
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Gerenciador SFTP' }));
       expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
+      expect(document.querySelector('.ssh-terminal-head')).toBeNull();
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server').closest('.ssh-connected-workspace')?.getAttribute('style')).toContain('display: none');
     });
 
