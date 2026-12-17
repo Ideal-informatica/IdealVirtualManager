@@ -267,6 +267,29 @@ const SYSTEM_INFO_COMMAND = [
   'printf "uptime_seconds=%s\\n" "$(awk \'{printf "%d", $1}\' /proc/uptime 2>/dev/null)"',
 ].join('; ');
 
+function windowsSystemInfoCommand(): string {
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    '$os = Get-CimInstance Win32_OperatingSystem',
+    '$cs = Get-CimInstance Win32_ComputerSystem',
+    '$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1',
+    '$drive = $env:SystemDrive',
+    '$disk = Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $drive } | Select-Object -First 1',
+    'Write-Output ("hostname=" + $env:COMPUTERNAME)',
+    'Write-Output ("operating_system=" + $os.Caption)',
+    'Write-Output ("kernel=" + $os.Version)',
+    'Write-Output ("architecture=" + $env:PROCESSOR_ARCHITECTURE)',
+    'Write-Output ("cpu_model=" + $cpu.Name)',
+    'Write-Output ("cpu_cores=" + [Environment]::ProcessorCount)',
+    'Write-Output ("memory_total_kib=" + [math]::Round($cs.TotalPhysicalMemory / 1KB))',
+    'Write-Output ("memory_available_kib=" + [math]::Round($os.FreePhysicalMemory))',
+    'Write-Output ("root_disk_kib=" + [math]::Round($disk.Size / 1KB) + ":" + [math]::Round($disk.FreeSpace / 1KB))',
+    'Write-Output ("uptime_seconds=" + [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalSeconds))',
+  ].join("; ");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
+}
+
 export function parseRemoteSystemInfo(output: string, fallbackHost: string): RemoteSystemInfo {
   const values: Record<string, string> = {};
   for (const line of output.split(/\r?\n/)) {
@@ -306,7 +329,7 @@ export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInf
   return new Promise((resolve, reject) => {
     const client = new Client();
     let settled = false;
-    const timeout = setTimeout(() => finish(new TimeoutError('Tempo esgotado ao consultar ' + o.host + ':' + o.port + '.')), o.timeoutMs ?? 15000);
+    let timeout: ReturnType<typeof setTimeout>;
     const finish = (error: Error | null, info?: RemoteSystemInfo) => {
       if (settled) return;
       settled = true;
@@ -316,31 +339,41 @@ export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInf
       else if (info) resolve(info);
       else reject(new ProviderUnavailableError('O servidor não retornou informações.'));
     };
+    timeout = setTimeout(() => finish(new TimeoutError('Tempo esgotado ao consultar ' + o.host + ':' + o.port + '.')), o.timeoutMs ?? 15000);
     client.on('error', (error: Error) => finish(mapError(error, o.host, o.port)));
     client.on('close', () => {
       if (!settled) finish(new ProviderUnavailableError('A conexão foi encerrada durante a consulta.'));
     });
     client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, callback) => callback(prompts.map(() => o.password ?? '')));
-    client.on('ready', () => {
-      client.exec(SYSTEM_INFO_COMMAND, (error, stream) => {
+    const execute = (command: string): Promise<{ code: number; stdout: string; stderr: string }> => new Promise((done) => {
+      client.exec(command, (error, stream) => {
         if (error || !stream) {
-          finish(error ? mapError(error, o.host, o.port) : new ProviderUnavailableError('O servidor não aceitou o comando de consulta.'));
+          done({ code: -1, stdout: '', stderr: error?.message ?? 'Canal remoto indisponível.' });
           return;
         }
-        let output = '';
+        let stdout = '';
         let stderr = '';
-        stream.on('data', (chunk: Buffer) => { output = (output + chunk.toString('utf8')).slice(0, 65536); });
+        stream.on('data', (chunk: Buffer) => { stdout = (stdout + chunk.toString('utf8')).slice(0, 65536); });
         stream.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(0, 4096); });
-        stream.on('close', (code: number | null) => {
-          if (code !== 0 && !output.trim()) {
-            finish(new ProviderUnavailableError(stderr.trim() || 'Não foi possível obter os dados do sistema remoto.'));
+        stream.on('close', (code: number | null) => done({ code: code ?? -1, stdout, stderr }));
+        stream.on('error', (cause: Error) => done({ code: -1, stdout, stderr: stderr + '\\n' + cause.message }));
+      });
+    });
+    client.on('ready', () => {
+      void (async () => {
+        try {
+          const probe = await execute('uname -s');
+          const unixLike = probe.code === 0 && /linux|darwin|freebsd|openbsd|netbsd/i.test(probe.stdout.trim());
+          const result = await execute(unixLike ? SYSTEM_INFO_COMMAND : windowsSystemInfoCommand());
+          if (result.code !== 0 && !result.stdout.trim()) {
+            finish(new ProviderUnavailableError(result.stderr.trim() || 'Não foi possível obter os dados do sistema remoto.'));
             return;
           }
-          try { finish(null, parseRemoteSystemInfo(output, o.host)); }
-          catch (cause) { finish(cause instanceof Error ? cause : new ProviderUnavailableError('Resposta remota inválida.')); }
-        });
-        stream.on('error', (cause: Error) => finish(mapError(cause, o.host, o.port)));
-      });
+          finish(null, parseRemoteSystemInfo(result.stdout, o.host));
+        } catch (cause) {
+          finish(cause instanceof Error ? cause : new ProviderUnavailableError('Falha ao consultar o sistema remoto.'));
+        }
+      })();
     });
     client.connect({
       host: o.host, port: o.port, username: o.username, readyTimeout: o.timeoutMs ?? 15000,
