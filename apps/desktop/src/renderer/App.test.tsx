@@ -414,6 +414,8 @@ describe('App', () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole('button', { name: 'Sobre' }));
+    expect(screen.getByRole('button', { name: 'Sobre' }).className).toContain('active');
+    expect(screen.getByRole('button', { name: 'Virtualização' }).className).not.toContain('active');
 
     expect(screen.getByRole('heading', { name: 'Sobre o Desenvolvedor' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Ismael Pereira' })).toBeTruthy();
