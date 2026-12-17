@@ -215,15 +215,6 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 
 /* Gerenciador remoto SFTP: tabela, trilha de navegação e operações de arquivos. */
 .sftp-manager { display: flex; flex-direction: column; min-width: 0; min-height: calc(100vh - 160px); color: #253247; background: #f5f7fa; }
-.sftp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; padding: 9px 16px; border-bottom: 1px solid #dce3eb; background: #fff; }
-.sftp-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.sftp-title-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 6px; color: #176da8; background: #e7f1fb; font-size: 21px; }
-.sftp-title div { display: grid; gap: 3px; min-width: 0; }
-.sftp-title strong { color: #1d2d42; font-size: 14px; }
-.sftp-title small { overflow: hidden; color: #718096; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.sftp-head-actions { display: flex; align-items: center; gap: 12px; }
-.sftp-secure { color: #238653; font-size: 10px; font-weight: 600; white-space: nowrap; }
-.sftp-head-actions button { padding: 5px 9px; color: #667589; border-color: #d4dce5; background: #fff; font-size: 11px; }
 .sftp-toolbar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 9px 12px; border-bottom: 1px solid #dce3eb; background: #fff; }
 .sftp-toolbar button { min-height: 29px; padding: 5px 9px; color: #3b4b60; border-color: #d5dde7; background: #fff; font-size: 11px; }
 .sftp-toolbar button:hover:not(:disabled) { background: #eef4f9; }
@@ -827,52 +818,6 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
   overflow: hidden;
 }
 
-.ssh-contextbar {
-  display: flex;
-  flex: 0 0 42px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  padding: 4px 12px;
-  color: #dce5ef;
-  background: #202a36;
-  border-bottom: 1px solid #303946;
-}
-
-.ssh-contextbar .ssh-workspace-context {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.ssh-contextbar .ssh-workspace-context > div {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.ssh-contextbar .ssh-workspace-context strong {
-  color: #f2f5f9;
-  font-size: 11px;
-}
-
-.ssh-contextbar .ssh-workspace-context small {
-  overflow: hidden;
-  color: #9eacbd;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ssh-contextbar .ssh-log-toggle {
-  flex: 0 0 auto;
-  padding: 5px 9px;
-  color: #b8c5d4;
-  border: 1px solid #3a4a5d;
-  border-radius: 5px;
-  background: #263344;
-  font-size: 10px;
-}
 
 .ssh-session-tabs {
   display: flex;
