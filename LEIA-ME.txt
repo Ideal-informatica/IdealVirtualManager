@@ -1,0 +1,38 @@
+IDEAL VIRTUAL MANAGER 0.6.3.6 — CORREÇÃO SSH E CONTROLE DE VERSÃO ASAR
+
+CORREÇÃO
+A versão 0.6.3.5 chamava verify(profile, then) em três pontos do SshView.tsx,
+mas a função tinha sido removida. A versão 0.6.3.6 restaura a verificação de
+fingerprint SHA-256 antes de abrir SSH/SFTP quando a chave do host está pendente.
+
+CONTROLE DE VERSÃO DO ZIP ASAR
+O script scripts/package-asar.sh passa a gerar o arquivo solicitado:
+  IVM-atualizacao-app.asar.zip
+
+Dentro desse ZIP estarão:
+  resources/app.asar
+  resources/app.asar.unpacked/...
+  VERSAO.json
+  VERSAO.txt
+  SHA256SUMS.txt
+  LEIA-ME-ATUALIZACAO.txt
+  ATUALIZAR.bat
+
+O app.asar contém seu próprio package.json.version e VERSAO.json interno.
+O VERSAO.json externo contém a versão, data UTC e hashes SHA-256 dos binários.
+
+APLICAÇÃO NO UBUNTU 24
+  cd /root/manager
+  unzip -o ideal-vm-ssh-workspace-v0.6.3.6-patch.zip -d /tmp/ivm-0636
+  bash /tmp/ivm-0636/ideal-vm-ssh-workspace-v0.6.3.6-patch/aplicar-v0.6.3.6.sh /root/manager
+
+O instalador substitui diretamente os arquivos; não cria backup automático,
+conforme solicitado. Mantenha o ZIP original do projeto guardado.
+
+VALIDAR E GERAR O ASAR
+  cd /root/manager
+  pnpm verify
+  pnpm build
+  bash scripts/package-asar.sh "$PWD/IVM-atualizacao-app.asar.zip"
+
+Este patch é código-fonte e não contém o app.asar final.

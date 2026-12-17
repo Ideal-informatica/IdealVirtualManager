@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+  - packages/providers/*
+allowBuilds:
+  cpu-features: false
+  ssh2: false

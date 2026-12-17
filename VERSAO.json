@@ -1,0 +1,15 @@
+{
+  "produto": "Ideal Virtual Manager",
+  "fabricante": "Ideal Informática",
+  "versao": "0.6.3.6",
+  "tipo": "patch-codigo-fonte",
+  "base_compativel": ["0.6.3.5"],
+  "alteracoes": [
+    "Restaura a função verify(profile, then) para conferir e confirmar a fingerprint SHA-256 do host SSH.",
+    "Atualiza o script package-asar.sh para incluir manifesto de versão dentro de app.asar e na raiz do ZIP de atualização.",
+    "Inclui SHA-256 do app.asar e do módulo better-sqlite3 Windows x64.",
+    "Atualiza a versão do aplicativo desktop para 0.6.3.6."
+  ],
+  "nome_pacote_asar": "IVM-atualizacao-app.asar.zip",
+  "observacao": "Este patch não contém app.asar. O pacote final é gerado após pnpm verify e pnpm build no Ubuntu 24."
+}
