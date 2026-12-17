@@ -109,7 +109,7 @@ export function App() {
           ? <VmPage key={`${pageVm.id}:${sel.tab ?? ''}`} entry={pageEntry} vm={pageVm} actions={actions} reloadToken={inventory} initialTab={sel.tab ?? 'resumo'} onNotice={setNotice} onError={setError} onBack={() => openServer(pageEntry.connection.id)} onOpenSsh={openSshFor} />
           : <Empty title="Máquina virtual não encontrada"><p>Ela pode ter sido removida ou renomeada.</p><button onClick={() => setView('inventory')}>Voltar ao inventário</button></Empty>)}
         <div className="ssh-view-host" style={{ display: view === 'ssh' ? 'flex' : 'none' }}>
-          <SshView prefill={sshPrefill} onPrefillUsed={clearPrefill} workspaceMode={sshMode} onWorkspaceModeChange={setSshMode} onNotice={setNotice} onError={setError} />
+          <SshView prefill={sshPrefill} onPrefillUsed={clearPrefill} isActiveView={view === 'ssh'} workspaceMode={sshMode} onWorkspaceModeChange={setSshMode} onNotice={setNotice} onError={setError} />
         </div>
       </main>
       {actions.dialogs}
