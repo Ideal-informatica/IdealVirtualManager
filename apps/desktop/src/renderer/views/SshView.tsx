@@ -352,9 +352,6 @@ export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceMode
               onOpenFile={(entry) => openRemoteFile(files.sessionId, entry)} onError={reportSftpError} />
               : <aside className="ssh-remote-sidebar"><p className="ssh-remote-empty">Preparando navegador de arquivos…</p></aside>}
             <section className="ssh-terminal-workspace" aria-label={`Terminal SSH de ${displayName(selectedProfile)}`}>
-              <header className="ssh-terminal-head"><div><strong>Terminal SSH</strong><small>{selectedProfile.username}@{selectedProfile.host}:{selectedProfile.port}</small></div>
-                <button type="button" className="ssh-files-large" onClick={() => openFiles(selectedProfile)}>▤ Gerenciador de arquivos SFTP</button>
-              </header>
               {tabs.filter((tab): tab is TerminalTab => tab.kind === 'terminal').map((terminalTab) => <TerminalPane key={terminalTab.uid} profile={terminalTab.profile}
                 visible={workspaceMode === 'workspace' && terminalTab.profile.id === selectedProfile.id} onState={(state, info) => {
                   addLog(state === 'connected' ? `Terminal conectado: ${info}` : `Terminal ${state}: ${info}`, state === 'error' ? 'error' : 'info');
