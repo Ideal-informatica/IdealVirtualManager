@@ -271,9 +271,6 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
   return (
     <section className={`ssh ssh-moba-layout${workspaceMode !== 'servers' ? ' ssh-workspace-mode' : ''}`}>
       {workspaceMode === 'servers' && <aside className="ssh-side ssh-navigator" aria-label="Navegador de servidores SSH">
-        <div className="ssh-nav-title"><div><span className="ssh-eyebrow">IDEAL VIRTUAL MANAGER</span><h3>Sessões SSH</h3></div>
-          <button className="ssh-add-button" onClick={() => startNewProfile()} title="Adicionar servidor" aria-label="Novo perfil">＋</button>
-        </div>
         <form className="ssh-quick-connect" onSubmit={(e) => { e.preventDefault(); startNewProfile(quickHost); setQuickHost(''); }}>
           <label htmlFor="ssh-quick-host">Conexão rápida</label>
           <div className="ssh-quick-row"><input id="ssh-quick-host" value={quickHost} onChange={(e) => setQuickHost(e.target.value)} placeholder="IP ou hostname do servidor" autoComplete="off" />
