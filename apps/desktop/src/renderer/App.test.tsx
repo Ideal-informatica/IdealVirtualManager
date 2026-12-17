@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionDTO, ConsoleEvent, SshCredentialDTO, SshProfileDTO, SshSystemInfoDTO, DashboardDTO, InventoryDTO, IpcResult, IvmApi, VmDetailsDTO } from '@ivm/shared';
 import { App } from './App';
+import { createDefaultWindowState, parseWindowState, restoreWindowState } from '../main/window-state';
 import { ABOUT_INFO } from './about';
 import { IVM_TERMINAL_THEME } from './terminalTheme';
 
@@ -120,6 +121,54 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
 }
 afterEach(cleanup);
 beforeEach(() => { vi.restoreAllMocks(); });
+
+describe('Persistência da janela', () => {
+  it('valida e recupera a posição da janela em monitores disponíveis', () => {
+    const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+    const secondary = { x: 1920, y: 0, width: 1600, height: 900 };
+    const saved = parseWindowState(JSON.stringify({
+      x: 2050, y: 70, width: 1280, height: 800, isMaximized: true,
+    }));
+
+    expect(saved).not.toBeNull();
+    expect(restoreWindowState(saved, [primary, secondary], createDefaultWindowState(primary))).toEqual({
+      x: 2050, y: 70, width: 1280, height: 800, isMaximized: true,
+    });
+  });
+
+  it('centraliza a janela quando o monitor salvo não está mais conectado', () => {
+    const primary = { x: 0, y: 0, width: 1600, height: 900 };
+    const removedMonitorState = parseWindowState(JSON.stringify({
+      x: 4000, y: 200, width: 1280, height: 800, isMaximized: false,
+    }));
+    const restored = restoreWindowState(removedMonitorState, [primary], createDefaultWindowState(primary));
+
+    expect(restored.x).toBe(160);
+    expect(restored.y).toBe(50);
+    expect(restored.width).toBe(1280);
+    expect(restored.height).toBe(800);
+    expect(restored.isMaximized).toBe(false);
+  });
+
+  it('mantém uma parte acessível da janela quando as dimensões da tela mudam', () => {
+    const smallScreen = { x: 0, y: 0, width: 1024, height: 768 };
+    const saved = parseWindowState(JSON.stringify({
+      x: 900, y: 730, width: 1600, height: 1000, isMaximized: false,
+    }));
+    const restored = restoreWindowState(saved, [smallScreen], createDefaultWindowState(smallScreen));
+
+    expect(restored.width).toBe(1024);
+    expect(restored.height).toBe(768);
+    expect(restored.x).toBe(864);
+    expect(restored.y).toBe(0);
+  });
+
+  it('ignora estado de janela inválido ou incompleto', () => {
+    expect(parseWindowState('{invalid')).toBeNull();
+    expect(parseWindowState(JSON.stringify({ x: 10, y: 10, width: 0, height: 800, isMaximized: false }))).toBeNull();
+  });
+
+});
 
 describe('App', () => {
   describe('aba SSH', () => {

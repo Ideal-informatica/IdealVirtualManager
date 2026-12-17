@@ -1,6 +1,7 @@
 import { join } from 'node:path';
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, screen, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { openDatabase } from '@ivm/database';
 import { EncryptedFileVault, createFileSink, createLogger, type SecretCipher } from '@ivm/security';
 import { IvmService, SshService } from '@ivm/service';
@@ -11,6 +12,7 @@ import { SftpHub } from './sftp-hub';
 import { registerIpcHandlers, registerIpcSendHandlers } from './ipc';
 import { isTrustedSender } from './trusted-sender';
 import { buildWebPreferences } from './window-options';
+import { createDefaultWindowState, parseWindowState, restoreWindowState } from './window-state';
 
 const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
 const smokeTest = process.argv.includes('--smoke-test');
@@ -32,12 +34,67 @@ const cipher: SecretCipher = {
   decrypt: (data) => safeStorage.decryptString(data),
 };
 
-function createWindow(): BrowserWindow {
+function createWindow(dataDir: string): BrowserWindow {
+  const windowStatePath = join(dataDir, 'window-state.json');
+  const workAreas = screen.getAllDisplays().map((display) => display.workArea);
+  const defaultState = createDefaultWindowState(screen.getPrimaryDisplay().workArea);
+  let savedState = null;
+  try {
+    savedState = existsSync(windowStatePath)
+      ? parseWindowState(readFileSync(windowStatePath, 'utf8'))
+      : null;
+  } catch {
+    savedState = null;
+  }
+  const restored = restoreWindowState(savedState, workAreas, defaultState);
+
+  const iconCandidates = [
+    join(app.getAppPath(), 'build', 'icon.ico'),
+    join(app.getAppPath(), '..', '..', 'build', 'icon.ico'),
+    join(process.cwd(), 'build', 'icon.ico'),
+    join(process.cwd(), '..', '..', 'build', 'icon.ico'),
+  ];
+  const iconPath = iconCandidates.find((candidate) => existsSync(candidate));
+
   const win = new BrowserWindow({
-    width: 1280, height: 800, minWidth: 960, minHeight: 600, show: false, backgroundColor: '#ffffff',
+    x: restored.x, y: restored.y, width: restored.width, height: restored.height,
+    minWidth: Math.min(960, restored.width), minHeight: Math.min(600, restored.height),
+    show: false, backgroundColor: '#ffffff',
+    ...(iconPath ? { icon: iconPath } : {}),
     title: 'Ideal Virtual Manager',
     webPreferences: buildWebPreferences(join(__dirname, '../preload/index.js')),
   });
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const persistWindowState = () => {
+    if (win.isDestroyed()) return;
+    const bounds = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+    const state = { ...bounds, isMaximized: win.isMaximized() };
+    const temporaryPath = `${windowStatePath}.tmp`;
+    try {
+      writeFileSync(temporaryPath, `${JSON.stringify(state)}\\n`, { encoding: 'utf8', mode: 0o600 });
+      renameSync(temporaryPath, windowStatePath);
+    } catch {
+      try { unlinkSync(temporaryPath); } catch { /* arquivo temporário já removido */ }
+    }
+  };
+  const scheduleWindowStateSave = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(persistWindowState, 300);
+  };
+  win.on('move', scheduleWindowStateSave);
+  win.on('resize', scheduleWindowStateSave);
+  win.on('maximize', scheduleWindowStateSave);
+  win.on('unmaximize', scheduleWindowStateSave);
+  win.on('close', () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    persistWindowState();
+  });
+  win.on('closed', () => {
+    if (saveTimer) clearTimeout(saveTimer);
+  });
+
+  if (restored.isMaximized) win.maximize();
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (ALLOWED_EXTERNAL_LINKS.has(url)) void shell.openExternal(url).catch(() => undefined);
@@ -94,7 +151,7 @@ async function main(): Promise<void> {
   registerIpcHandlers(ipcLike as never, service, logger, trusted, extras);
   registerIpcSendHandlers(ipcLike as never, hub, trusted, sshHub, sftpHub, dragIconPath);
 
-  const win = createWindow();
+  const win = createWindow(dataDir);
   logger.info('aplicativo iniciado', { version: app.getVersion(), electron: process.versions.electron });
 
   if (smokeTest) {
