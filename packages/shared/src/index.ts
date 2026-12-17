@@ -28,6 +28,7 @@ export const IPC_CHANNELS = {
   sshHostKeyProbe: 'ivm:ssh:probe',
   sshHostKeyTrust: 'ivm:ssh:trust',
   sshOpen: 'ivm:ssh:open',
+  sshSystemInfo: 'ivm:ssh:systemInfo',
   sshCredentialsList: 'ivm:ssh:credentials:list',
   sshCredentialCreate: 'ivm:ssh:credentials:create',
   sshCredentialUpdate: 'ivm:ssh:credentials:update',
@@ -69,6 +70,11 @@ export interface HostKeyProbeDTO { profileId: string; fingerprint: string; keyTy
 export interface TrustHostKeyRequest { id: string; fingerprint: string }
 export interface SshOpenRequest { profileId: string; cols: number; rows: number }
 export interface SshOpenDTO { id: string; title: string }
+export interface SshSystemInfoDTO {
+  hostname: string; operatingSystem: string; kernel: string; architecture: string; cpuModel: string;
+  cpuCores: number | null; memoryTotalBytes: number | null; memoryAvailableBytes: number | null;
+  rootTotalBytes: number | null; rootAvailableBytes: number | null; uptimeSeconds: number | null;
+}
 export interface SftpOpenRequest { profileId: string }
 export interface SftpOpenDTO { id: string; currentPath: string; server: string }
 export interface SftpListRequest { sessionId: string; path: string }
@@ -212,6 +218,7 @@ export interface IvmApi {
   probeSshHostKey(id: string): Promise<IpcResult<HostKeyProbeDTO>>;
   trustSshHostKey(req: TrustHostKeyRequest): Promise<IpcResult<SshProfileDTO>>;
   openSsh(req: SshOpenRequest): Promise<IpcResult<SshOpenDTO>>;
+  getSshSystemInfo(profileId: string): Promise<IpcResult<SshSystemInfoDTO>>;
   listSshCredentials(): Promise<IpcResult<SshCredentialDTO[]>>;
   createSshCredential(req: CreateSshCredentialRequest): Promise<IpcResult<SshCredentialDTO>>;
   updateSshCredential(req: UpdateSshCredentialRequest): Promise<IpcResult<SshCredentialDTO>>;
