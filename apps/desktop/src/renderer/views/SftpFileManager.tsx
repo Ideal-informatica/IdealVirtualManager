@@ -297,14 +297,6 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
   return (
     <section className={`sftp-manager${dragActive ? ' sftp-drag-active' : ''}`} aria-label={`Gerenciador de arquivos ${profile.name}`} tabIndex={0} onKeyDown={handleKeyDown} onDragOver={handleDragOver} onDragLeave={(event) => { const next = event.relatedTarget; if (!(next instanceof Node) || !event.currentTarget.contains(next)) setDragActive(false); }} onDrop={handleDrop}>
       {dragActive && <div className="sftp-drop-overlay" aria-live="polite"><div><strong>Solte para enviar ao servidor</strong><span>Os arquivos serão transferidos para {path}</span></div></div>}
-      <header className="sftp-head">
-        <div className="sftp-title">
-          <span className="sftp-title-icon" aria-hidden>▤</span>
-          <div><strong>Gerenciador de arquivos</strong><small>{profile.name} · {profile.username}@{profile.host}:{profile.port}</small></div>
-        </div>
-        <div className="sftp-head-actions"><span className="sftp-secure">● SFTP criptografado</span><button onClick={onClose} title="Fechar gerenciador">Fechar ×</button></div>
-      </header>
-
       <div className="sftp-toolbar" role="toolbar" aria-label="Operações de arquivos">
         <button onClick={() => navigate(parentRemote(path))} disabled={loading || busy || path === '/'} title="Subir para a pasta anterior">↑ Subir</button>
         <button onClick={() => navigate(path)} disabled={loading || busy} title="Atualizar lista">↻ Atualizar</button>
@@ -315,6 +307,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
         <button onClick={() => { if (selectedItems.length === 1) { setAction('rename'); setActionName(selectedItems[0]!.name); } }} disabled={selectedItems.length !== 1 || busy}>✎ Renomear</button>
         <button className="danger" onClick={() => setDeleteTargets(selectedItems)} disabled={selectedItems.length === 0 || busy}>⌫ Excluir{selectedItems.length > 1 ? ` (${selectedItems.length})` : ''}</button>
         <button onClick={copySelectedPaths} disabled={selectedItems.length === 0 || busy} title="Copiar caminho remoto">⧉ Caminho</button>
+        <button onClick={onClose} title="Voltar ao terminal SSH">↩ Terminal SSH</button>
         <span className="sftp-toolbar-spacer" />
         <label className="sftp-search"><span aria-hidden>⌕</span><input aria-label="Filtrar arquivos" placeholder="Filtrar nesta pasta" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
       </div>
