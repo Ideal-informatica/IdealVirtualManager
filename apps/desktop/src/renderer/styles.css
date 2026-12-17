@@ -1013,7 +1013,6 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 
 
 /* Painel de informações reais do servidor SSH. */
-.topbar strong { color: var(--green); }
 .ssh-server-details {
   display: flex;
   flex: 1;
