@@ -216,7 +216,7 @@ describe('App', () => {
       await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.20');
       await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
-      await user.type(within(f).getByLabelText('Nome'), 'Ubuntu Server'); await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.20');
+      await user.clear(within(f).getByLabelText('Nome')); await user.type(within(f).getByLabelText('Nome'), 'Ubuntu Server');
       await user.type(within(f).getByLabelText('Usuário'), 'ubuntu'); await user.type(within(f).getByLabelText('Senha'), 'S3nh@');
       await user.click(within(f).getByRole('button', { name: 'Salvar' }));
       await waitFor(() => expect(api.createSshProfile).toHaveBeenCalledWith({ name: 'Ubuntu Server', host: '192.168.1.20', port: 22, username: 'ubuntu', authType: 'password', secret: 'S3nh@' }));
@@ -226,10 +226,10 @@ describe('App', () => {
       const user = userEvent.setup();
       render(<App />);
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
-      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.20');
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.31');
       await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
-      await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.31');
+      expect((within(f).getByLabelText('Host (nome ou IP)') as HTMLInputElement).value).toBe('192.168.1.31');
       expect((within(f).getByLabelText('Nome') as HTMLInputElement).value).toBe('192.168.1.31');
       await user.type(within(f).getByLabelText('Usuário'), 'root');
       await user.type(within(f).getByLabelText('Senha'), 'S3nh@');
@@ -375,10 +375,9 @@ describe('App', () => {
       render(<App />);
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
       expect(screen.queryByText('Credenciais')).toBeNull();
-      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.20');
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.44');
       await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
-      await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.44');
       await user.selectOptions(within(f).getByLabelText('Credencial salva'), 'cred1');
       await user.click(within(f).getByRole('button', { name: 'Salvar' }));
       await waitFor(() => expect(api.createSshProfile).toHaveBeenCalledWith(expect.objectContaining({
