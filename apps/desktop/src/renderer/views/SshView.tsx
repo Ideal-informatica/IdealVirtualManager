@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import type { HostKeyProbeDTO, SftpEntryDTO, SftpOpenDTO, SshCredentialDTO, SshEvent, SshProfileDTO } from '@ivm/shared';
+import type { HostKeyProbeDTO, SftpEntryDTO, SftpOpenDTO, SshCredentialDTO, SshEvent, SshProfileDTO, SshSystemInfoDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, Empty } from '../components';
 import { SftpFileManager } from './SftpFileManager';
@@ -11,6 +11,7 @@ import { SftpSidebarList } from './SftpSidebarList';
 type WorkspaceMode = 'servers' | 'workspace' | 'sftp';
 interface Props {
   prefill: { name: string; host: string } | null; onPrefillUsed: () => void;
+  isActiveView: boolean;
   workspaceMode: WorkspaceMode; onWorkspaceModeChange: (mode: WorkspaceMode) => void;
   onNotice: (m: string) => void; onError: (m: string | null) => void;
 }
@@ -69,7 +70,7 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
   return <div className="term-host" ref={host} style={{ display: visible ? 'block' : 'none' }} aria-label={`Terminal ${profile.name}`} />;
 }
 
-export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceModeChange, onNotice, onError }: Props) {
+export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, onWorkspaceModeChange, onNotice, onError }: Props) {
   const [profiles, setProfiles] = useState<SshProfileDTO[]>([]);
   const [credentials, setCredentials] = useState<SshCredentialDTO[]>([]);
   const [form, setForm] = useState<FormState | null>(null);
@@ -84,6 +85,8 @@ export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceMode
   const [logVisible, setLogVisible] = useState(true);
   const [logEntries, setLogEntries] = useState<Array<{ id: number; time: string; level: 'info' | 'error'; message: string }>>([]);
   const [busy, setBusy] = useState(false);
+  const [systemInfo, setSystemInfo] = useState<Record<string, { status: 'loading' } | { status: 'ready'; data: SshSystemInfoDTO } | { status: 'error'; message: string }>>({});
+  const systemInfoRequested = useRef(new Set<string>());
   const seq = useRef(1);
   const logSeq = useRef(1);
   const addLog = (message: string, level: 'info' | 'error' = 'info') => setLogEntries((items) => [...items.slice(-99), { id: logSeq.current++, time: new Date().toLocaleTimeString('pt-BR'), level, message }]);
@@ -237,6 +240,22 @@ export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceMode
     .filter((profile) => `${displayName(profile)} ${profile.host} ${profile.username} ${profile.port}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
     .sort((a, b) => displayName(a).localeCompare(displayName(b), 'pt-BR', { sensitivity: 'base' }));
   const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId) ?? null;
+  const requestSystemInfo = useCallback(async (profile: SshProfileDTO, force = false) => {
+    if (profile.hostKeyStatus !== 'trusted') return;
+    if (!force && systemInfoRequested.current.has(profile.id)) return;
+    systemInfoRequested.current.add(profile.id);
+    setSystemInfo((current) => ({ ...current, [profile.id]: { status: 'loading' } }));
+    try {
+      const data = await unwrap(window.ivm.getSshSystemInfo(profile.id));
+      setSystemInfo((current) => ({ ...current, [profile.id]: { status: 'ready', data } }));
+    } catch (e) {
+      setSystemInfo((current) => ({ ...current, [profile.id]: { status: 'error', message: errorMessage(e) } }));
+    }
+  }, []);
+  useEffect(() => {
+    if (!isActiveView || workspaceMode !== 'servers' || !selectedProfile || selectedProfile.hostKeyStatus !== 'trusted') return;
+    if (!systemInfoRequested.current.has(selectedProfile.id)) void requestSystemInfo(selectedProfile);
+  }, [isActiveView, workspaceMode, selectedProfile?.id, selectedProfile?.hostKeyStatus, requestSystemInfo]);
   const selectedFileTab = selectedProfile ? tabs.find((tab): tab is FileTab => tab.kind === 'files' && tab.profile.id === selectedProfile.id) ?? null : null;
   const selectedFileTabId = selectedFileTab?.uid;
   const updateSelectedRemotePath = useCallback((path: string) => {
@@ -388,13 +407,59 @@ export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceMode
             onNotice={(message) => { addLog(message); onNotice(message); }} /></div> : <Empty title="SFTP não conectado">Abra uma sessão SSH primeiro e selecione Gerenciador de arquivos SFTP.</Empty>;
         })()}
 
-        {workspaceMode === 'servers' && (selectedProfile ? <div className="ssh-selected-card">
-          <div className="ssh-selected-symbol" aria-hidden>▣</div><h3>{displayName(selectedProfile)}</h3><p>{selectedProfile.username}@{selectedProfile.host}:{selectedProfile.port}</p>
-          <div className="ssh-selected-meta"><span className={`ssh-key-state ${selectedProfile.hostKeyStatus === 'trusted' ? 'trusted' : 'pending'}`}>{selectedProfile.hostKeyStatus === 'trusted' ? 'Chave do host confirmada' : 'Chave do host pendente de confirmação'}</span>
-            <span>{selectedProfile.authType === 'key' ? 'Autenticação por chave' : 'Autenticação por senha'}</span></div>
-          <div className="ssh-selected-actions"><button className="primary ssh-connect-large" aria-label="Conectar" disabled={busy} onClick={() => connect(selectedProfile)}>▶ Conectar ao servidor</button><button className="ssh-files-large" disabled={busy} onClick={() => openFiles(selectedProfile)}>▤ Gerenciador de arquivos SFTP</button></div>
-          <small>Ao conectar, a lista de servidores será substituída pelo navegador de arquivos remoto e pelo terminal SSH integrado.</small>
-        </div> : <Empty title="Nenhum servidor SSH cadastrado">Use a conexão rápida para adicionar um IP ou hostname, ou clique em + para criar um perfil.</Empty>)}
+        {workspaceMode === 'servers' && (selectedProfile ? (() => {
+          const infoState = systemInfo[selectedProfile.id];
+          const info = infoState?.status === 'ready' ? infoState.data : null;
+          const bytes = (value: number | null) => {
+            if (value === null) return '—';
+            const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+            let size = value;
+            let unit = 0;
+            while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit += 1; }
+            return `${size.toFixed(size >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
+          };
+          const uptime = (seconds: number | null) => {
+            if (seconds === null) return '—';
+            const days = Math.floor(seconds / 86400);
+            const hours = Math.floor((seconds % 86400) / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            return [days ? `${days}d` : '', hours ? `${hours}h` : '', `${minutes}min`].filter(Boolean).join(' ');
+          };
+          const metric = (label: string, value: string, detail?: string) => <div className="ssh-info-metric" key={label}>
+            <span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}
+          </div>;
+          return <section className="ssh-server-details" aria-label={`Dados do servidor ${displayName(selectedProfile)}`}>
+            <header className="ssh-server-details-head">
+              <div><span className="ssh-eyebrow">INFORMAÇÕES DO SERVIDOR</span><h2>{info?.hostname ?? displayName(selectedProfile)}</h2>
+                <p>{selectedProfile.username}@{selectedProfile.host}:{selectedProfile.port}</p></div>
+              <button type="button" disabled={infoState?.status === 'loading'} onClick={() => void requestSystemInfo(selectedProfile, true)}>
+                {infoState?.status === 'loading' ? 'Consultando…' : '↻ Atualizar dados'}
+              </button>
+            </header>
+            {selectedProfile.hostKeyStatus !== 'trusted'
+              ? <p className="ssh-info-message">Confirme a chave SSH deste servidor antes de consultar as informações do sistema.</p>
+              : infoState?.status === 'loading' || !infoState
+                ? <p className="ssh-info-message">Consultando informações reais do servidor por SSH…</p>
+                : infoState.status === 'error'
+                  ? <div className="ssh-info-error" role="alert">{infoState.message}
+                      <button type="button" onClick={() => void requestSystemInfo(selectedProfile, true)}>Tentar novamente</button>
+                    </div>
+                  : <>
+                    <div className="ssh-info-metrics">
+                      {metric('Sistema operacional', info!.operatingSystem, `Kernel ${info!.kernel}`)}
+                      {metric('Processador', info!.cpuModel, info!.cpuCores === null ? 'Núcleos não informados' : `${info!.cpuCores} núcleo(s)`)}
+                      {metric('Memória total', bytes(info!.memoryTotalBytes), `${bytes(info!.memoryAvailableBytes)} disponível`)}
+                      {metric('Disco raiz', bytes(info!.rootTotalBytes), `${bytes(info!.rootAvailableBytes)} livre`)}
+                    </div>
+                    <dl className="ssh-info-details">
+                      <div><dt>Hostname</dt><dd>{info!.hostname}</dd></div>
+                      <div><dt>Arquitetura</dt><dd>{info!.architecture}</dd></div>
+                      <div><dt>Tempo ligado</dt><dd>{uptime(info!.uptimeSeconds)}</dd></div>
+                      <div><dt>Chave SSH</dt><dd>{selectedProfile.hostKeyStatus === 'trusted' ? 'Confirmada' : 'Pendente'}</dd></div>
+                    </dl>
+                  </>}
+          </section>;
+        })() : <Empty title="Nenhum servidor SSH cadastrado">Use a conexão rápida para adicionar um IP ou hostname, ou clique em + para criar um perfil.</Empty>)}
 
         {logVisible ? <section className="ssh-log-panel" aria-label="Log de atividades">
           <header><strong>Log de atividades</strong><span>{logEntries.length} evento(s)</span>
