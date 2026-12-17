@@ -123,18 +123,48 @@ describe('App', () => {
       const bar = screen.getByRole('banner');
       expect(within(bar).getByText('Ideal Virtual Manager')).toBeTruthy();
       const top = within(bar).getByRole('navigation', { name: 'Seções' });
-      expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', 'SSH']);
-      await user.click(within(top).getByRole('button', { name: 'SSH' }));
+      expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', '▣ Servidores', '⌨ Terminal SSH', '▤ Gerenciador SFTP']);
+      await user.click(within(top).getByRole('button', { name: 'Servidores' }));
       expect(await screen.findByText('Sessões SSH')).toBeTruthy();
       expect(screen.queryByRole('navigation', { name: 'Navegação principal' })).toBeNull();
       await user.click(within(top).getByRole('button', { name: 'Virtualização' }));
       expect(await screen.findByRole('navigation', { name: 'Navegação principal' })).toBeTruthy();
     });
+    it('restaura abas independentes para alternar entre servidores SSH conectados', async () => {
+      const second = sshP({ id: 'p2', name: 'Debian Server', host: '192.168.1.21', username: 'debian' });
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP(), second])),
+        openSsh: vi.fn(async (req) => okR({ id: req.profileId === 'p1' ? 's1' : 's2', title: req.profileId })),
+        openSftp: vi.fn(async (req) => okR({ id: req.profileId === 'p1' ? 'f1' : 'f2', currentPath: '/home', server: req.profileId })),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
+      await waitFor(() => expect(api.openSsh).toHaveBeenCalledWith({ profileId: 'p1', cols: 80, rows: 24 }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Debian Server' }));
+      await waitFor(() => expect(api.openSsh).toHaveBeenCalledWith({ profileId: 'p2', cols: 80, rows: 24 }));
+
+      const tabs = await screen.findByRole('tablist', { name: 'Servidores conectados' });
+      const ubuntuTab = within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' });
+      const debianTab = within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' });
+      expect(debianTab.getAttribute('aria-selected')).toBe('true');
+      await user.click(ubuntuTab);
+      expect(ubuntuTab.getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
+
+      await user.click(screen.getByRole('button', { name: 'Gerenciador SFTP' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Fechar sessão Ubuntu Server' }));
+      await waitFor(() => expect(within(tabs).queryByRole('tab', { name: 'Servidor conectado Ubuntu Server' })).toBeNull());
+      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }).getAttribute('aria-selected')).toBe('true');
+    });
+
     it('cria perfil com senha (a senha vai só no pedido de criação)', async () => {
       const api = mockApi();
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
       await user.type(within(f).getByLabelText('Nome'), 'Ubuntu Server'); await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.20');
@@ -146,7 +176,7 @@ describe('App', () => {
       const api = mockApi();
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
       await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.31');
@@ -163,7 +193,7 @@ describe('App', () => {
       const api = mockApi({ listSshProfiles: vi.fn(async () => okR([sshP()])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       await waitFor(() => expect(api.openSftp).toHaveBeenCalledWith({ profileId: 'p1' }));
       expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
@@ -182,7 +212,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
       expect(within(manager).getByText('config.txt')).toBeTruthy();
@@ -204,7 +234,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Conectar' }));
       await waitFor(() => expect(api.openSsh).toHaveBeenCalled());
       await waitFor(() => expect(api.openSftp).toHaveBeenCalledWith({ profileId: 'p1' }));
@@ -224,7 +254,7 @@ describe('App', () => {
       const _api = mockApi({ listSshProfiles: vi.fn(async () => okR([sshP()])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       expect(screen.getByLabelText('Log de atividades')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Ocultar log' }));
       expect(screen.queryByLabelText('Log de atividades')).toBeNull();
@@ -241,7 +271,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       expect(screen.queryByLabelText('Navegador de servidores SSH')).toBeNull();
       expect(screen.queryByLabelText('Arquivos remotos de Ubuntu Server')).toBeNull();
@@ -258,7 +288,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
       const file = new File(['conteúdo'], 'novo.txt', { type: 'text/plain' });
@@ -276,7 +306,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
       const row = await within(manager).findByText('backup.zip');
@@ -289,7 +319,7 @@ describe('App', () => {
       const api = mockApi({ listSshCredentials: vi.fn(async () => okR([credential])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       expect(screen.queryByText('Credenciais')).toBeNull();
       await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
@@ -307,7 +337,7 @@ describe('App', () => {
       const api = mockApi({ listSshProfiles: vi.fn(async () => okR([sshP({ hostKeyStatus: 'pending' })])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Conectar' }));
       const dlg = await screen.findByRole('alertdialog');
       expect(within(dlg).getByText('SHA256:abc')).toBeTruthy();

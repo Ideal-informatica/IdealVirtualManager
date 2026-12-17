@@ -8,8 +8,10 @@ import { ConfirmDialog, Empty } from '../components';
 import { SftpFileManager } from './SftpFileManager';
 import { SftpSidebarList } from './SftpSidebarList';
 
+type WorkspaceMode = 'servers' | 'workspace' | 'sftp';
 interface Props {
   prefill: { name: string; host: string } | null; onPrefillUsed: () => void;
+  workspaceMode: WorkspaceMode; onWorkspaceModeChange: (mode: WorkspaceMode) => void;
   onNotice: (m: string) => void; onError: (m: string | null) => void;
 }
 interface FormState {
@@ -67,19 +69,18 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
   return <div className="term-host" ref={host} style={{ display: visible ? 'block' : 'none' }} aria-label={`Terminal ${profile.name}`} />;
 }
 
-export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
+export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceModeChange, onNotice, onError }: Props) {
   const [profiles, setProfiles] = useState<SshProfileDTO[]>([]);
   const [credentials, setCredentials] = useState<SshCredentialDTO[]>([]);
   const [form, setForm] = useState<FormState | null>(null);
   const [credentialForm, setCredentialForm] = useState<CredentialFormState | null>(null);
   const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
-  const [_active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useState<string | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [quickHost, setQuickHost] = useState('');
   const [probe, setProbe] = useState<{ key: HostKeyProbeDTO; profile: SshProfileDTO; then: 'terminal' | 'files' | 'none' } | null>(null);
   const [toDelete, setToDelete] = useState<SshProfileDTO | null>(null);
-  const [workspaceMode, setWorkspaceMode] = useState<'servers' | 'workspace' | 'sftp'>('servers');
   const [logVisible, setLogVisible] = useState(true);
   const [logEntries, setLogEntries] = useState<Array<{ id: number; time: string; level: 'info' | 'error'; message: string }>>([]);
   const [busy, setBusy] = useState(false);
@@ -122,12 +123,12 @@ export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
 
   const addTerminalTab = (profile: SshProfileDTO) => {
     const existing = tabs.find((tab): tab is TerminalTab => tab.kind === 'terminal' && tab.profile.id === profile.id);
-    if (existing) { setActive(existing.uid); setSelectedProfileId(profile.id); setWorkspaceMode('workspace'); return; }
+    if (existing) { setActive(existing.uid); setSelectedProfileId(profile.id); onWorkspaceModeChange('workspace'); return; }
     const uid = `t${seq.current++}`;
     setSelectedProfileId(profile.id);
     setTabs((current) => [...current, { uid, kind: 'terminal', profile, state: 'Conectando…' }]);
     setActive(uid);
-    setWorkspaceMode('workspace');
+    onWorkspaceModeChange('workspace');
     addLog(`Terminal SSH iniciado: ${profile.host}`);
   };
 
@@ -145,15 +146,17 @@ export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
     setSelectedProfileId(profile.id);
     if (profile.hostKeyStatus === 'pending') { verify(profile, 'terminal'); return; }
     addTerminalTab(profile);
-    void run(async () => { await ensureFileSession(profile); setWorkspaceMode('workspace'); });
+    void run(async () => { await ensureFileSession(profile); onWorkspaceModeChange('workspace'); });
   };
 
   const openFiles = (profile: SshProfileDTO) => {
     setSelectedProfileId(profile.id);
+    const terminal = tabs.find((tab): tab is TerminalTab => tab.kind === 'terminal' && tab.profile.id === profile.id);
+    setActive(terminal?.uid ?? null);
     if (profile.hostKeyStatus === 'pending') { verify(profile, 'files'); return; }
     void run(async () => {
       await ensureFileSession(profile);
-      setWorkspaceMode('sftp');
+      onWorkspaceModeChange('sftp');
       addLog(`Gerenciador SFTP aberto: ${profile.host}`);
     });
   };
@@ -163,9 +166,10 @@ export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
     const terminal = tabs.find((tab): tab is TerminalTab => tab.kind === 'terminal' && tab.profile.id === profile.id);
     if (terminal) {
       setActive(terminal.uid);
-      void run(async () => { await ensureFileSession(profile); setWorkspaceMode('workspace'); });
+      void run(async () => { await ensureFileSession(profile); onWorkspaceModeChange('workspace'); });
     } else {
-      setWorkspaceMode('servers');
+      setActive(null);
+      onWorkspaceModeChange('servers');
     }
   };
   // Verifica a fingerprint SHA-256 antes de abrir SSH ou SFTP.
@@ -181,12 +185,26 @@ export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
     const result = await unwrap(window.ivm.openSftpFile({ sessionId, path: entry.path }));
     if (result.opened) { addLog(`Arquivo aberto: ${result.fileName}`); onNotice(`"${result.fileName}" foi aberto no aplicativo associado. É uma cópia temporária; alterações locais não são enviadas automaticamente ao servidor.`); }
   });
-  const _closeTab = (uid: string) => {
+  const closeTab = (uid: string) => {
     const tab = tabs.find((item) => item.uid === uid);
-    if (tab?.kind === 'files') void window.ivm.closeSftp(tab.sessionId);
-    if (tab) addLog(`Sessão encerrada: ${displayName(tab.profile)} (${tab.kind === 'files' ? 'SFTP' : 'SSH'})`);
-    setTabs((current) => current.filter((item) => item.uid !== uid));
-    setActive((current) => current === uid ? (tabs.find((item) => item.uid !== uid)?.uid ?? null) : current);
+    if (!tab) return;
+    const pairedFiles = tab.kind === 'terminal'
+      ? tabs.find((item): item is FileTab => item.kind === 'files' && item.profile.id === tab.profile.id)
+      : undefined;
+    if (tab.kind === 'files') void window.ivm.closeSftp(tab.sessionId);
+    if (pairedFiles) void window.ivm.closeSftp(pairedFiles.sessionId);
+    addLog(`Sessão encerrada: ${displayName(tab.profile)} (${tab.kind === 'files' ? 'SFTP' : 'SSH'})`);
+    setTabs((current) => current.filter((item) => item.uid !== uid && item.uid !== pairedFiles?.uid));
+    if (tab.kind === 'terminal') {
+      const next = tabs.find((item): item is TerminalTab => item.kind === 'terminal' && item.uid !== uid);
+      setActive((current) => current === uid ? (next?.uid ?? null) : current);
+      if (selectedProfileId === tab.profile.id) {
+        setSelectedProfileId(next?.profile.id ?? null);
+        onWorkspaceModeChange(next ? 'workspace' : 'servers');
+      }
+    } else if (workspaceMode === 'sftp' && selectedProfileId === tab.profile.id) {
+      onWorkspaceModeChange('workspace');
+    }
   };
 
   const submit = (event: FormEvent) => {
@@ -305,15 +323,34 @@ export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
       </aside>}
 
       <div className={`ssh-main ssh-workspace ssh-view-${workspaceMode}`}>
-        <div className="ssh-modebar" role="toolbar" aria-label="Navegação SSH">
-          <div className="ssh-mode-switch">
-            <button type="button" aria-label="Servidores" className={workspaceMode === 'servers' ? 'active' : ''} onClick={() => setWorkspaceMode('servers')}>▣ Servidores</button>
-            <button type="button" aria-label="Terminal SSH" className={workspaceMode === 'workspace' ? 'active' : ''} disabled={!selectedProfile || !tabs.some((tab) => tab.kind === 'terminal' && tab.profile.id === selectedProfile.id)} onClick={() => setWorkspaceMode('workspace')}>⌨ Terminal SSH</button>
-            <button type="button" aria-label="Gerenciador SFTP" className={workspaceMode === 'sftp' ? 'active' : ''} disabled={!selectedProfile || !tabs.some((tab) => tab.kind === 'files' && tab.profile.id === selectedProfile.id)} onClick={() => setWorkspaceMode('sftp')}>▤ Gerenciador SFTP</button>
+        <div className="ssh-contextbar">
+          <div className="ssh-workspace-context">
+            <div>
+              <strong>{workspaceMode === 'servers' ? 'Sessões SSH' : workspaceMode === 'workspace' ? 'Terminal SSH' : 'Gerenciador SFTP'}</strong>
+              <small>{selectedProfile ? `${displayName(selectedProfile)} · ${selectedProfile.username}@${selectedProfile.host}` : 'Selecione um servidor SSH para começar'}</small>
+            </div>
           </div>
-          <div className="ssh-mode-context">{selectedProfile ? `${displayName(selectedProfile)} · ${selectedProfile.username}@${selectedProfile.host}` : 'Nenhum servidor selecionado'}</div>
           <button type="button" className="ssh-log-toggle" onClick={() => setLogVisible((value) => !value)}>{logVisible ? 'Ocultar log' : 'Mostrar log'}</button>
         </div>
+        {tabs.some((tab) => tab.kind === 'terminal') && (
+          <nav className="ssh-session-tabs" role="tablist" aria-label="Servidores conectados">
+            {tabs.filter((tab): tab is TerminalTab => tab.kind === 'terminal').map((tab) => {
+              const selected = active === tab.uid;
+              const statusClass = tab.state === 'conectado' ? 'connected' : tab.state === 'Conectando…' ? 'connecting' : 'disconnected';
+              return (
+                <div className={`tab-wrap${selected ? ' active' : ''}`} key={tab.uid}>
+                  <button type="button" role="tab" aria-selected={selected} aria-label={`Servidor conectado ${displayName(tab.profile)}`}
+                    title={`${displayName(tab.profile)} — ${tab.profile.host} — ${tab.state}`}
+                    onClick={() => { setActive(tab.uid); setSelectedProfileId(tab.profile.id); onWorkspaceModeChange('workspace'); }}>
+                    <span className={`ssh-tab-status ${statusClass}`} aria-hidden="true" />
+                    <strong>{displayName(tab.profile)}</strong><small>{tab.profile.host}</small>
+                  </button>
+                  <button type="button" className="x" aria-label={`Fechar sessão ${displayName(tab.profile)}`} onClick={() => closeTab(tab.uid)}>×</button>
+                </div>
+              );
+            })}
+          </nav>
+        )}
 
         {selectedProfile && (() => {
           const terminal = tabs.find((tab): tab is TerminalTab => tab.kind === 'terminal' && tab.profile.id === selectedProfile.id);
@@ -338,12 +375,16 @@ export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
           </div>;
         })()}
 
+        {workspaceMode === 'workspace' && !selectedProfile && <Empty title="Selecione um servidor SSH">Abra Servidores e escolha um perfil para iniciar uma sessão de terminal.</Empty>}
+
+        {workspaceMode === 'sftp' && !selectedProfile && <Empty title="Selecione um servidor SSH">Abra Servidores e escolha um perfil para acessar o Gerenciador SFTP.</Empty>}
+
         {workspaceMode === 'sftp' && selectedProfile && (() => {
           const files = tabs.find((tab): tab is FileTab => tab.kind === 'files' && tab.profile.id === selectedProfile.id);
           return files ? <div className="ssh-sftp-tab ssh-sftp-full"><SftpFileManager profile={files.profile} sessionId={files.sessionId} initialPath={files.initialPath}
             onPathChange={(path) => setTabs((current) => current.map((item) => item.uid === files.uid && item.kind === 'files' ? { ...item, initialPath: path } : item))}
             onOpenFile={(entry) => openRemoteFile(files.sessionId, entry)} onChanged={() => addLog('Lista SFTP atualizada')}
-            onClose={() => setWorkspaceMode('workspace')} onError={(message) => { if (message) addLog(message, 'error'); onError(message); }}
+            onClose={() => onWorkspaceModeChange('workspace')} onError={(message) => { if (message) addLog(message, 'error'); onError(message); }}
             onNotice={(message) => { addLog(message); onNotice(message); }} /></div> : <Empty title="SFTP não conectado">Abra uma sessão SSH primeiro e selecione Gerenciador de arquivos SFTP.</Empty>;
         })()}
 
@@ -380,7 +421,7 @@ export function SshView({ prefill, onPrefillUsed, onNotice, onError }: Props) {
           [ 'Como conferir', 'No servidor: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub (ou rsa/ecdsa). Só confie se for igual.' ]]}
         onCancel={() => setProbe(null)} onConfirm={() => {
           const current = probe; setProbe(null);
-          const proceed = (profile: SshProfileDTO) => { if (current.then === 'terminal') { addTerminalTab(profile); void run(async () => { await ensureFileSession(profile); setWorkspaceMode('workspace'); }); } else if (current.then === 'files') { void run(async () => { await ensureFileSession(profile); setWorkspaceMode('sftp'); }); } };
+          const proceed = (profile: SshProfileDTO) => { if (current.then === 'terminal') { addTerminalTab(profile); void run(async () => { await ensureFileSession(profile); onWorkspaceModeChange('workspace'); }); } else if (current.then === 'files') { void run(async () => { await ensureFileSession(profile); onWorkspaceModeChange('sftp'); }); } };
           if (current.key.trust === 'trusted') { proceed(current.profile); return; }
           void run(async () => { const updated = await unwrap(window.ivm.trustSshHostKey({ id: current.profile.id, fingerprint: current.key.fingerprint }));
             onNotice('Chave do host confirmada.'); await load(); if (current.then !== 'none') proceed(updated); });
