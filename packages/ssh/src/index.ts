@@ -329,7 +329,6 @@ export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInf
   return new Promise((resolve, reject) => {
     const client = new Client();
     let settled = false;
-    let timeout: ReturnType<typeof setTimeout>;
     const finish = (error: Error | null, info?: RemoteSystemInfo) => {
       if (settled) return;
       settled = true;
@@ -339,7 +338,7 @@ export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInf
       else if (info) resolve(info);
       else reject(new ProviderUnavailableError('O servidor não retornou informações.'));
     };
-    timeout = setTimeout(() => finish(new TimeoutError('Tempo esgotado ao consultar ' + o.host + ':' + o.port + '.')), o.timeoutMs ?? 15000);
+    const timeout = setTimeout(() => finish(new TimeoutError('Tempo esgotado ao consultar ' + o.host + ':' + o.port + '.')), o.timeoutMs ?? 15000);
     client.on('error', (error: Error) => finish(mapError(error, o.host, o.port)));
     client.on('close', () => {
       if (!settled) finish(new ProviderUnavailableError('A conexão foi encerrada durante a consulta.'));
