@@ -157,6 +157,10 @@ describe('App', () => {
 
       await user.click(screen.getByRole('button', { name: 'Gerenciador SFTP' }));
       expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
+      expect(document.querySelector('.ssh-contextbar')).toBeNull();
+      expect(document.querySelector('.sftp-head')).toBeNull();
+      expect(screen.queryByText('Gerenciador de arquivos')).toBeNull();
+      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' })).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Fechar sessão Ubuntu Server' }));
       await waitFor(() => expect(within(tabs).queryByRole('tab', { name: 'Servidor conectado Ubuntu Server' })).toBeNull());
       expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }).getAttribute('aria-selected')).toBe('true');
