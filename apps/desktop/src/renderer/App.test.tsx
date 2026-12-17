@@ -427,7 +427,7 @@ describe('App', () => {
       ['Projeto Ideal Virtual Manager', 'https://github.com/Ideal-informatica/IdealVirtualManager'],
     ] as const;
     for (const [label, url] of expected) {
-      const link = screen.getByRole('link', { name: new RegExp(label, 'i') });
+      const link = screen.getByRole('link', { name: new RegExp(`^${label}:`, 'i') });
       expect(link.getAttribute('href')).toBe(url);
       expect(link.getAttribute('target')).toBe('_blank');
       expect(link.getAttribute('rel')).toContain('noopener');
