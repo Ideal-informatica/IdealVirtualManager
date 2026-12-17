@@ -142,6 +142,8 @@ describe('App', () => {
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
       await waitFor(() => expect(api.openSsh).toHaveBeenCalledWith({ profileId: 'p1', cols: 80, rows: 24 }));
+      // Ao conectar, o painel de servidores é ocultado; voltar a ele para iniciar a próxima conexão.
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Conectar Debian Server' }));
       await waitFor(() => expect(api.openSsh).toHaveBeenCalledWith({ profileId: 'p2', cols: 80, rows: 24 }));
 
