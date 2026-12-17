@@ -130,7 +130,10 @@ describe('App', () => {
       const top = within(bar).getByRole('navigation', { name: 'Seções' });
       expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', '▣ Servidores', '⌨ Terminal SSH', '▤ Gerenciador SFTP']);
       await user.click(within(top).getByRole('button', { name: 'Servidores' }));
-      expect(await screen.findByRole('heading', { name: 'Sessões SSH' })).toBeTruthy();
+      expect(screen.queryByText('IDEAL VIRTUAL MANAGER')).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Sessões SSH' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Novo perfil' })).toBeNull();
+      expect(screen.getByLabelText('Conexão rápida')).toBeTruthy();
       expect(screen.queryByRole('navigation', { name: 'Navegação principal' })).toBeNull();
       await user.click(within(top).getByRole('button', { name: 'Virtualização' }));
       expect(await screen.findByRole('navigation', { name: 'Navegação principal' })).toBeTruthy();
@@ -210,7 +213,8 @@ describe('App', () => {
       const user = userEvent.setup();
       render(<App />);
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
-      await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.20');
+      await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
       await user.type(within(f).getByLabelText('Nome'), 'Ubuntu Server'); await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.20');
       await user.type(within(f).getByLabelText('Usuário'), 'ubuntu'); await user.type(within(f).getByLabelText('Senha'), 'S3nh@');
@@ -222,7 +226,8 @@ describe('App', () => {
       const user = userEvent.setup();
       render(<App />);
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
-      await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.20');
+      await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
       await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.31');
       expect((within(f).getByLabelText('Nome') as HTMLInputElement).value).toBe('192.168.1.31');
@@ -370,7 +375,8 @@ describe('App', () => {
       render(<App />);
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
       expect(screen.queryByText('Credenciais')).toBeNull();
-      await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.20');
+      await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
       await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.44');
       await user.selectOptions(within(f).getByLabelText('Credencial salva'), 'cred1');
