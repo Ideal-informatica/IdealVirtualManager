@@ -1,0 +1,89 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
+
+const invoke = <T>(channel: IpcChannel, payload?: unknown): Promise<IpcResult<T>> =>
+  ipcRenderer.invoke(channel, payload) as Promise<IpcResult<T>>;
+
+/** Única superfície exposta ao renderer: funções tipadas, sem acesso a ipcRenderer, Node ou credenciais. */
+const api: IvmApi = {
+  listConnections: () => invoke(IPC_CHANNELS.connectionsList),
+  createConnection: (req) => invoke(IPC_CHANNELS.connectionsCreate, req),
+  updateConnection: (req) => invoke(IPC_CHANNELS.connectionsUpdate, req),
+  deleteConnection: (id) => invoke(IPC_CHANNELS.connectionsDelete, id),
+  testConnection: (id) => invoke(IPC_CHANNELS.connectionsTest, id),
+  getInventory: () => invoke(IPC_CHANNELS.inventoryGet),
+  getDashboard: () => invoke(IPC_CHANNELS.dashboardGet),
+  probeCertificate: (id) => invoke(IPC_CHANNELS.certificateProbe, id),
+  trustCertificate: (req) => invoke(IPC_CHANNELS.certificateTrust, req),
+  powerAction: (req) => invoke(IPC_CHANNELS.vmPower, req),
+  getVmDetails: (req) => invoke(IPC_CHANNELS.vmDetails, req),
+  openConsole: (req) => invoke(IPC_CHANNELS.consoleOpen, req),
+  sendConsole: (id, data) => ipcRenderer.send(IPC_SEND.consoleSend, id, data),
+  closeConsole: (id) => ipcRenderer.send(IPC_SEND.consoleClose, id),
+  onConsoleEvent: (cb: (e: ConsoleEvent) => void) => {
+    const data = (_e: unknown, id: string, d: Uint8Array) => cb({ id, type: 'data', data: d });
+    const state = (_e: unknown, id: string, s: { reason?: string }) => cb({ id, type: 'closed', reason: s.reason ?? '' });
+    ipcRenderer.on(IPC_EVENTS.consoleData, data); ipcRenderer.on(IPC_EVENTS.consoleState, state);
+    return () => { ipcRenderer.removeListener(IPC_EVENTS.consoleData, data); ipcRenderer.removeListener(IPC_EVENTS.consoleState, state); };
+  },
+  listSshProfiles: () => invoke(IPC_CHANNELS.sshProfilesList),
+  createSshProfile: (req) => invoke(IPC_CHANNELS.sshProfileCreate, req),
+  updateSshProfile: (req) => invoke(IPC_CHANNELS.sshProfileUpdate, req),
+  deleteSshProfile: (id) => invoke(IPC_CHANNELS.sshProfileDelete, id),
+  probeSshHostKey: (id) => invoke(IPC_CHANNELS.sshHostKeyProbe, id),
+  trustSshHostKey: (req) => invoke(IPC_CHANNELS.sshHostKeyTrust, req),
+  openSsh: (req) => invoke(IPC_CHANNELS.sshOpen, req),
+  listSshCredentials: () => invoke(IPC_CHANNELS.sshCredentialsList),
+  createSshCredential: (req) => invoke(IPC_CHANNELS.sshCredentialCreate, req),
+  updateSshCredential: (req) => invoke(IPC_CHANNELS.sshCredentialUpdate, req),
+  deleteSshCredential: (id) => invoke(IPC_CHANNELS.sshCredentialDelete, id),
+  openSftp: (req) => invoke(IPC_CHANNELS.sftpOpen, req),
+  listSftp: (req) => invoke(IPC_CHANNELS.sftpList, req),
+  mkdirSftp: (req) => invoke(IPC_CHANNELS.sftpMkdir, req),
+  renameSftp: (req) => invoke(IPC_CHANNELS.sftpRename, req),
+  deleteSftp: (req) => invoke(IPC_CHANNELS.sftpDelete, req),
+  uploadSftp: (req) => invoke(IPC_CHANNELS.sftpUpload, req),
+  uploadSftpDropped: (req) => invoke(IPC_CHANNELS.sftpUploadDropped, {
+    sessionId: req.sessionId, path: req.path, files: req.files.map((file) => webUtils.getPathForFile(file as unknown as File)),
+  }),
+  openSftpFile: (req) => invoke(IPC_CHANNELS.sftpOpenFile, req),
+  startSftpDrag: (req) => ipcRenderer.send(IPC_SEND.sftpDragOut, req.sessionId, req.paths),
+  onSftpDragError: (cb) => {
+    const listener = (_event: unknown, error: SftpDragErrorDTO) => cb(error);
+    ipcRenderer.on(IPC_EVENTS.sftpDragError, listener);
+    return () => ipcRenderer.removeListener(IPC_EVENTS.sftpDragError, listener);
+  },
+  onSftpDragDone: (cb) => {
+    const listener = (_event: unknown, sessionId: string) => cb(sessionId);
+    ipcRenderer.on(IPC_EVENTS.sftpDragDone, listener);
+    return () => ipcRenderer.removeListener(IPC_EVENTS.sftpDragDone, listener);
+  },
+  downloadSftp: (req) => invoke(IPC_CHANNELS.sftpDownload, req),
+  downloadSftpMany: (req) => invoke(IPC_CHANNELS.sftpDownloadMany, req),
+  closeSftp: (id) => invoke(IPC_CHANNELS.sftpClose, id),
+  onSftpProgress: (cb) => {
+    const listener = (_event: unknown, progress: SftpProgressDTO) => cb(progress);
+    ipcRenderer.on(IPC_EVENTS.sftpProgress, listener);
+    return () => ipcRenderer.removeListener(IPC_EVENTS.sftpProgress, listener);
+  },
+  writeSsh: (id, data) => ipcRenderer.send(IPC_SEND.sshWrite, id, data),
+  resizeSsh: (id, cols, rows) => ipcRenderer.send(IPC_SEND.sshResize, id, cols, rows),
+  closeSsh: (id) => ipcRenderer.send(IPC_SEND.sshClose, id),
+  onSshEvent: (cb: (e: SshEvent) => void) => {
+    const data = (_e: unknown, id: string, d: Uint8Array) => cb({ id, type: 'data', data: d });
+    const state = (_e: unknown, id: string, s: { reason?: string }) => cb({ id, type: 'closed', reason: s.reason ?? '' });
+    ipcRenderer.on(IPC_EVENTS.sshData, data); ipcRenderer.on(IPC_EVENTS.sshState, state);
+    return () => { ipcRenderer.removeListener(IPC_EVENTS.sshData, data); ipcRenderer.removeListener(IPC_EVENTS.sshState, state); };
+  },
+  readClipboard: () => invoke(IPC_CHANNELS.clipboardRead),
+  writeClipboard: (text) => invoke(IPC_CHANNELS.clipboardWrite, text),
+  getVmDeviceOptions: (req) => invoke(IPC_CHANNELS.vmDeviceOptions, req),
+  getVmEditOptions: (req) => invoke(IPC_CHANNELS.vmEditOptions, req),
+  editVm: (req) => invoke(IPC_CHANNELS.vmEdit, req),
+  listSnapshots: (req) => invoke(IPC_CHANNELS.snapshotsList, req),
+  createSnapshot: (req) => invoke(IPC_CHANNELS.snapshotsCreate, req),
+  revertSnapshot: (req) => invoke(IPC_CHANNELS.snapshotsRevert, req),
+  deleteSnapshot: (req) => invoke(IPC_CHANNELS.snapshotsDelete, req),
+};
+
+contextBridge.exposeInMainWorld('ivm', api);

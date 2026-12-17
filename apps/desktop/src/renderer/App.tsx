@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import type { ConnectionDTO, ConnectionInventoryDTO, DashboardDTO, InventoryDTO, VmDTO } from '@ivm/shared';
+import { errorMessage, unwrap } from './api';
+import { ContextMenu, Empty, ErrorBanner, type MenuItem } from './components';
+import { Sidebar, type ContextTarget, type View } from './Sidebar';
+import { useVmActions } from './vmActions';
+import { ConnectionsView } from './views/ConnectionsView';
+import { DashboardView } from './views/DashboardView';
+import { InventoryView } from './views/InventoryView';
+import { SshView } from './views/SshView';
+import { VmPage } from './views/VmDetailPanel';
+
+export function App() {
+  const [view, setView] = useState<View>('dashboard');
+  const [sel, setSel] = useState<{ connectionId: string | null; vmId: string | null; tab?: 'console' }>({ connectionId: null, vmId: null });
+  const [connections, setConnections] = useState<ConnectionDTO[]>([]);
+  const [inventory, setInventory] = useState<InventoryDTO | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardDTO | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sshPrefill, setSshPrefill] = useState<{ name: string; host: string } | null>(null);
+  const lastVirt = useRef<View>('dashboard');
+  useEffect(() => { if (view !== 'ssh') lastVirt.current = view; }, [view]);
+  const clearPrefill = useCallback(() => setSshPrefill(null), []);
+  const openSshFor = useCallback((name: string, host: string) => { setSshPrefill({ name, host }); setView('ssh'); }, []);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [c, i, d] = await Promise.all([
+        unwrap(window.ivm.listConnections()), unwrap(window.ivm.getInventory()), unwrap(window.ivm.getDashboard()),
+      ]);
+      setConnections(c); setInventory(i); setDashboard(d);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const actions = useVmActions({ onChanged: refresh, onError: setError, onNotice: setNotice });
+
+  const openServer = useCallback((connectionId: string) => { setSel({ connectionId, vmId: null }); setView('server'); }, []);
+  const openVm = useCallback((connectionId: string, vmId: string, tab?: 'console') => { setSel({ connectionId, vmId, ...(tab ? { tab } : {}) }); setView('vm'); }, []);
+  const entryOf = (id: string | null): ConnectionInventoryDTO | undefined => inventory?.connections.find((c) => c.connection.id === id);
+
+  const openMenu = (e: MouseEvent, items: MenuItem[]) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items }); };
+  const vmContext = (e: MouseEvent, entry: ConnectionInventoryDTO, vm: VmDTO) =>
+    openMenu(e, actions.vmMenu(entry, vm, (tab) => (tab === 'ssh' ? openSshFor(vm.name, vm.ipAddress ?? '') : openVm(entry.connection.id, vm.id, tab))));
+
+  const testServer = async (c: ConnectionDTO | ConnectionInventoryDTO['connection']) => {
+    setError(null);
+    try { setNotice(`${c.name}: ${(await unwrap(window.ivm.testConnection(c.id))).message}`); } catch (err) { setError(errorMessage(err)); }
+    await refresh();
+  };
+  const contextOf = (e: MouseEvent, t: ContextTarget) => {
+    const entry = entryOf(t.connectionId);
+    if (!entry) return;
+    if (t.kind === 'vm') {
+      const vm = entry.hosts.flatMap((h) => h.vms).find((v) => v.id === t.vmId);
+      if (vm) vmContext(e, entry, vm);
+      return;
+    }
+    openMenu(e, [
+      { label: 'Ver máquinas virtuais', onClick: () => openServer(entry.connection.id) },
+      { label: 'Atualizar inventário', onClick: () => void refresh() },
+      { label: 'Testar conexão', disabled: !entry.connection.enabled, onClick: () => void testServer(entry.connection) },
+      { separator: true, label: '' },
+      { label: 'Gerenciar conexão…', onClick: () => setView('connections') },
+    ]);
+  };
+
+  const pageEntry = entryOf(sel.connectionId);
+  const pageVm = pageEntry?.hosts.flatMap((h) => h.vms).find((v) => v.id === sel.vmId);
+
+  return (
+    <div className={view === 'ssh' ? 'shell no-side' : 'shell'}>
+      <header className="topbar">
+        <strong>Ideal Virtual Manager</strong>
+        <nav className="topnav" aria-label="Seções">
+          <button className={view !== 'ssh' ? 'active' : ''} onClick={() => setView(lastVirt.current)}>Virtualização</button>
+          <button className={view === 'ssh' ? 'active' : ''} onClick={() => setView('ssh')}>SSH</button>
+        </nav>
+        {inventory?.simulated && (
+          <span className="sim-banner" role="note">
+            Há conexões simuladas (Workstation/Proxmox ainda sem adaptador): os dados delas são fictícios.
+          </span>
+        )}
+        <span className="spacer" />
+        <button onClick={() => void refresh()}>Atualizar</button>
+      </header>
+      {view !== 'ssh' && <Sidebar view={view} inventory={inventory} selectedConnectionId={sel.connectionId} selectedVmId={sel.vmId}
+        onNavigate={(v) => setView(v)} onSelectServer={openServer} onSelectVm={openVm} onContext={contextOf} />}
+      <main className="content">
+        <ErrorBanner message={error} onClose={() => setError(null)} />
+        {notice && <p className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Fechar</button></p>}
+        {loading && <p>Carregando…</p>}
+        {!loading && view === 'dashboard' && <DashboardView data={dashboard} onGoToConnections={() => setView('connections')} />}
+        {!loading && view === 'connections' && <ConnectionsView connections={connections} onChanged={refresh} onError={setError} />}
+        {!loading && view === 'inventory' && <InventoryView data={inventory} connectionId={null} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
+        {!loading && view === 'server' && <InventoryView data={inventory} connectionId={sel.connectionId} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
+        {!loading && view === 'vm' && (pageEntry && pageVm
+          ? <VmPage key={`${pageVm.id}:${sel.tab ?? ''}`} entry={pageEntry} vm={pageVm} actions={actions} reloadToken={inventory} initialTab={sel.tab ?? 'resumo'} onNotice={setNotice} onError={setError} onBack={() => openServer(pageEntry.connection.id)} onOpenSsh={openSshFor} />
+          : <Empty title="Máquina virtual não encontrada"><p>Ela pode ter sido removida ou renomeada.</p><button onClick={() => setView('inventory')}>Voltar ao inventário</button></Empty>)}
+        <div style={{ display: view === 'ssh' ? 'block' : 'none' }}><SshView prefill={sshPrefill} onPrefillUsed={clearPrefill} onNotice={setNotice} onError={setError} /></div>
+      </main>
+      {actions.dialogs}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
+    </div>
+  );
+}
