@@ -83,7 +83,7 @@ export function App() {
       <header className="topbar">
         <strong>Ideal Virtual Manager</strong>
         <nav className="topnav" aria-label="Seções">
-          <button className={view !== 'ssh' ? 'active' : ''} onClick={() => setView(lastVirt.current)}>Virtualização</button>
+          <button className={view !== 'ssh' && view !== 'about' ? 'active' : ''} onClick={() => setView(lastVirt.current)}>Virtualização</button>
           <button aria-label="Servidores" className={view === 'ssh' && sshMode === 'servers' ? 'active' : ''} onClick={() => { setSshMode('servers'); setView('ssh'); }}>▣ Servidores</button>
           <button aria-label="Terminal SSH" className={view === 'ssh' && sshMode === 'workspace' ? 'active' : ''} onClick={() => { setSshMode('workspace'); setView('ssh'); }}>⌨ Terminal SSH</button>
           <button aria-label="Gerenciador SFTP" className={view === 'ssh' && sshMode === 'sftp' ? 'active' : ''} onClick={() => { setSshMode('sftp'); setView('ssh'); }}>▤ Gerenciador SFTP</button>
