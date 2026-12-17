@@ -125,7 +125,7 @@ describe('App', () => {
       const top = within(bar).getByRole('navigation', { name: 'Seções' });
       expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', '▣ Servidores', '⌨ Terminal SSH', '▤ Gerenciador SFTP']);
       await user.click(within(top).getByRole('button', { name: 'Servidores' }));
-      expect(await screen.findByText('Sessões SSH')).toBeTruthy();
+      expect(await screen.findByRole('heading', { name: 'Sessões SSH' })).toBeTruthy();
       expect(screen.queryByRole('navigation', { name: 'Navegação principal' })).toBeNull();
       await user.click(within(top).getByRole('button', { name: 'Virtualização' }));
       expect(await screen.findByRole('navigation', { name: 'Navegação principal' })).toBeTruthy();
