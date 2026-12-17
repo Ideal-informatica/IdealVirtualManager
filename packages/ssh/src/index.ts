@@ -256,7 +256,7 @@ export interface SshSystemInfoOptions extends SftpOptions {}
 
 const SYSTEM_INFO_COMMAND = [
   'printf "hostname=%s\\n" "$(hostname 2>/dev/null || uname -n)"',
-  'if [ -r /etc/os-release ]; then . /etc/os-release; ivm_os="${PRETTY_NAME:-${NAME:-Linux}}"; else ivm_os="$(uname -s)"; fi; printf "operating_system=%s\\n" "$ivm_os"',
+  'ivm_os="$(awk -F= \'$1=="PRETTY_NAME" {sub(/^[^=]*=/, ""); gsub(/^"/, ""); gsub(/"$/, ""); print; exit}\' /etc/os-release 2>/dev/null)"; [ -n "$ivm_os" ] || ivm_os="$(uname -s)"; printf "operating_system=%s\\n" "$ivm_os"',
   'printf "kernel=%s\\n" "$(uname -r)"',
   'printf "architecture=%s\\n" "$(uname -m)"',
   'ivm_cpu="$(awk -F: \'/model name|Hardware|Processor/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}\' /proc/cpuinfo 2>/dev/null)"; printf "cpu_model=%s\\n" "$ivm_cpu"',
@@ -269,12 +269,12 @@ const SYSTEM_INFO_COMMAND = [
 
 export function parseRemoteSystemInfo(output: string, fallbackHost: string): RemoteSystemInfo {
   const values: Record<string, string> = {};
-  for (const line of output.split(/\\r?\\n/)) {
+  for (const line of output.split(/\r?\n/)) {
     const index = line.indexOf('=');
     if (index > 0) values[line.slice(0, index).trim()] = line.slice(index + 1).trim();
   }
   const number = (value: string | undefined): number | null => {
-    if (!value || !/^\\d+(?:\\.\\d+)?$/.test(value)) return null;
+    if (!value || !/^\d+(?:\.\d+)?$/.test(value)) return null;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : null;
   };
