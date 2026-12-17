@@ -285,7 +285,7 @@ describe('App', () => {
       const user = userEvent.setup();
       render(<App />);
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
-      await user.click(await screen.findByRole('button', { name: 'Conectar' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
       await waitFor(() => expect(api.openSsh).toHaveBeenCalled());
       await waitFor(() => expect(api.openSftp).toHaveBeenCalledWith({ profileId: 'p1' }));
       const remoteFiles = await screen.findByLabelText('Arquivos de Ubuntu Server');
@@ -392,7 +392,7 @@ describe('App', () => {
       const user = userEvent.setup();
       render(<App />);
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
-      await user.click(await screen.findByRole('button', { name: 'Conectar' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
       const dlg = await screen.findByRole('alertdialog');
       expect(within(dlg).getByText('SHA256:abc')).toBeTruthy();
       expect(api.openSsh).not.toHaveBeenCalled();
