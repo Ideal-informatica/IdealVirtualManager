@@ -246,3 +246,108 @@ export function openSftp(o: SftpOptions): Promise<SftpChannel> {
     });
   });
 }
+
+export interface RemoteSystemInfo {
+  hostname: string; operatingSystem: string; kernel: string; architecture: string; cpuModel: string;
+  cpuCores: number | null; memoryTotalBytes: number | null; memoryAvailableBytes: number | null;
+  rootTotalBytes: number | null; rootAvailableBytes: number | null; uptimeSeconds: number | null;
+}
+export interface SshSystemInfoOptions extends SftpOptions {}
+
+const SYSTEM_INFO_COMMAND = [
+  'printf "hostname=%s\\n" "$(hostname 2>/dev/null || uname -n)"',
+  'if [ -r /etc/os-release ]; then . /etc/os-release; ivm_os="${PRETTY_NAME:-${NAME:-Linux}}"; else ivm_os="$(uname -s)"; fi; printf "operating_system=%s\\n" "$ivm_os"',
+  'printf "kernel=%s\\n" "$(uname -r)"',
+  'printf "architecture=%s\\n" "$(uname -m)"',
+  'ivm_cpu="$(awk -F: \'/model name|Hardware|Processor/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}\' /proc/cpuinfo 2>/dev/null)"; printf "cpu_model=%s\\n" "$ivm_cpu"',
+  'printf "cpu_cores=%s\\n" "$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 0)"',
+  'printf "memory_total_kib=%s\\n" "$(awk \'/MemTotal:/ {print $2; exit}\' /proc/meminfo 2>/dev/null)"',
+  'printf "memory_available_kib=%s\\n" "$(awk \'/MemAvailable:/ {print $2; exit}\' /proc/meminfo 2>/dev/null)"',
+  'ivm_disk="$(df -Pk / 2>/dev/null | awk \'NR==2 {print $2 ":" $4}\')"; printf "root_disk_kib=%s\\n" "$ivm_disk"',
+  'printf "uptime_seconds=%s\\n" "$(awk \'{printf "%d", $1}\' /proc/uptime 2>/dev/null)"',
+].join('; ');
+
+export function parseRemoteSystemInfo(output: string, fallbackHost: string): RemoteSystemInfo {
+  const values: Record<string, string> = {};
+  for (const line of output.split(/\\r?\\n/)) {
+    const index = line.indexOf('=');
+    if (index > 0) values[line.slice(0, index).trim()] = line.slice(index + 1).trim();
+  }
+  const number = (value: string | undefined): number | null => {
+    if (!value || !/^\\d+(?:\\.\\d+)?$/.test(value)) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const bytes = (value: string | undefined): number | null => {
+    const parsed = number(value);
+    return parsed === null ? null : Math.round(parsed * 1024);
+  };
+  const disk = (values['root_disk_kib'] ?? '').split(':');
+  if (!values['hostname'] && !values['operating_system']) {
+    throw new ProviderUnavailableError('O servidor não retornou informações válidas do sistema.');
+  }
+  return {
+    hostname: values['hostname'] || fallbackHost,
+    operatingSystem: values['operating_system'] || 'Não identificado',
+    kernel: values['kernel'] || '—',
+    architecture: values['architecture'] || '—',
+    cpuModel: values['cpu_model'] || 'Não identificado',
+    cpuCores: number(values['cpu_cores']),
+    memoryTotalBytes: bytes(values['memory_total_kib']),
+    memoryAvailableBytes: bytes(values['memory_available_kib']),
+    rootTotalBytes: bytes(disk[0]),
+    rootAvailableBytes: bytes(disk[1]),
+    uptimeSeconds: number(values['uptime_seconds']),
+  };
+}
+
+/** Executa somente comandos fixos de leitura, validando a fingerprint SSH já confiada. */
+export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInfo> {
+  return new Promise((resolve, reject) => {
+    const client = new Client();
+    let settled = false;
+    const timeout = setTimeout(() => finish(new TimeoutError('Tempo esgotado ao consultar ' + o.host + ':' + o.port + '.')), o.timeoutMs ?? 15000);
+    const finish = (error: Error | null, info?: RemoteSystemInfo) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      client.end();
+      if (error) reject(error);
+      else if (info) resolve(info);
+      else reject(new ProviderUnavailableError('O servidor não retornou informações.'));
+    };
+    client.on('error', (error: Error) => finish(mapError(error, o.host, o.port)));
+    client.on('close', () => {
+      if (!settled) finish(new ProviderUnavailableError('A conexão foi encerrada durante a consulta.'));
+    });
+    client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, callback) => callback(prompts.map(() => o.password ?? '')));
+    client.on('ready', () => {
+      client.exec(SYSTEM_INFO_COMMAND, (error, stream) => {
+        if (error || !stream) {
+          finish(error ? mapError(error, o.host, o.port) : new ProviderUnavailableError('O servidor não aceitou o comando de consulta.'));
+          return;
+        }
+        let output = '';
+        let stderr = '';
+        stream.on('data', (chunk: Buffer) => { output = (output + chunk.toString('utf8')).slice(0, 65536); });
+        stream.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(0, 4096); });
+        stream.on('close', (code: number | null) => {
+          if (code !== 0 && !output.trim()) {
+            finish(new ProviderUnavailableError(stderr.trim() || 'Não foi possível obter os dados do sistema remoto.'));
+            return;
+          }
+          try { finish(null, parseRemoteSystemInfo(output, o.host)); }
+          catch (cause) { finish(cause instanceof Error ? cause : new ProviderUnavailableError('Resposta remota inválida.')); }
+        });
+        stream.on('error', (cause: Error) => finish(mapError(cause, o.host, o.port)));
+      });
+    });
+    client.connect({
+      host: o.host, port: o.port, username: o.username, readyTimeout: o.timeoutMs ?? 15000,
+      keepaliveInterval: 15000, keepaliveCountMax: 2,
+      ...(o.password !== undefined ? { password: o.password, tryKeyboard: true } : {}),
+      ...(o.privateKey !== undefined ? { privateKey: o.privateKey, ...(o.passphrase ? { passphrase: o.passphrase } : {}) } : {}),
+      hostVerifier: (key: Buffer | string) => sshFingerprint(asBuffer(key)) === o.pin,
+    });
+  });
+}
