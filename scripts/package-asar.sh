@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# IVM 0.6.3.7 — gera ZIP versionado contendo SOMENTE app.asar.
+# IVM 0.6.3.8 — gera ZIP versionado contendo SOMENTE app.asar.
 # Uso: pnpm build && bash scripts/package-asar.sh [caminho-de-saida.zip]
 set -Eeuo pipefail
 
