@@ -332,7 +332,19 @@ export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceMode
                 <div className={`tab-wrap${selected ? ' active' : ''}`} key={tab.uid}>
                   <button type="button" role="tab" aria-selected={selected} aria-label={`Servidor conectado ${displayName(tab.profile)}`}
                     title={`${displayName(tab.profile)} — ${tab.profile.host} — ${tab.state}`}
-                    onClick={() => { setActive(tab.uid); setSelectedProfileId(tab.profile.id); onWorkspaceModeChange('workspace'); }}>
+                    onClick={() => {
+                      const nextMode = workspaceMode === 'sftp' ? 'sftp' : 'workspace';
+                      setActive(tab.uid);
+                      setSelectedProfileId(tab.profile.id);
+                      if (nextMode === 'sftp') {
+                        void run(async () => {
+                          await ensureFileSession(tab.profile);
+                          onWorkspaceModeChange('sftp');
+                        });
+                      } else {
+                        onWorkspaceModeChange('workspace');
+                      }
+                    }}>
                     <span className={`ssh-tab-status ${statusClass}`} aria-hidden="true" />
                     <strong>{displayName(tab.profile)}</strong><small>{tab.profile.host}</small>
                   </button>
