@@ -255,7 +255,7 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
   useEffect(() => {
     if (!isActiveView || workspaceMode !== 'servers' || !selectedProfile || selectedProfile.hostKeyStatus !== 'trusted') return;
     if (!systemInfoRequested.current.has(selectedProfile.id)) void requestSystemInfo(selectedProfile);
-  }, [isActiveView, workspaceMode, selectedProfile?.id, selectedProfile?.hostKeyStatus, requestSystemInfo]);
+  }, [isActiveView, workspaceMode, selectedProfile, requestSystemInfo]);
   const selectedFileTab = selectedProfile ? tabs.find((tab): tab is FileTab => tab.kind === 'files' && tab.profile.id === selectedProfile.id) ?? null : null;
   const selectedFileTabId = selectedFileTab?.uid;
   const updateSelectedRemotePath = useCallback((path: string) => {
