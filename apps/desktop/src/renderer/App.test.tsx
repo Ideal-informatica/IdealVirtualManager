@@ -134,8 +134,8 @@ describe('App', () => {
       const second = sshP({ id: 'p2', name: 'Debian Server', host: '192.168.1.21', username: 'debian' });
       const api = mockApi({
         listSshProfiles: vi.fn(async () => okR([sshP(), second])),
-        openSsh: vi.fn(async (req) => okR({ id: req.profileId === 'p1' ? 's1' : 's2', title: req.profileId })),
-        openSftp: vi.fn(async (req) => okR({ id: req.profileId === 'p1' ? 'f1' : 'f2', currentPath: '/home', server: req.profileId })),
+        openSsh: vi.fn(async (req: Parameters<IvmApi['openSsh']>[0]) => okR({ id: req.profileId === 'p1' ? 's1' : 's2', title: req.profileId })),
+        openSftp: vi.fn(async (req: Parameters<IvmApi['openSftp']>[0]) => okR({ id: req.profileId === 'p1' ? 'f1' : 'f2', currentPath: '/home', server: req.profileId })),
       });
       const user = userEvent.setup();
       render(<App />);
