@@ -160,7 +160,20 @@ describe('App', () => {
       expect(document.querySelector('.ssh-contextbar')).toBeNull();
       expect(document.querySelector('.sftp-head')).toBeNull();
       expect(screen.queryByText('Gerenciador de arquivos')).toBeNull();
-      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' })).toBeTruthy();
+
+      // No modo SFTP, selecionar outra aba conectada deve abrir os arquivos daquele servidor.
+      await user.click(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Debian Server')).toBeTruthy();
+      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }).getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByLabelText('Terminal SSH de Debian Server').closest('.ssh-connected-workspace')?.getAttribute('style')).toContain('display: none');
+
+      // Voltar para outra aba também deve continuar no SFTP, sem cair no terminal.
+      await user.click(within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
+      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' }).getAttribute('aria-selected')).toBe('true');
+
+      await user.click(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Debian Server')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Fechar sessão Ubuntu Server' }));
       await waitFor(() => expect(within(tabs).queryByRole('tab', { name: 'Servidor conectado Ubuntu Server' })).toBeNull());
       expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }).getAttribute('aria-selected')).toBe('true');
