@@ -323,15 +323,6 @@ export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceMode
       </aside>}
 
       <div className={`ssh-main ssh-workspace ssh-view-${workspaceMode}`}>
-        <div className="ssh-contextbar">
-          <div className="ssh-workspace-context">
-            <div>
-              <strong>{workspaceMode === 'servers' ? 'Sessões SSH' : workspaceMode === 'workspace' ? 'Terminal SSH' : 'Gerenciador SFTP'}</strong>
-              <small>{selectedProfile ? `${displayName(selectedProfile)} · ${selectedProfile.username}@${selectedProfile.host}` : 'Selecione um servidor SSH para começar'}</small>
-            </div>
-          </div>
-          <button type="button" className="ssh-log-toggle" onClick={() => setLogVisible((value) => !value)}>{logVisible ? 'Ocultar log' : 'Mostrar log'}</button>
-        </div>
         {tabs.some((tab) => tab.kind === 'terminal') && (
           <nav className="ssh-session-tabs" role="tablist" aria-label="Servidores conectados">
             {tabs.filter((tab): tab is TerminalTab => tab.kind === 'terminal').map((tab) => {
@@ -396,10 +387,13 @@ export function SshView({ prefill, onPrefillUsed, workspaceMode, onWorkspaceMode
           <small>Ao conectar, a lista de servidores será substituída pelo navegador de arquivos remoto e pelo terminal SSH integrado.</small>
         </div> : <Empty title="Nenhum servidor SSH cadastrado">Use a conexão rápida para adicionar um IP ou hostname, ou clique em + para criar um perfil.</Empty>)}
 
-        {logVisible && <section className="ssh-log-panel" aria-label="Log de atividades">
-          <header><strong>Log de atividades</strong><span>{logEntries.length} evento(s)</span><button type="button" onClick={() => setLogEntries([])}>Limpar</button></header>
-          <div className="ssh-log-lines" role="log" aria-live="polite">{logEntries.length === 0 ? <p>Aguardando eventos de conexão e transferência…</p> : logEntries.map((entry) => <div key={entry.id} className={`ssh-log-line ${entry.level}`}><time>{entry.time}</time><span>{entry.level === 'error' ? 'ERRO' : 'INFO'}</span><p>{entry.message}</p></div>)}</div>
-        </section>}
+        <section className="ssh-log-panel" aria-label="Log de atividades">
+          <header><strong>Log de atividades</strong><span>{logEntries.length} evento(s)</span>
+            <button type="button" onClick={() => setLogVisible((value) => !value)}>{logVisible ? 'Ocultar' : 'Mostrar'} log</button>
+            <button type="button" onClick={() => setLogEntries([])}>Limpar</button>
+          </header>
+          {logVisible && <div className="ssh-log-lines" role="log" aria-live="polite">{logEntries.length === 0 ? <p>Aguardando eventos de conexão e transferência…</p> : logEntries.map((entry) => <div key={entry.id} className={`ssh-log-line ${entry.level}`}><time>{entry.time}</time><span>{entry.level === 'error' ? 'ERRO' : 'INFO'}</span><p>{entry.message}</p></div>)}</div>}
+        </section>
       </div>
 
       {credentialForm && <div className="ssh-modal-backdrop"><form className="ssh-credential-dialog" role="dialog" aria-modal="true" aria-label="Credencial SSH" onSubmit={saveCredential}>
