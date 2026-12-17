@@ -5,7 +5,7 @@ export interface WindowRect {
   height: number;
 }
 
-export interface WindowWorkArea extends WindowRect {}
+export type WindowWorkArea = WindowRect;
 export interface PersistedWindowState extends WindowRect {
   isMaximized: boolean;
 }

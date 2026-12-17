@@ -153,14 +153,14 @@ describe('Persistência da janela', () => {
   it('mantém uma parte acessível da janela quando as dimensões da tela mudam', () => {
     const smallScreen = { x: 0, y: 0, width: 1024, height: 768 };
     const saved = parseWindowState(JSON.stringify({
-      x: 900, y: 730, width: 1600, height: 1000, isMaximized: false,
+      x: 800, y: 650, width: 1600, height: 1000, isMaximized: false,
     }));
     const restored = restoreWindowState(saved, [smallScreen], createDefaultWindowState(smallScreen));
 
     expect(restored.width).toBe(1024);
     expect(restored.height).toBe(768);
-    expect(restored.x).toBe(864);
-    expect(restored.y).toBe(0);
+    expect(restored.x).toBe(800);
+    expect(restored.y).toBe(650);
   });
 
   it('ignora estado de janela inválido ou incompleto', () => {

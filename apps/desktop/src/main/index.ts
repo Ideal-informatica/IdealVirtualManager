@@ -38,7 +38,7 @@ function createWindow(dataDir: string): BrowserWindow {
   const windowStatePath = join(dataDir, 'window-state.json');
   const workAreas = screen.getAllDisplays().map((display) => display.workArea);
   const defaultState = createDefaultWindowState(screen.getPrimaryDisplay().workArea);
-  let savedState = null;
+  let savedState: ReturnType<typeof parseWindowState> = null;
   try {
     savedState = existsSync(windowStatePath)
       ? parseWindowState(readFileSync(windowStatePath, 'utf8'))
@@ -72,7 +72,7 @@ function createWindow(dataDir: string): BrowserWindow {
     const state = { ...bounds, isMaximized: win.isMaximized() };
     const temporaryPath = `${windowStatePath}.tmp`;
     try {
-      writeFileSync(temporaryPath, `${JSON.stringify(state)}\\n`, { encoding: 'utf8', mode: 0o600 });
+      writeFileSync(temporaryPath, `${JSON.stringify(state)}\n`, { encoding: 'utf8', mode: 0o600 });
       renameSync(temporaryPath, windowStatePath);
     } catch {
       try { unlinkSync(temporaryPath); } catch { /* arquivo temporário já removido */ }
