@@ -438,10 +438,10 @@ describe('App', () => {
 
   it('usa paleta ANSI clássica no terminal SSH com cores intensas para negrito', () => {
     expect(IVM_TERMINAL_THEME.background).toBe('#000000');
-    expect(IVM_TERMINAL_THEME.foreground).toBe('#E5E5E5');
-    expect(IVM_TERMINAL_THEME.green).toBe('#0DBC79');
-    expect(IVM_TERMINAL_THEME.brightGreen).toBe('#23D18B');
-    expect(IVM_TERMINAL_THEME.brightBlue).toBe('#3B8EEA');
+    expect(IVM_TERMINAL_THEME.foreground).toBe('#ECECEC');
+    expect(IVM_TERMINAL_THEME.green).toBe('#60FF60');
+    expect(IVM_TERMINAL_THEME.brightGreen).toBe('#80FF80');
+    expect(IVM_TERMINAL_THEME.brightBlue).toBe('#8080FF');
   });
 
   it('mostra navegação, aviso de demonstração e painel vazio', async () => {
