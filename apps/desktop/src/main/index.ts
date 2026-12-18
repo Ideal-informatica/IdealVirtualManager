@@ -44,7 +44,7 @@ function createWindow(dataDir: string): BrowserWindow {
       ? parseWindowState(readFileSync(windowStatePath, 'utf8'))
       : null;
   } catch {
-    savedState = null;
+    // Mantém null quando o arquivo estiver ausente ou inválido.
   }
   const restored = restoreWindowState(savedState, workAreas, defaultState);
 
