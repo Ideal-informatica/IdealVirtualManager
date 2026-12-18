@@ -95,7 +95,7 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 .ssh { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; } .ssh-head { display: flex; justify-content: space-between; align-items: center; }
 .ssh-list li { background: var(--white); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; } .ssh-side .form { margin-top: 12px; }
 .tab-wrap { display: inline-flex; align-items: center; } .tab-wrap button.x { border: 0; background: none; color: var(--gray); padding: 0 6px; } .tab-wrap.active { border-bottom: 3px solid var(--blue); }
-.tab-wrap button[role=tab] { border-bottom: 0; } .term-host { height: 72vh; background: #0b1220; padding: 6px; border-radius: 6px; margin-top: 8px; }
+.tab-wrap button[role=tab] { border-bottom: 0; } .term-host { height: 72vh; background: #1c1c1c; padding: 6px; border-radius: 6px; margin-top: 8px; }
 
 /* Navegador SSH inspirado em clientes de sessões como o MobaXterm. */
 .ssh-moba-layout { grid-template-columns: 320px minmax(0, 1fr); gap: 0; min-height: calc(100vh - 104px); align-items: stretch; border: 1px solid #303946; border-radius: 8px; overflow: hidden; background: #f5f7fa; }
@@ -373,7 +373,7 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 .ssh-session-tabs { background:#202a36; border-color:#303946; }
 .ssh-session-tabs .tab-wrap button[role=tab] { color:#b8c5d4; }
 .ssh-session-tabs .tab-wrap.active button[role=tab] { color:#8ec6ee; }
-.ssh-workspace .term-host { flex:1; height:auto; min-height:260px; background:#0b1220; }
+.ssh-workspace .term-host { flex:1; height:auto; min-height:260px; background:#1c1c1c; }
 .ssh-log-panel { display:flex; flex-direction:column; flex:0 0 150px; min-height:90px; max-height:220px; color:#cbd5e1; background:#111821; border-top:1px solid #344457; }
 .ssh-log-panel header { display:flex; align-items:center; gap:12px; min-height:30px; padding:4px 10px; color:#dce5ef; background:#202a36; border-bottom:1px solid #303946; font-size:10px; }
 .ssh-log-panel header span { color:#8494a8; }
@@ -505,8 +505,8 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .ssh-remote-empty { margin: 8px; color: #8494a8; font-size: 11px; }
 .ssh-remote-footer { display: flex; justify-content: space-between; gap: 8px; padding: 6px 9px; color: #8294a9; background: #202a36; border-top: 1px solid #303946; font-size: 9px; }
 .ssh-remote-footer span:last-child { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-terminal-workspace { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: #0b1220; }
-.ssh-terminal-workspace .term-host { flex: 1 1 auto; width: 100%; height: auto; min-height: 260px; margin: 0; padding: 8px; border-radius: 0; background: #0b1220; }
+.ssh-terminal-workspace { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: #1c1c1c; }
+.ssh-terminal-workspace .term-host { flex: 1 1 auto; width: 100%; height: auto; min-height: 260px; margin: 0; padding: 8px; border-radius: 0; background: #1c1c1c; }
 .ssh-view-workspace { grid-template-columns: minmax(0,1fr); }
 .ssh-view-sftp { grid-template-columns: minmax(0,1fr); }
 .ssh-sftp-full { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
@@ -1210,7 +1210,7 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
   border-top: 1px solid #d9e2ec; color: #718095; font-size: 11px;
 }
 .about-footer p { margin: 0; }
-.ssh-terminal-workspace, .ssh-terminal-workspace .term-host, .ssh-workspace .term-host { background: #000 !important; }
+.ssh-terminal-workspace, .ssh-terminal-workspace .term-host, .ssh-workspace .term-host { background: #1C1C1C !important; }
 .ssh-workspace .term-host { color: #e5e5e5; }
 @media (max-width: 900px) { .about-link-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) {
