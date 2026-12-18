@@ -94,9 +94,9 @@ function findHighlightSpans(snapshot: LineSnapshot): HighlightSpan[] {
   const candidates: HighlightSpan[] = [];
 
   for (const rule of HIGHLIGHT_RULES) {
-    // Cada varredura recebe uma instância própria para não manter lastIndex entre linhas.
-    const pattern = new RegExp(rule.pattern.source, rule.pattern.flags);
-    for (const match of snapshot.text.matchAll(pattern)) {
+    // Reinicia o cursor da expressão para reutilizar os padrões entre linhas.
+    rule.pattern.lastIndex = 0;
+    for (const match of snapshot.text.matchAll(rule.pattern)) {
       const matchedText = match[0];
       const start = match.index;
       if (start === undefined) continue;
