@@ -1,4 +1,4 @@
-import type { IDecoration, IBufferLine, IDisposable, IMarker, Terminal } from '@xterm/xterm';
+import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 interface HighlightRule {
   pattern: RegExp;
@@ -44,7 +44,7 @@ const HIGHLIGHT_RULES: HighlightRule[] = [
 const MAX_HIGHLIGHTED_LINES = 400;
 
 /** Lê o texto e as colunas reais do buffer, sem modificar os bytes recebidos por SSH. */
-function snapshotLine(line: IBufferLine | undefined, columns: number): LineSnapshot | null {
+function snapshotLine(line: ReturnType<Terminal['buffer']['active']['getLine']>, columns: number): LineSnapshot | null {
   if (!line) return null;
 
   const parts: string[] = [];
