@@ -1,7 +1,7 @@
 /** Paleta ANSI clássica do MobaXterm, usada no terminal SSH do IVM. */
 export const IVM_TERMINAL_THEME = {
   foreground: '#ECECEC',
-  background: '#000000',
+  background: '#1C1C1C',
   cursor: '#ECECEC',
   cursorAccent: '#000000',
   selectionBackground: '#264F78',
