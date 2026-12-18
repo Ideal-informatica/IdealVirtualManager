@@ -1,4 +1,4 @@
-import type { IDecoration, IDisposable, IMarker, Terminal } from '@xterm/xterm';
+import type { IDecoration, IBufferLine, IDisposable, IMarker, Terminal } from '@xterm/xterm';
 
 interface HighlightRule {
   pattern: RegExp;
@@ -30,21 +30,21 @@ interface HighlightedLine {
 
 // URLs têm prioridade sobre IPs para não colorir o endereço que faz parte de um link.
 const HIGHLIGHT_RULES: HighlightRule[] = [
-  { pattern: /\\b(?:https?:\\/\\/|www\\.)[^\\s<>"'()[\\]{}]+/gi, color: '#36FFFF', priority: 0, trimUrl: true },
+  { pattern: /\b(?:https?:\/\/|www\.)[^\s<>"'()[\]{}]+/gi, color: '#36FFFF', priority: 0, trimUrl: true },
   {
-    pattern: /(?<![\\d.])(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}(?![\\d.])/g,
+    pattern: /(?<![\d.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\d.])/g,
     color: '#FF36FF',
     priority: 1,
   },
-  { pattern: /\\b(?:ERROR|FAILED|FAIL|FATAL|CRITICAL|ERRO|FALHA|STOPPED|DISCONNECTED|OFFLINE)\\b/gi, color: '#FF6060', priority: 2 },
-  { pattern: /\\b(?:WARNING|WARN|AVISO|PENDING|ATENÇÃO)\\b/gi, color: '#FFFF36', priority: 3 },
-  { pattern: /\\b(?:SUCCESS|SUCESSO|DONE|OK|ONLINE|READY|RUNNING|ACTIVE|ATIVO|CONCLU[IÍ]DO)\\b/gi, color: '#60FF60', priority: 4 },
+  { pattern: /\b(?:ERROR|FAILED|FAIL|FATAL|CRITICAL|ERRO|FALHA|STOPPED|DISCONNECTED|OFFLINE)\b/gi, color: '#FF6060', priority: 2 },
+  { pattern: /\b(?:WARNING|WARN|AVISO|PENDING|ATENÇÃO)\b/gi, color: '#FFFF36', priority: 3 },
+  { pattern: /\b(?:SUCCESS|SUCESSO|DONE|OK|ONLINE|READY|RUNNING|ACTIVE|ATIVO|CONCLU[IÍ]DO)\b/gi, color: '#60FF60', priority: 4 },
 ];
 
 const MAX_HIGHLIGHTED_LINES = 400;
 
 /** Lê o texto e as colunas reais do buffer, sem modificar os bytes recebidos por SSH. */
-function snapshotLine(line: ReturnType<Terminal['buffer']['active']['getLine']>, columns: number): LineSnapshot | null {
+function snapshotLine(line: IBufferLine | undefined, columns: number): LineSnapshot | null {
   if (!line) return null;
 
   const parts: string[] = [];
