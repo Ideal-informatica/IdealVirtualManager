@@ -167,7 +167,10 @@ export function installTerminalSyntaxHighlight(terminal: Terminal): IDisposable 
 
     // Preserva decorações antigas que ainda estão no scrollback, fora da janela reavaliada.
     for (const [lineNumber, entry] of previous) {
-      if (lineNumber < firstLine) next.set(lineNumber, entry);
+      if (lineNumber < firstLine) {
+        next.set(lineNumber, entry);
+        previous.delete(lineNumber);
+      }
     }
 
     for (let lineNumber = firstLine; lineNumber < buffer.length; lineNumber += 1) {
