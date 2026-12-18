@@ -34,7 +34,7 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
   const cb = useRef(onState); cb.current = onState;
   useEffect(() => {
     const el = host.current!;
-    const term = new Terminal({ cursorBlink: true, drawBoldTextInBrightColors: true, fontSize: 14, scrollback: 5000, fontFamily: 'Consolas, "Cascadia Mono", "Courier New", monospace', theme: IVM_TERMINAL_THEME });
+    const term = new Terminal({ allowProposedApi: true, cursorBlink: true, drawBoldTextInBrightColors: true, fontSize: 14, scrollback: 5000, fontFamily: 'Consolas, "Cascadia Mono", "Courier New", monospace', theme: IVM_TERMINAL_THEME });
     const fit = new FitAddon(); term.loadAddon(fit); term.open(el);
     const syntaxHighlight = installTerminalSyntaxHighlight(term);
     const doFit = () => { try { fit.fit(); } catch { /* contêiner oculto */ } };
