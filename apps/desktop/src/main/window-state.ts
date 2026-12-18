@@ -70,6 +70,7 @@ export function restoreWindowState(
 
   if (!best || best.overlap.width < MIN_VISIBLE_WIDTH || best.overlap.height < MIN_VISIBLE_HEIGHT) {
     const primary = workAreas[0];
+    if (!primary) return { ...fallback, isMaximized: saved.isMaximized };
     const width = Math.min(fallback.width, primary.width);
     const height = Math.min(fallback.height, primary.height);
     return {
