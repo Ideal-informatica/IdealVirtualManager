@@ -8,6 +8,7 @@ import { ConfirmDialog, Empty } from '../components';
 import { SftpFileManager } from './SftpFileManager';
 import { SftpSidebarList } from './SftpSidebarList';
 import { IVM_TERMINAL_THEME } from '../terminalTheme';
+import { installTerminalSyntaxHighlight } from '../terminalSyntaxHighlight';
 
 type WorkspaceMode = 'servers' | 'workspace' | 'sftp';
 interface Props {
@@ -35,6 +36,7 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
     const el = host.current!;
     const term = new Terminal({ cursorBlink: true, drawBoldTextInBrightColors: true, fontSize: 14, scrollback: 5000, fontFamily: 'Consolas, "Cascadia Mono", "Courier New", monospace', theme: IVM_TERMINAL_THEME });
     const fit = new FitAddon(); term.loadAddon(fit); term.open(el);
+    const syntaxHighlight = installTerminalSyntaxHighlight(term);
     const doFit = () => { try { fit.fit(); } catch { /* contêiner oculto */ } };
     doFit();
     let sid: string | null = null; let disposed = false; const early: SshEvent[] = [];
@@ -66,7 +68,7 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
         term.focus();
       } catch (e) { const m = errorMessage(e); term.write(`\r\n\x1b[31m${m}\x1b[0m\r\n`); cb.current('error', m); }
     })();
-    return () => { disposed = true; off(); ro.disconnect(); el.removeEventListener('contextmenu', onCtx); if (sid) window.ivm.closeSsh(sid); term.dispose(); };
+    return () => { disposed = true; off(); ro.disconnect(); syntaxHighlight.dispose(); el.removeEventListener('contextmenu', onCtx); if (sid) window.ivm.closeSsh(sid); term.dispose(); };
   }, [profile.id]);
   return <div className="term-host" ref={host} style={{ display: visible ? 'block' : 'none' }} aria-label={`Terminal ${profile.name}`} />;
 }
