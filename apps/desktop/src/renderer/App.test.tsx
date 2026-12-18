@@ -23,7 +23,7 @@ vi.mock('@novnc/novnc', () => ({
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     cols = 80; rows = 24; loadAddon() { /* noop */ } open() { /* noop */ } write() { /* noop */ } focus() { /* noop */ } dispose() { /* noop */ }
-    onData() { return { dispose() { /* noop */ } }; } onResize() { return { dispose() { /* noop */ } }; }
+    onData() { return { dispose() { /* noop */ } }; } onWriteParsed() { return { dispose() { /* noop */ } }; } onResize() { return { dispose() { /* noop */ } }; }
     hasSelection() { return false; } getSelection() { return ''; } clearSelection() { /* noop */ } paste() { /* noop */ } attachCustomKeyEventHandler() { /* noop */ }
   },
 }));
@@ -488,7 +488,7 @@ describe('App', () => {
   });
 
   it('usa paleta ANSI clássica no terminal SSH com cores intensas para negrito', () => {
-    expect(IVM_TERMINAL_THEME.background).toBe('#000000');
+    expect(IVM_TERMINAL_THEME.background).toBe('#1C1C1C');
     expect(IVM_TERMINAL_THEME.foreground).toBe('#ECECEC');
     expect(IVM_TERMINAL_THEME.green).toBe('#60FF60');
     expect(IVM_TERMINAL_THEME.brightGreen).toBe('#80FF80');
