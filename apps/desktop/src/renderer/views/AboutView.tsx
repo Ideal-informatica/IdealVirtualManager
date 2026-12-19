@@ -28,7 +28,7 @@ export function AboutView() {
         </div>
         <div className="about-hero-copy">
           <p className="about-kicker">{ABOUT_INFO.brand} · Tecnologia e desenvolvimento</p>
-          <h1 id="about-title">Sobre o desenvolvedor</h1>
+          <h1 id="about-title">Sobre o Desenvolvedor</h1>
           <h2>{ABOUT_INFO.developer}</h2>
           <p className="about-role">{ABOUT_INFO.role}</p>
           <span className="about-version">Ideal Virtual Manager · versão {appPackage.version}</span>
