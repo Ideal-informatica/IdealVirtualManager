@@ -1,3 +1,5 @@
+import appPackage from '../../../package.json';
+import brandIconUrl from '../../../build/icon.ico?url';
 import { ABOUT_INFO } from '../about';
 
 type LinkIcon = 'telegram' | 'github' | 'project';
@@ -17,28 +19,19 @@ function ContactIcon({ kind }: { kind: LinkIcon }) {
   );
 }
 
-function BrandMark() {
-  return (
-    <div className="about-brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 48 48">
-        <rect x="12" y="12" width="24" height="24" rx="5" />
-        <path d="M18 18h12v12H18zM21 21h6v6h-6zM24 3v5M24 40v5M3 24h5M40 24h5M9.2 9.2l3.5 3.5M35.3 35.3l3.5 3.5M38.8 9.2l-3.5 3.5M12.7 35.3l-3.5 3.5" />
-        <path d="M19 24h-4M33 24h-4M24 19v-4M24 33v-4" />
-      </svg>
-    </div>
-  );
-}
-
 export function AboutView() {
   return (
     <section className="about-page" aria-labelledby="about-title">
       <header className="about-hero">
-        <BrandMark />
+        <div className="about-brand-mark">
+          <img src={brandIconUrl} alt="Ícone da Ideal Informática" />
+        </div>
         <div className="about-hero-copy">
           <p className="about-kicker">{ABOUT_INFO.brand} · Tecnologia e desenvolvimento</p>
-          <h1 id="about-title">Sobre o Desenvolvedor</h1>
+          <h1 id="about-title">Sobre o desenvolvedor</h1>
           <h2>{ABOUT_INFO.developer}</h2>
           <p className="about-role">{ABOUT_INFO.role}</p>
+          <span className="about-version">Ideal Virtual Manager · versão {appPackage.version}</span>
         </div>
         <div className="about-circuit-art" aria-hidden="true">
           <svg viewBox="0 0 420 260" preserveAspectRatio="xMidYMid meet">
@@ -51,12 +44,47 @@ export function AboutView() {
         </div>
       </header>
 
-      <p className="about-intro">{ABOUT_INFO.description}</p>
+      <section className="about-story" aria-labelledby="about-story-title">
+        <div className="about-section-heading">
+          <span>IDEAL INFORMÁTICA</span>
+          <h2 id="about-story-title">Tecnologia aplicada a soluções reais</h2>
+        </div>
+        <p>{ABOUT_INFO.description}</p>
+        <p>{ABOUT_INFO.projectDescription}</p>
+      </section>
+
+      <section className="about-product" aria-labelledby="about-product-title">
+        <div className="about-section-heading">
+          <span>APLICATIVO</span>
+          <h2 id="about-product-title">Ideal Virtual Manager</h2>
+        </div>
+        <p>O IVM reúne recursos de administração em uma interface desktop, com foco em gerenciamento de ambientes de virtualização e servidores.</p>
+        <div className="about-meta-grid">
+          <div className="about-meta-card">
+            <span>Versão instalada</span>
+            <strong>{appPackage.version}</strong>
+          </div>
+          <div className="about-meta-card">
+            <span>Desenvolvedor</span>
+            <strong>{ABOUT_INFO.developer}</strong>
+          </div>
+          <div className="about-meta-card">
+            <span>Organização</span>
+            <strong>{ABOUT_INFO.brand}</strong>
+          </div>
+        </div>
+        <ul className="about-focus-list">
+          {ABOUT_INFO.focus.map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      </section>
 
       <section className="about-contact" aria-labelledby="about-contact-title">
         <div className="about-contact-heading">
-          <h2 id="about-contact-title">Entre em contato</h2>
-          <p>Canais oficiais e repositório do projeto.</p>
+          <div className="about-section-heading">
+            <span>CANAIS OFICIAIS</span>
+            <h2 id="about-contact-title">Contato e projetos</h2>
+          </div>
+          <p>Use os canais abaixo para contato e acompanhamento do desenvolvimento.</p>
         </div>
         <div className="about-link-grid">
           {ABOUT_INFO.links.map((link) => (
@@ -82,7 +110,7 @@ export function AboutView() {
 
       <footer className="about-footer">
         <p>© {new Date().getFullYear()} {ABOUT_INFO.brand}. Todos os direitos reservados.</p>
-        <p>Desenvolvido por {ABOUT_INFO.developer}.</p>
+        <p>Ideal Virtual Manager · v{appPackage.version}</p>
       </footer>
     </section>
   );
