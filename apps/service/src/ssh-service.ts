@@ -287,6 +287,20 @@ export class SshService {
     };
   }
 
+  /** Plano interno para consultar informações do sistema sem expor credenciais ao renderer. */
+  async prepareSystemInfo(input: unknown): Promise<SshSftpPlan> {
+    const o = obj(input);
+    const p = this.need(o['profileId']);
+    if (!p.hostKeySha256) throw new TlsTrustError('A chave do host ainda não foi confirmada. Verifique e confirme antes de consultar o servidor.');
+    if (!p.secretRef) throw new ValidationError('O perfil não tem senha ou chave cadastrada.');
+    const sec = await this.d.vault.get(p.secretRef);
+    if (sec === null) throw new ValidationError('Senha/chave não encontrada no cofre. Edite o perfil e informe novamente.');
+    const pass = p.passphraseRef ? await this.d.vault.get(p.passphraseRef) : null;
+    this.rec('ssh.system-info', true, p);
+    return { host: p.host, port: p.port, username: p.username, pin: p.hostKeySha256, title: `${p.username}@${p.host}`,
+      ...(p.authType === 'password' ? { password: sec } : { privateKey: sec, ...(pass ? { passphrase: pass } : {}) }) };
+  }
+
   /** Plano SFTP interno: credenciais e fingerprint nunca são retornados ao renderer. */
   async prepareSftp(input: unknown): Promise<SshSftpPlan> {
     const o = obj(input);

@@ -7,7 +7,7 @@
 body { margin: 0; background: var(--bg); }
 .shell { display: grid; grid-template-columns: 280px 1fr; grid-template-rows: 52px 1fr; height: 100vh; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: var(--black); color: var(--white); }
-.topbar strong { color: var(--white); border-left: 4px solid var(--green); padding-left: 10px; }
+.topbar strong { color: var(--green); border-left: 4px solid var(--green); padding-left: 10px; }
 .spacer { flex: 1; }
 .sim-banner { font-size: 12px; background: #fff7d6; color: #5c4400; padding: 4px 10px; border-radius: 4px; }
 .sidebar { background: var(--white); border-right: 1px solid var(--line); overflow: auto; padding: 12px; }
@@ -95,7 +95,7 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 .ssh { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; } .ssh-head { display: flex; justify-content: space-between; align-items: center; }
 .ssh-list li { background: var(--white); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; } .ssh-side .form { margin-top: 12px; }
 .tab-wrap { display: inline-flex; align-items: center; } .tab-wrap button.x { border: 0; background: none; color: var(--gray); padding: 0 6px; } .tab-wrap.active { border-bottom: 3px solid var(--blue); }
-.tab-wrap button[role=tab] { border-bottom: 0; } .term-host { height: 72vh; background: #0b1220; padding: 6px; border-radius: 6px; margin-top: 8px; }
+.tab-wrap button[role=tab] { border-bottom: 0; } .term-host { height: 72vh; background: #1c1c1c; padding: 6px; border-radius: 6px; margin-top: 8px; }
 
 /* Navegador SSH inspirado em clientes de sessões como o MobaXterm. */
 .ssh-moba-layout { grid-template-columns: 320px minmax(0, 1fr); gap: 0; min-height: calc(100vh - 104px); align-items: stretch; border: 1px solid #303946; border-radius: 8px; overflow: hidden; background: #f5f7fa; }
@@ -215,15 +215,6 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 
 /* Gerenciador remoto SFTP: tabela, trilha de navegação e operações de arquivos. */
 .sftp-manager { display: flex; flex-direction: column; min-width: 0; min-height: calc(100vh - 160px); color: #253247; background: #f5f7fa; }
-.sftp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; padding: 9px 16px; border-bottom: 1px solid #dce3eb; background: #fff; }
-.sftp-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.sftp-title-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 6px; color: #176da8; background: #e7f1fb; font-size: 21px; }
-.sftp-title div { display: grid; gap: 3px; min-width: 0; }
-.sftp-title strong { color: #1d2d42; font-size: 14px; }
-.sftp-title small { overflow: hidden; color: #718096; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.sftp-head-actions { display: flex; align-items: center; gap: 12px; }
-.sftp-secure { color: #238653; font-size: 10px; font-weight: 600; white-space: nowrap; }
-.sftp-head-actions button { padding: 5px 9px; color: #667589; border-color: #d4dce5; background: #fff; font-size: 11px; }
 .sftp-toolbar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 9px 12px; border-bottom: 1px solid #dce3eb; background: #fff; }
 .sftp-toolbar button { min-height: 29px; padding: 5px 9px; color: #3b4b60; border-color: #d5dde7; background: #fff; font-size: 11px; }
 .sftp-toolbar button:hover:not(:disabled) { background: #eef4f9; }
@@ -382,7 +373,7 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 .ssh-session-tabs { background:#202a36; border-color:#303946; }
 .ssh-session-tabs .tab-wrap button[role=tab] { color:#b8c5d4; }
 .ssh-session-tabs .tab-wrap.active button[role=tab] { color:#8ec6ee; }
-.ssh-workspace .term-host { flex:1; height:auto; min-height:260px; background:#0b1220; }
+.ssh-workspace .term-host { flex:1; height:auto; min-height:260px; background:#1c1c1c; }
 .ssh-log-panel { display:flex; flex-direction:column; flex:0 0 150px; min-height:90px; max-height:220px; color:#cbd5e1; background:#111821; border-top:1px solid #344457; }
 .ssh-log-panel header { display:flex; align-items:center; gap:12px; min-height:30px; padding:4px 10px; color:#dce5ef; background:#202a36; border-bottom:1px solid #303946; font-size:10px; }
 .ssh-log-panel header span { color:#8494a8; }
@@ -498,10 +489,6 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .muted, label { color: #9eacbd; }
 .ssh-connected-workspace { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; background: #171d26; }
 .ssh-remote-sidebar { display: flex; flex: 0 0 300px; flex-direction: column; min-width: 230px; min-height: 0; color: #dce5ef; background: #171d26; border-right: 1px solid #303946; }
-.ssh-remote-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 11px 9px; background: #202a36; border-bottom: 1px solid #303946; }
-.ssh-remote-head > div { display: grid; min-width: 0; gap: 4px; }
-.ssh-remote-head strong { color: #f2f5f9; font-size: 12px; }
-.ssh-remote-head button { padding: 3px 8px; color: #8ec6ee; }
 .ssh-remote-path { display: flex; align-items: center; gap: 5px; padding: 7px 9px; border-bottom: 1px solid #303946; }
 .ssh-remote-path span { flex: 1; overflow: hidden; color: #aebdcd; font: 10px Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
 .ssh-remote-path button { padding: 3px 7px; }
@@ -518,13 +505,8 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .ssh-remote-empty { margin: 8px; color: #8494a8; font-size: 11px; }
 .ssh-remote-footer { display: flex; justify-content: space-between; gap: 8px; padding: 6px 9px; color: #8294a9; background: #202a36; border-top: 1px solid #303946; font-size: 9px; }
 .ssh-remote-footer span:last-child { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-terminal-workspace { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: #0b1220; }
-.ssh-terminal-head { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 10px; min-height: 43px; padding: 6px 11px; color: #dce5ef; background: #202a36; border-bottom: 1px solid #303946; }
-.ssh-terminal-head > div { display: grid; gap: 2px; }
-.ssh-terminal-head strong { color: #f2f5f9; font-size: 11px; }
-.ssh-terminal-head small { color: #9eacbd; font: 10px Consolas, monospace; }
-.ssh-terminal-head button { padding: 5px 9px; font-size: 10px; }
-.ssh-terminal-workspace .term-host { flex: 1 1 auto; width: 100%; height: auto; min-height: 260px; margin: 0; padding: 8px; border-radius: 0; background: #0b1220; }
+.ssh-terminal-workspace { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: #1c1c1c; }
+.ssh-terminal-workspace .term-host { flex: 1 1 auto; width: 100%; height: auto; min-height: 260px; margin: 0; padding: 8px; border-radius: 0; background: #1c1c1c; }
 .ssh-view-workspace { grid-template-columns: minmax(0,1fr); }
 .ssh-view-sftp { grid-template-columns: minmax(0,1fr); }
 .ssh-sftp-full { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; }
@@ -741,5 +723,641 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 
   .ssh-terminal-workspace .term-host {
     min-height: 0;
+  }
+}
+
+
+/* IVM 0.6.3.8 — navegação SSH global, abas de conexões e viewport sem rolagem externa. */
+.shell.ssh-shell {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 52px minmax(0, 1fr);
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shell.ssh-shell .topbar {
+  min-width: 0;
+  gap: 8px;
+}
+
+.shell.ssh-shell .topnav {
+  min-width: 0;
+  flex: 0 1 auto;
+  gap: 3px;
+}
+
+.shell.ssh-shell .topnav button {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.shell.ssh-shell .content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 10px;
+}
+
+.shell.ssh-shell .content > .error-banner,
+.shell.ssh-shell .content > .notice {
+  flex: 0 0 auto;
+}
+
+.ssh-view-host {
+  display: flex;
+  flex: 1 1 0;
+  width: 100%;
+  height: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ssh-view-host > .ssh.ssh-moba-layout {
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+}
+
+.ssh.ssh-moba-layout {
+  gap: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ssh.ssh-moba-layout.ssh-workspace-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ssh-navigator {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ssh-main.ssh-workspace {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+
+.ssh-session-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  min-height: 43px;
+  max-height: 43px;
+  padding: 0 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  color: #dce5ef;
+  background: #18222e;
+  border-bottom: 1px solid #303946;
+}
+
+.ssh-session-tabs .tab-wrap {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  min-width: 0;
+  padding: 0;
+  border-right: 1px solid #303946;
+}
+
+.ssh-session-tabs .tab-wrap button[role="tab"] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 260px;
+  padding: 7px 10px;
+  color: #b8c5d4;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.ssh-session-tabs .tab-wrap button[role="tab"] strong {
+  overflow: hidden;
+  max-width: 130px;
+  color: inherit;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-session-tabs .tab-wrap button[role="tab"] small {
+  overflow: hidden;
+  max-width: 110px;
+  color: #8092a7;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ssh-session-tabs .tab-wrap.active {
+  background: #243b50;
+  box-shadow: inset 0 -2px #2584c7;
+}
+
+.ssh-session-tabs .tab-wrap.active button[role="tab"] {
+  color: #e7f4ff;
+}
+
+.ssh-session-tabs .tab-wrap button.x {
+  flex: 0 0 auto;
+  padding: 0 8px;
+  color: #8999ac;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+}
+
+.ssh-session-tabs .tab-wrap button.x:hover {
+  color: #fff;
+  background: #49313a;
+}
+
+.ssh-tab-status {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #d49c37;
+}
+
+.ssh-tab-status.connected { background: #39b875; }
+.ssh-tab-status.connecting { background: #d49c37; }
+.ssh-tab-status.disconnected { background: #cf6e6e; }
+
+.ssh-workspace .ssh-selected-card {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ssh-main > .empty {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.ssh-connected-workspace {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ssh-log-panel {
+  flex: 0 0 clamp(84px, 15vh, 138px);
+  min-height: 0;
+  max-height: none;
+  overflow: hidden;
+}
+
+.ssh-log-reopen {
+  flex: 0 0 auto;
+  align-self: flex-end;
+  margin: 4px 10px 6px auto;
+  padding: 4px 9px;
+  color: #b8c5d4;
+  border: 1px solid #3a4a5d;
+  border-radius: 5px;
+  background: #263344;
+  font-size: 10px;
+}
+
+.ssh-log-lines {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+@media (max-width: 860px) {
+  .shell.ssh-shell .topbar {
+    gap: 5px;
+    padding: 0 8px;
+  }
+
+  .shell.ssh-shell .topbar strong {
+    font-size: 11px;
+    padding-left: 7px;
+  }
+
+  .shell.ssh-shell .topnav {
+    gap: 1px;
+  }
+
+  .shell.ssh-shell .topnav button {
+    padding: 5px 6px;
+    font-size: 10px;
+  }
+
+  .shell.ssh-shell .sim-banner {
+    display: none;
+  }
+
+  .ssh-session-tabs .tab-wrap button[role="tab"] {
+    gap: 5px;
+    padding: 6px;
+  }
+}
+
+@media (max-width: 620px) {
+  .shell.ssh-shell .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 52px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .shell.ssh-shell {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .shell.ssh-shell .topbar strong {
+    flex: 1 0 100%;
+  }
+
+  .shell.ssh-shell .topnav {
+    flex: 1 1 auto;
+    overflow-x: auto;
+  }
+
+  .ssh.ssh-moba-layout:not(.ssh-workspace-mode) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(180px, 34%) minmax(0, 1fr);
+  }
+
+  .ssh-navigator {
+    border-right: 0;
+    border-bottom: 1px solid #303946;
+  }
+}
+
+
+/* Painel de informações reais do servidor SSH. */
+.ssh-server-details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 20px;
+  padding: 28px;
+  overflow: auto;
+  color: #dce5ef;
+  background: #171d26;
+}
+.ssh-server-details-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding-bottom: 17px;
+  border-bottom: 1px solid #303946;
+}
+.ssh-server-details-head h2 {
+  margin: 5px 0 3px;
+  color: #f3f7fb;
+  font-size: 23px;
+}
+.ssh-server-details-head p {
+  margin: 0;
+  color: #9eacbd;
+  font: 12px Consolas, 'Cascadia Mono', monospace;
+}
+.ssh-server-details-head button {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  color: #c9e6fa;
+  border: 1px solid #40566c;
+  background: #263344;
+  font-size: 11px;
+}
+.ssh-server-details-head button:hover:not(:disabled) { background: #30465e; }
+.ssh-info-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ssh-info-metric {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid #303d4c;
+  border-radius: 7px;
+  background: #202a36;
+}
+.ssh-info-metric > span {
+  color: #91a0b2;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.ssh-info-metric > strong {
+  overflow-wrap: anywhere;
+  color: #e8f2fb;
+  font-size: 17px;
+  line-height: 1.35;
+}
+.ssh-info-metric > small {
+  color: #8fa1b5;
+  font-size: 10px;
+}
+.ssh-info-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid #303d4c;
+  border-radius: 7px;
+  background: #1c2530;
+}
+.ssh-info-details > div {
+  display: grid;
+  grid-template-columns: 145px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #303946;
+}
+.ssh-info-details dt { color: #91a0b2; font-size: 11px; }
+.ssh-info-details dd { margin: 0; color: #dce5ef; font-size: 11px; overflow-wrap: anywhere; }
+.ssh-info-message {
+  margin: 0;
+  padding: 15px;
+  color: #cbd8e6;
+  border: 1px solid #46566a;
+  border-radius: 6px;
+  background: #202a36;
+  font-size: 12px;
+}
+.ssh-info-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px;
+  color: #ffc1bd;
+  border: 1px solid #764347;
+  border-radius: 6px;
+  background: #382529;
+  font-size: 12px;
+}
+.ssh-info-error button {
+  flex: 0 0 auto;
+  color: #ffe3e1;
+  border-color: #845255;
+  background: #4a3035;
+  font-size: 11px;
+}
+@media (max-width: 1100px) {
+  .ssh-info-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .ssh-server-details { padding: 18px; }
+  .ssh-server-details-head { align-items: flex-start; flex-direction: column; }
+  .ssh-info-details { grid-template-columns: 1fr; }
+  .ssh-info-details > div { grid-template-columns: 115px minmax(0, 1fr); }
+}
+
+
+/* IVM 0.6.3.10 — página institucional e paleta ANSI do terminal SSH. */
+.shell.about-shell { grid-template-columns: minmax(0, 1fr); }
+.shell.about-shell .content {
+  grid-column: 1; min-width: 0; overflow: auto; padding: 24px; background: #f1f5fa;
+}
+.about-page {
+  display: grid; width: min(100%, 1120px); gap: 22px; margin: 0 auto; color: #182536;
+}
+.about-hero {
+  position: relative; display: flex; align-items: center; gap: 24px; min-height: 258px;
+  overflow: hidden; padding: 34px clamp(22px, 5vw, 56px);
+  border: 1px solid #203d5d; border-radius: 16px; color: #f7fbff;
+  background:
+    radial-gradient(circle at 83% 17%, rgba(24, 119, 190, .33), transparent 33%),
+    radial-gradient(circle at 14% 110%, rgba(31, 157, 85, .16), transparent 36%),
+    linear-gradient(125deg, #0b1421 0%, #10243b 55%, #0d1a2a 100%);
+  box-shadow: 0 16px 38px rgba(12, 35, 58, .13);
+}
+.about-brand-mark {
+  display: grid; flex: 0 0 82px; width: 82px; height: 82px; place-items: center;
+  border: 1px solid rgba(110, 202, 255, .4); border-radius: 19px; color: #fff;
+  background: linear-gradient(145deg, rgba(20, 99, 158, .45), rgba(28, 157, 93, .2));
+  box-shadow: inset 0 0 24px rgba(74, 177, 220, .1), 0 0 28px rgba(20, 112, 177, .12);
+}
+.about-brand-mark svg { width: 52px; height: 52px; fill: none; stroke: #7ed5b0; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.about-hero-copy { position: relative; z-index: 1; max-width: 720px; }
+.about-kicker { margin: 0 0 9px; color: #85d5b1; font-size: 10px; font-weight: 800; letter-spacing: 1.8px; text-transform: uppercase; }
+.about-hero h1 { margin: 0; color: #fff; font-size: clamp(25px, 3vw, 36px); line-height: 1.15; }
+.about-hero h2 { margin: 9px 0 7px; color: #90cfff; font-size: 19px; font-weight: 650; }
+.about-role { margin: 0; color: #c4d4e5; font-size: 14px; line-height: 1.65; }
+.about-circuit-art { position: absolute; right: -2%; bottom: -18%; width: min(42%, 440px); height: 118%; opacity: .45; pointer-events: none; }
+.about-circuit-art svg { width: 100%; height: 100%; }
+.about-circuit-art path, .about-circuit-art circle { fill: none; stroke: #3c9acb; stroke-width: 1.2; }
+.about-circuit-art circle { fill: #71d3a4; stroke: #71d3a4; }
+.about-intro {
+  margin: 0; padding: 20px 22px; border: 1px solid #dce5ef; border-left: 3px solid #1f9d55;
+  border-radius: 10px; color: #405167; background: #fff; font-size: 14px; line-height: 1.75;
+  box-shadow: 0 5px 18px rgba(18, 39, 62, .045);
+}
+.about-contact { display: grid; gap: 12px; }
+.about-contact-heading { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
+.about-contact-heading h2 { margin: 0; color: #14253a; font-size: 21px; }
+.about-contact-heading p { margin: 0; color: #6b7a8d; font-size: 12px; }
+.about-link-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.about-link-card {
+  display: flex; min-width: 0; min-height: 104px; align-items: center; gap: 12px; padding: 15px;
+  border: 1px solid #dbe4ee; border-radius: 11px; color: #26374b; background: #fff;
+  text-decoration: none; box-shadow: 0 5px 16px rgba(18, 39, 62, .04);
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.about-link-card:hover { transform: translateY(-2px); border-color: #79b6df; box-shadow: 0 10px 22px rgba(18, 60, 94, .1); }
+.about-link-card:focus-visible { outline: 3px solid rgba(11, 92, 171, .35); outline-offset: 3px; }
+.about-link-icon {
+  display: grid; flex: 0 0 44px; width: 44px; height: 44px; place-items: center;
+  border-radius: 10px; color: #fff; background: #0b5cab;
+}
+.about-link-telegram .about-link-icon { background: #229ed9; }
+.about-link-project .about-link-icon { color: #10223a; background: #8ad7af; }
+.about-link-icon svg { width: 23px; height: 23px; fill: currentColor; }
+.about-link-copy { display: grid; min-width: 0; gap: 4px; }
+.about-link-copy strong { color: #1b2b40; font-size: 13px; }
+.about-link-copy small { color: #66778b; font-size: 11px; line-height: 1.4; }
+.about-link-copy code { overflow-wrap: anywhere; color: #0b5cab; font-family: Consolas, monospace; font-size: 10px; }
+.about-link-arrow { margin-left: auto; flex: 0 0 auto; color: #1f9d55; font-size: 19px; }
+.about-footer {
+  display: flex; justify-content: space-between; gap: 12px; padding: 14px 2px 2px;
+  border-top: 1px solid #d9e2ec; color: #718095; font-size: 11px;
+}
+.about-footer p { margin: 0; }
+.ssh-terminal-workspace, .ssh-terminal-workspace .term-host, .ssh-workspace .term-host { background: #1C1C1C !important; }
+.ssh-workspace .term-host { color: #e5e5e5; }
+@media (max-width: 900px) { .about-link-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px) {
+  .shell.about-shell .content { padding: 14px; }
+  .about-hero { align-items: flex-start; flex-direction: column; gap: 15px; padding: 24px 20px; }
+  .about-brand-mark { width: 62px; height: 62px; flex-basis: 62px; border-radius: 14px; }
+  .about-brand-mark svg { width: 41px; height: 41px; }
+  .about-circuit-art { right: -12%; width: 70%; opacity: .26; }
+  .about-link-grid { grid-template-columns: 1fr; }
+  .about-link-card { min-height: 88px; }
+  .about-contact-heading { align-items: flex-start; flex-direction: column; }
+  .about-footer { flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-link-card { transition: none; }
+  .about-link-card:hover { transform: none; }
+}
+
+
+/* IVM 0.6.3.13 — complementos da página institucional e identificação da versão. */
+.about-brand-mark img {
+  display: block;
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+}
+.about-version {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 13px;
+  padding: 6px 10px;
+  border: 1px solid rgba(126, 213, 176, .35);
+  border-radius: 5px;
+  color: #b8f0d4;
+  background: rgba(17, 75, 68, .38);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+.about-story,
+.about-product {
+  display: grid;
+  gap: 12px;
+  padding: 22px 24px;
+  border: 1px solid #dce5ef;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(18, 39, 62, .045);
+}
+.about-section-heading {
+  display: grid;
+  gap: 5px;
+}
+.about-section-heading > span {
+  color: #1f9d55;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+.about-section-heading h2 {
+  margin: 0;
+  color: #14253a;
+  font-size: 19px;
+}
+.about-story > p,
+.about-product > p {
+  margin: 0;
+  color: #405167;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.about-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.about-meta-card {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  padding: 13px 15px;
+  border: 1px solid #dce5ef;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+.about-meta-card span {
+  color: #718095;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+.about-meta-card strong {
+  overflow-wrap: anywhere;
+  color: #173654;
+  font-size: 14px;
+}
+.about-focus-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 22px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.about-focus-list li {
+  position: relative;
+  padding-left: 17px;
+  color: #405167;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.about-focus-list li::before {
+  position: absolute;
+  top: .58em;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1f9d55;
+  content: '';
+}
+.about-contact-heading .about-section-heading {
+  flex: 0 0 auto;
+}
+.about-contact-heading > p {
+  max-width: 440px;
+  line-height: 1.55;
+  text-align: right;
+}
+@media (max-width: 720px) {
+  .about-meta-grid,
+  .about-focus-list {
+    grid-template-columns: 1fr;
+  }
+  .about-contact-heading > p {
+    text-align: left;
+  }
+}
+@media (max-width: 620px) {
+  .about-story,
+  .about-product {
+    padding: 18px;
+  }
+  .about-brand-mark img {
+    width: 48px;
+    height: 48px;
   }
 }

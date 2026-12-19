@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# IVM 0.6.3.7 — gera ZIP versionado contendo SOMENTE app.asar.
+# IVM 0.6.3.14 — gera ZIP versionado contendo SOMENTE app.asar.
 # Uso: pnpm build && bash scripts/package-asar.sh [caminho-de-saida.zip]
 set -Eeuo pipefail
 
@@ -15,6 +15,7 @@ fail() { printf '[ERRO] %s\n' "$*" >&2; exit 2; }
 [[ -d "$DESK/out/preload" && -f "$DESK/out/preload/index.js" ]] || fail "Build preload ausente. Execute pnpm build."
 [[ -d "$DESK/out/renderer" && -f "$DESK/out/renderer/index.html" ]] || fail "Build renderer ausente. Execute pnpm build."
 [[ -d "$DESK/node_modules/better-sqlite3" ]] || fail "better-sqlite3 não encontrado em apps/desktop/node_modules."
+[[ -f "$ROOT/build/icon.ico" ]] || fail "Ícone build/icon.ico não encontrado."
 
 NATIVE="$DESK/node_modules/better-sqlite3/prebuilds/win32-x64.node"
 if [[ ! -f "$NATIVE" ]]; then
@@ -32,10 +33,11 @@ W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 APP="$W/app"
 ASAR="$W/app.asar"
-mkdir -p "$APP/node_modules"
+mkdir -p "$APP/node_modules" "$APP/build"
 
-# Copia apenas os arquivos de runtime compilados e o módulo nativo Windows x64.
+# Copia o runtime, o ícone do aplicativo e o módulo nativo Windows x64.
 cp -r "$DESK/out" "$APP/out"
+cp "$ROOT/build/icon.ico" "$APP/build/icon.ico"
 cp -rL "$DESK/node_modules/better-sqlite3" "$APP/node_modules/better-sqlite3"
 rm -rf "$APP/node_modules/better-sqlite3/deps" \
        "$APP/node_modules/better-sqlite3/src" \

@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { openShell, type ShellChannel, type ShellOptions } from '@ivm/ssh';
+import { openShell, readSystemInfo, type ShellChannel, type ShellOptions } from '@ivm/ssh';
 import type { Logger } from '@ivm/security';
-import type { SshOpenPlan } from '@ivm/service';
-import { IPC_EVENTS, type SshOpenDTO } from '@ivm/shared';
+import type { SshOpenPlan, SshSftpPlan } from '@ivm/service';
+import { IPC_EVENTS, type SshOpenDTO, type SshSystemInfoDTO } from '@ivm/shared';
 import type { SenderLike } from './console-hub';
 
-export interface SshPlanner { prepareOpen(input: unknown): Promise<SshOpenPlan> }
+export interface SshPlanner {
+  prepareOpen(input: unknown): Promise<SshOpenPlan>;
+  prepareSystemInfo(input: unknown): Promise<SshSftpPlan>;
+}
 interface Session { chan: ShellChannel; owner: SenderLike }
 const MAX_SESSIONS = 20;
 
@@ -29,6 +32,11 @@ export class SshHub {
     this.logger.info('terminal SSH aberto', { sessionId: id, host: plan.host, user: plan.username });
     return { id, title };
   }
+  async getSystemInfo(input: unknown): Promise<SshSystemInfoDTO> {
+    const plan = await this.svc.prepareSystemInfo(input);
+    return readSystemInfo(plan);
+  }
+
   private own(owner: SenderLike, id: unknown): Session | undefined { const s = typeof id === 'string' ? this.sessions.get(id) : undefined; return s && s.owner === owner ? s : undefined; }
   write(owner: SenderLike, id: unknown, data: unknown): void {
     const s = this.own(owner, id);

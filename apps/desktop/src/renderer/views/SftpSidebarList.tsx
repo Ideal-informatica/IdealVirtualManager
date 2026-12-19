@@ -60,13 +60,10 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
 
   return (
     <aside className="ssh-remote-sidebar" aria-label={`Arquivos de ${profile.name}`}>
-      <header className="ssh-remote-head">
-        <div><span className="ssh-eyebrow">SFTP · {profile.host}</span><strong>Arquivos do servidor</strong></div>
-        <button type="button" title="Atualizar lista" aria-label="Atualizar arquivos" onClick={() => void load(path)} disabled={loading}>↻</button>
-      </header>
       <div className="ssh-remote-path">
         <button type="button" onClick={() => void load(parentPath(path))} disabled={loading || path === '/'} title="Pasta anterior">↑</button>
         <span title={path}>{path}</span>
+        <button type="button" onClick={() => void load(path)} disabled={loading} title="Atualizar lista" aria-label="Atualizar arquivos">↻</button>
         <button type="button" onClick={() => void load('/')} disabled={loading} title="Ir para raiz">⌂</button>
       </div>
       <div className="ssh-remote-filter">

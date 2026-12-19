@@ -3,7 +3,7 @@ import { PLATFORM_LABELS } from '@ivm/core';
 import type { InventoryDTO } from '@ivm/shared';
 import { POWER_LABELS } from './labels';
 
-export type View = 'dashboard' | 'connections' | 'inventory' | 'server' | 'vm' | 'ssh';
+export type View = 'dashboard' | 'connections' | 'inventory' | 'server' | 'vm' | 'ssh' | 'about';
 export type ContextTarget = { kind: 'server'; connectionId: string } | { kind: 'vm'; connectionId: string; vmId: string };
 
 const NAV: Array<['dashboard' | 'inventory' | 'connections', string]> = [

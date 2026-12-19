@@ -53,6 +53,7 @@ export function registerIpcHandlers(
     [IPC_CHANNELS.sshHostKeyProbe]: (p) => need(extras).ssh.probeHostKey(p),
     [IPC_CHANNELS.sshHostKeyTrust]: (p) => need(extras).ssh.trustHostKey(p),
     [IPC_CHANNELS.sshOpen]: (p, e) => need(extras).sshHub.openSession(need(e.sender), p),
+    [IPC_CHANNELS.sshSystemInfo]: (p) => need(extras).sshHub.getSystemInfo(p),
     [IPC_CHANNELS.sshCredentialsList]: () => need(extras).ssh.listCredentials(),
     [IPC_CHANNELS.sshCredentialCreate]: (p) => need(extras).ssh.createCredential(p),
     [IPC_CHANNELS.sshCredentialUpdate]: (p) => need(extras).ssh.updateCredential(p),

@@ -246,3 +246,140 @@ export function openSftp(o: SftpOptions): Promise<SftpChannel> {
     });
   });
 }
+
+export interface RemoteSystemInfo {
+  hostname: string; operatingSystem: string; kernel: string; architecture: string; cpuModel: string;
+  cpuCores: number | null; memoryTotalBytes: number | null; memoryAvailableBytes: number | null;
+  rootTotalBytes: number | null; rootAvailableBytes: number | null; uptimeSeconds: number | null;
+}
+export type SshSystemInfoOptions = SftpOptions;
+
+const SYSTEM_INFO_COMMAND = [
+  'printf "hostname=%s\\n" "$(hostname 2>/dev/null || uname -n)"',
+  'ivm_os="$(awk -F= \'$1=="PRETTY_NAME" {sub(/^[^=]*=/, ""); gsub(/^"/, ""); gsub(/"$/, ""); print; exit}\' /etc/os-release 2>/dev/null)"; [ -n "$ivm_os" ] || ivm_os="$(uname -s)"; printf "operating_system=%s\\n" "$ivm_os"',
+  'printf "kernel=%s\\n" "$(uname -r)"',
+  'printf "architecture=%s\\n" "$(uname -m)"',
+  'ivm_cpu="$(awk -F: \'/model name|Hardware|Processor/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}\' /proc/cpuinfo 2>/dev/null)"; printf "cpu_model=%s\\n" "$ivm_cpu"',
+  'printf "cpu_cores=%s\\n" "$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 0)"',
+  'printf "memory_total_kib=%s\\n" "$(awk \'/MemTotal:/ {print $2; exit}\' /proc/meminfo 2>/dev/null)"',
+  'printf "memory_available_kib=%s\\n" "$(awk \'/MemAvailable:/ {print $2; exit}\' /proc/meminfo 2>/dev/null)"',
+  'ivm_disk="$(df -Pk / 2>/dev/null | awk \'NR==2 {print $2 ":" $4}\')"; printf "root_disk_kib=%s\\n" "$ivm_disk"',
+  'printf "uptime_seconds=%s\\n" "$(awk \'{printf "%d", $1}\' /proc/uptime 2>/dev/null)"',
+].join('; ');
+
+function windowsSystemInfoCommand(): string {
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    '$os = Get-CimInstance Win32_OperatingSystem',
+    '$cs = Get-CimInstance Win32_ComputerSystem',
+    '$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1',
+    '$drive = $env:SystemDrive',
+    '$disk = Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $drive } | Select-Object -First 1',
+    'Write-Output ("hostname=" + $env:COMPUTERNAME)',
+    'Write-Output ("operating_system=" + $os.Caption)',
+    'Write-Output ("kernel=" + $os.Version)',
+    'Write-Output ("architecture=" + $env:PROCESSOR_ARCHITECTURE)',
+    'Write-Output ("cpu_model=" + $cpu.Name)',
+    'Write-Output ("cpu_cores=" + [Environment]::ProcessorCount)',
+    'Write-Output ("memory_total_kib=" + [math]::Round($cs.TotalPhysicalMemory / 1KB))',
+    'Write-Output ("memory_available_kib=" + [math]::Round($os.FreePhysicalMemory))',
+    'Write-Output ("root_disk_kib=" + [math]::Round($disk.Size / 1KB) + ":" + [math]::Round($disk.FreeSpace / 1KB))',
+    'Write-Output ("uptime_seconds=" + [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalSeconds))',
+  ].join("; ");
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded;
+}
+
+export function parseRemoteSystemInfo(output: string, fallbackHost: string): RemoteSystemInfo {
+  const values: Record<string, string> = {};
+  for (const line of output.split(/\r?\n/)) {
+    const index = line.indexOf('=');
+    if (index > 0) values[line.slice(0, index).trim()] = line.slice(index + 1).trim();
+  }
+  const number = (value: string | undefined): number | null => {
+    if (!value || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const bytes = (value: string | undefined): number | null => {
+    const parsed = number(value);
+    return parsed === null ? null : Math.round(parsed * 1024);
+  };
+  const disk = (values['root_disk_kib'] ?? '').split(':');
+  if (!values['hostname'] && !values['operating_system']) {
+    throw new ProviderUnavailableError('O servidor não retornou informações válidas do sistema.');
+  }
+  return {
+    hostname: values['hostname'] || fallbackHost,
+    operatingSystem: values['operating_system'] || 'Não identificado',
+    kernel: values['kernel'] || '—',
+    architecture: values['architecture'] || '—',
+    cpuModel: values['cpu_model'] || 'Não identificado',
+    cpuCores: number(values['cpu_cores']),
+    memoryTotalBytes: bytes(values['memory_total_kib']),
+    memoryAvailableBytes: bytes(values['memory_available_kib']),
+    rootTotalBytes: bytes(disk[0]),
+    rootAvailableBytes: bytes(disk[1]),
+    uptimeSeconds: number(values['uptime_seconds']),
+  };
+}
+
+/** Executa somente comandos fixos de leitura, validando a fingerprint SSH já confiada. */
+export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInfo> {
+  return new Promise((resolve, reject) => {
+    const client = new Client();
+    let settled = false;
+    const finish = (error: Error | null, info?: RemoteSystemInfo) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      client.end();
+      if (error) reject(error);
+      else if (info) resolve(info);
+      else reject(new ProviderUnavailableError('O servidor não retornou informações.'));
+    };
+    const timeout = setTimeout(() => finish(new TimeoutError('Tempo esgotado ao consultar ' + o.host + ':' + o.port + '.')), o.timeoutMs ?? 15000);
+    client.on('error', (error: Error) => finish(mapError(error, o.host, o.port)));
+    client.on('close', () => {
+      if (!settled) finish(new ProviderUnavailableError('A conexão foi encerrada durante a consulta.'));
+    });
+    client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, callback) => callback(prompts.map(() => o.password ?? '')));
+    const execute = (command: string): Promise<{ code: number; stdout: string; stderr: string }> => new Promise((done) => {
+      client.exec(command, (error, stream) => {
+        if (error || !stream) {
+          done({ code: -1, stdout: '', stderr: error?.message ?? 'Canal remoto indisponível.' });
+          return;
+        }
+        let stdout = '';
+        let stderr = '';
+        stream.on('data', (chunk: Buffer) => { stdout = (stdout + chunk.toString('utf8')).slice(0, 65536); });
+        stream.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(0, 4096); });
+        stream.on('close', (code: number | null) => done({ code: code ?? -1, stdout, stderr }));
+        stream.on('error', (cause: Error) => done({ code: -1, stdout, stderr: stderr + '\\n' + cause.message }));
+      });
+    });
+    client.on('ready', () => {
+      void (async () => {
+        try {
+          const probe = await execute('uname -s');
+          const unixLike = probe.code === 0 && /linux|darwin|freebsd|openbsd|netbsd/i.test(probe.stdout.trim());
+          const result = await execute(unixLike ? SYSTEM_INFO_COMMAND : windowsSystemInfoCommand());
+          if (result.code !== 0 && !result.stdout.trim()) {
+            finish(new ProviderUnavailableError(result.stderr.trim() || 'Não foi possível obter os dados do sistema remoto.'));
+            return;
+          }
+          finish(null, parseRemoteSystemInfo(result.stdout, o.host));
+        } catch (cause) {
+          finish(cause instanceof Error ? cause : new ProviderUnavailableError('Falha ao consultar o sistema remoto.'));
+        }
+      })();
+    });
+    client.connect({
+      host: o.host, port: o.port, username: o.username, readyTimeout: o.timeoutMs ?? 15000,
+      keepaliveInterval: 15000, keepaliveCountMax: 2,
+      ...(o.password !== undefined ? { password: o.password, tryKeyboard: true } : {}),
+      ...(o.privateKey !== undefined ? { privateKey: o.privateKey, ...(o.passphrase ? { passphrase: o.passphrase } : {}) } : {}),
+      hostVerifier: (key: Buffer | string) => sshFingerprint(asBuffer(key)) === o.pin,
+    });
+  });
+}

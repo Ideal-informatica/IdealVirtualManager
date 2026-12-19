@@ -8,10 +8,12 @@ import { ConnectionsView } from './views/ConnectionsView';
 import { DashboardView } from './views/DashboardView';
 import { InventoryView } from './views/InventoryView';
 import { SshView } from './views/SshView';
+import { AboutView } from './views/AboutView';
 import { VmPage } from './views/VmDetailPanel';
 
 export function App() {
   const [view, setView] = useState<View>('dashboard');
+  const [sshMode, setSshMode] = useState<'servers' | 'workspace' | 'sftp'>('servers');
   const [sel, setSel] = useState<{ connectionId: string | null; vmId: string | null; tab?: 'console' }>({ connectionId: null, vmId: null });
   const [connections, setConnections] = useState<ConnectionDTO[]>([]);
   const [inventory, setInventory] = useState<InventoryDTO | null>(null);
@@ -21,7 +23,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [sshPrefill, setSshPrefill] = useState<{ name: string; host: string } | null>(null);
   const lastVirt = useRef<View>('dashboard');
-  useEffect(() => { if (view !== 'ssh') lastVirt.current = view; }, [view]);
+  useEffect(() => { if (view !== 'ssh' && view !== 'about') lastVirt.current = view; }, [view]);
   const clearPrefill = useCallback(() => setSshPrefill(null), []);
   const openSshFor = useCallback((name: string, host: string) => { setSshPrefill({ name, host }); setView('ssh'); }, []);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -77,12 +79,15 @@ export function App() {
   const pageVm = pageEntry?.hosts.flatMap((h) => h.vms).find((v) => v.id === sel.vmId);
 
   return (
-    <div className={view === 'ssh' ? 'shell no-side' : 'shell'}>
+    <div className={view === 'ssh' ? 'shell no-side ssh-shell' : view === 'about' ? 'shell no-side about-shell' : 'shell'}>
       <header className="topbar">
         <strong>Ideal Virtual Manager</strong>
         <nav className="topnav" aria-label="Seções">
-          <button className={view !== 'ssh' ? 'active' : ''} onClick={() => setView(lastVirt.current)}>Virtualização</button>
-          <button className={view === 'ssh' ? 'active' : ''} onClick={() => setView('ssh')}>SSH</button>
+          <button className={view !== 'ssh' && view !== 'about' ? 'active' : ''} onClick={() => setView(lastVirt.current)}>Virtualização</button>
+          <button aria-label="Servidores" className={view === 'ssh' && sshMode === 'servers' ? 'active' : ''} onClick={() => { setSshMode('servers'); setView('ssh'); }}>▣ Servidores</button>
+          <button aria-label="Terminal SSH" className={view === 'ssh' && sshMode === 'workspace' ? 'active' : ''} onClick={() => { setSshMode('workspace'); setView('ssh'); }}>⌨ Terminal SSH</button>
+          <button aria-label="Gerenciador SFTP" className={view === 'ssh' && sshMode === 'sftp' ? 'active' : ''} onClick={() => { setSshMode('sftp'); setView('ssh'); }}>▤ Gerenciador SFTP</button>
+          <button aria-label="Sobre" title="Sobre o desenvolvedor" className={view === 'about' ? 'active' : ''} onClick={() => setView('about')}>Sobre</button>
         </nav>
         {inventory?.simulated && (
           <span className="sim-banner" role="note">
@@ -92,12 +97,13 @@ export function App() {
         <span className="spacer" />
         <button onClick={() => void refresh()}>Atualizar</button>
       </header>
-      {view !== 'ssh' && <Sidebar view={view} inventory={inventory} selectedConnectionId={sel.connectionId} selectedVmId={sel.vmId}
+      {view !== 'ssh' && view !== 'about' && <Sidebar view={view} inventory={inventory} selectedConnectionId={sel.connectionId} selectedVmId={sel.vmId}
         onNavigate={(v) => setView(v)} onSelectServer={openServer} onSelectVm={openVm} onContext={contextOf} />}
       <main className="content">
         <ErrorBanner message={error} onClose={() => setError(null)} />
         {notice && <p className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Fechar</button></p>}
-        {loading && <p>Carregando…</p>}
+        {loading && view !== 'about' && <p>Carregando…</p>}
+        {view === 'about' && <AboutView />}
         {!loading && view === 'dashboard' && <DashboardView data={dashboard} onGoToConnections={() => setView('connections')} />}
         {!loading && view === 'connections' && <ConnectionsView connections={connections} onChanged={refresh} onError={setError} />}
         {!loading && view === 'inventory' && <InventoryView data={inventory} connectionId={null} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
@@ -105,7 +111,9 @@ export function App() {
         {!loading && view === 'vm' && (pageEntry && pageVm
           ? <VmPage key={`${pageVm.id}:${sel.tab ?? ''}`} entry={pageEntry} vm={pageVm} actions={actions} reloadToken={inventory} initialTab={sel.tab ?? 'resumo'} onNotice={setNotice} onError={setError} onBack={() => openServer(pageEntry.connection.id)} onOpenSsh={openSshFor} />
           : <Empty title="Máquina virtual não encontrada"><p>Ela pode ter sido removida ou renomeada.</p><button onClick={() => setView('inventory')}>Voltar ao inventário</button></Empty>)}
-        <div style={{ display: view === 'ssh' ? 'block' : 'none' }}><SshView prefill={sshPrefill} onPrefillUsed={clearPrefill} onNotice={setNotice} onError={setError} /></div>
+        <div className="ssh-view-host" style={{ display: view === 'ssh' ? 'flex' : 'none' }}>
+          <SshView prefill={sshPrefill} onPrefillUsed={clearPrefill} isActiveView={view === 'ssh'} workspaceMode={sshMode} onWorkspaceModeChange={setSshMode} onNotice={setNotice} onError={setError} />
+        </div>
       </main>
       {actions.dialogs}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}

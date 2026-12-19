@@ -1,0 +1,28 @@
+# Dependências e caches
+node_modules/
+.pnpm-store/
+.turbo/
+.cache/
+
+# Saídas de compilação e testes
+dist/
+out/
+coverage/
+*.tsbuildinfo
+
+# Segredos e configurações locais
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Bancos locais e arquivos de runtime
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.log
+
+# Arquivos temporários do sistema
+.DS_Store
+Thumbs.db

@@ -1,8 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConnectionDTO, ConsoleEvent, SshCredentialDTO, SshProfileDTO, DashboardDTO, InventoryDTO, IpcResult, IvmApi, VmDetailsDTO } from '@ivm/shared';
+import type { ConnectionDTO, ConsoleEvent, SshCredentialDTO, SshProfileDTO, SshSystemInfoDTO, DashboardDTO, InventoryDTO, IpcResult, IvmApi, VmDetailsDTO } from '@ivm/shared';
 import { App } from './App';
+import { createDefaultWindowState, parseWindowState, restoreWindowState } from '../main/window-state';
+import { ABOUT_INFO } from './about';
+import { IVM_TERMINAL_THEME } from './terminalTheme';
 
 const rfbs = vi.hoisted(() => [] as Array<Record<string, any>>); // eslint-disable-line @typescript-eslint/no-explicit-any
 vi.mock('@novnc/novnc', () => ({
@@ -20,7 +23,7 @@ vi.mock('@novnc/novnc', () => ({
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     cols = 80; rows = 24; loadAddon() { /* noop */ } open() { /* noop */ } write() { /* noop */ } focus() { /* noop */ } dispose() { /* noop */ }
-    onData() { return { dispose() { /* noop */ } }; } onResize() { return { dispose() { /* noop */ } }; }
+    onData() { return { dispose() { /* noop */ } }; } onWriteParsed() { return { dispose() { /* noop */ } }; } onRender() { return { dispose() { /* noop */ } }; } onResize() { return { dispose() { /* noop */ } }; }
     hasSelection() { return false; } getSelection() { return ''; } clearSelection() { /* noop */ } paste() { /* noop */ } attachCustomKeyEventHandler() { /* noop */ }
   },
 }));
@@ -72,6 +75,11 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
     probeSshHostKey: vi.fn(async () => okR({ profileId: 'p1', fingerprint: 'SHA256:abc', keyType: 'ssh-ed25519', trust: 'pending' as const, previousFingerprint: null })),
     trustSshHostKey: vi.fn(async () => okR(sshP())),
     openSsh: vi.fn(async () => okR({ id: 's1', title: 'ubuntu@192.168.1.20' })),
+    getSshSystemInfo: vi.fn(async () => okR<SshSystemInfoDTO>({
+      hostname: 'ubuntu-web01', operatingSystem: 'Ubuntu 24.04.3 LTS', kernel: '6.8.0-90-generic', architecture: 'x86_64',
+      cpuModel: 'Intel Xeon E5-2670', cpuCores: 8, memoryTotalBytes: 17179869184, memoryAvailableBytes: 8589934592,
+      rootTotalBytes: 107374182400, rootAvailableBytes: 53687091200, uptimeSeconds: 93784,
+    })),
     listSshCredentials: vi.fn(async () => okR<SshCredentialDTO[]>([])),
     createSshCredential: vi.fn(async () => okR<SshCredentialDTO>({ id: 'cred1', label: 'Ubuntu admin', username: 'ubuntu', authType: 'password', hasPassphrase: false, updatedAt: '' })),
     updateSshCredential: vi.fn(async () => okR<SshCredentialDTO>({ id: 'cred1', label: 'Ubuntu admin', username: 'ubuntu', authType: 'password', hasPassphrase: false, updatedAt: '' })),
@@ -114,6 +122,54 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
 afterEach(cleanup);
 beforeEach(() => { vi.restoreAllMocks(); });
 
+describe('Persistência da janela', () => {
+  it('valida e recupera a posição da janela em monitores disponíveis', () => {
+    const primary = { x: 0, y: 0, width: 1920, height: 1080 };
+    const secondary = { x: 1920, y: 0, width: 1600, height: 900 };
+    const saved = parseWindowState(JSON.stringify({
+      x: 2050, y: 70, width: 1280, height: 800, isMaximized: true,
+    }));
+
+    expect(saved).not.toBeNull();
+    expect(restoreWindowState(saved, [primary, secondary], createDefaultWindowState(primary))).toEqual({
+      x: 2050, y: 70, width: 1280, height: 800, isMaximized: true,
+    });
+  });
+
+  it('centraliza a janela quando o monitor salvo não está mais conectado', () => {
+    const primary = { x: 0, y: 0, width: 1600, height: 900 };
+    const removedMonitorState = parseWindowState(JSON.stringify({
+      x: 4000, y: 200, width: 1280, height: 800, isMaximized: false,
+    }));
+    const restored = restoreWindowState(removedMonitorState, [primary], createDefaultWindowState(primary));
+
+    expect(restored.x).toBe(160);
+    expect(restored.y).toBe(50);
+    expect(restored.width).toBe(1280);
+    expect(restored.height).toBe(800);
+    expect(restored.isMaximized).toBe(false);
+  });
+
+  it('mantém uma parte acessível da janela quando as dimensões da tela mudam', () => {
+    const smallScreen = { x: 0, y: 0, width: 1024, height: 768 };
+    const saved = parseWindowState(JSON.stringify({
+      x: 800, y: 650, width: 1600, height: 1000, isMaximized: false,
+    }));
+    const restored = restoreWindowState(saved, [smallScreen], createDefaultWindowState(smallScreen));
+
+    expect(restored.width).toBe(1024);
+    expect(restored.height).toBe(768);
+    expect(restored.x).toBe(800);
+    expect(restored.y).toBe(650);
+  });
+
+  it('ignora estado de janela inválido ou incompleto', () => {
+    expect(parseWindowState('{invalid')).toBeNull();
+    expect(parseWindowState(JSON.stringify({ x: 10, y: 10, width: 0, height: 800, isMaximized: false }))).toBeNull();
+  });
+
+});
+
 describe('App', () => {
   describe('aba SSH', () => {
     it('fica no topo, ao lado do nome do programa; alterna sem perder a tela anterior', async () => {
@@ -123,21 +179,95 @@ describe('App', () => {
       const bar = screen.getByRole('banner');
       expect(within(bar).getByText('Ideal Virtual Manager')).toBeTruthy();
       const top = within(bar).getByRole('navigation', { name: 'Seções' });
-      expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', 'SSH']);
-      await user.click(within(top).getByRole('button', { name: 'SSH' }));
-      expect(await screen.findByText('Sessões SSH')).toBeTruthy();
+      expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', '▣ Servidores', '⌨ Terminal SSH', '▤ Gerenciador SFTP', 'Sobre']);
+      await user.click(within(top).getByRole('button', { name: 'Servidores' }));
+      expect(screen.queryByText('IDEAL VIRTUAL MANAGER')).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Sessões SSH' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Novo perfil' })).toBeNull();
+      expect(screen.getByLabelText('Conexão rápida')).toBeTruthy();
       expect(screen.queryByRole('navigation', { name: 'Navegação principal' })).toBeNull();
       await user.click(within(top).getByRole('button', { name: 'Virtualização' }));
       expect(await screen.findByRole('navigation', { name: 'Navegação principal' })).toBeTruthy();
     });
+    it('exibe dados reais do sistema no painel do servidor e permite atualizar', async () => {
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP()])),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+
+      expect(await screen.findByRole('heading', { name: 'ubuntu-web01' })).toBeTruthy();
+      expect(await screen.findByText('Ubuntu 24.04.3 LTS')).toBeTruthy();
+      expect(screen.getByText('Intel Xeon E5-2670')).toBeTruthy();
+      expect(screen.getByText('16 GB')).toBeTruthy();
+      expect(screen.getByText('100 GB')).toBeTruthy();
+      expect(api.getSshSystemInfo).toHaveBeenCalledWith('p1');
+      expect(screen.queryByRole('button', { name: 'Conectar ao servidor' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Gerenciador de arquivos SFTP' })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: '↻ Atualizar dados' }));
+      await waitFor(() => expect(api.getSshSystemInfo).toHaveBeenCalledTimes(2));
+    });
+
+    it('restaura abas independentes para alternar entre servidores SSH conectados', async () => {
+      const second = sshP({ id: 'p2', name: 'Debian Server', host: '192.168.1.21', username: 'debian' });
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP(), second])),
+        openSsh: vi.fn(async (req: Parameters<IvmApi['openSsh']>[0]) => okR({ id: req.profileId === 'p1' ? 's1' : 's2', title: req.profileId })),
+        openSftp: vi.fn(async (req: Parameters<IvmApi['openSftp']>[0]) => okR({ id: req.profileId === 'p1' ? 'f1' : 'f2', currentPath: '/home', server: req.profileId })),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
+      await waitFor(() => expect(api.openSsh).toHaveBeenCalledWith({ profileId: 'p1', cols: 80, rows: 24 }));
+      // Ao conectar, o painel de servidores é ocultado; voltar a ele para iniciar a próxima conexão.
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Debian Server' }));
+      await waitFor(() => expect(api.openSsh).toHaveBeenCalledWith({ profileId: 'p2', cols: 80, rows: 24 }));
+
+      const tabs = await screen.findByRole('tablist', { name: 'Servidores conectados' });
+      const ubuntuTab = within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' });
+      const debianTab = within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' });
+      expect(debianTab.getAttribute('aria-selected')).toBe('true');
+      await user.click(ubuntuTab);
+      expect(ubuntuTab.getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
+
+      await user.click(screen.getByRole('button', { name: 'Gerenciador SFTP' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
+      expect(document.querySelector('.ssh-contextbar')).toBeNull();
+      expect(document.querySelector('.sftp-head')).toBeNull();
+      expect(screen.queryByText('Gerenciador de arquivos')).toBeNull();
+
+      // No modo SFTP, selecionar outra aba conectada deve abrir os arquivos daquele servidor.
+      await user.click(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Debian Server')).toBeTruthy();
+      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }).getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByLabelText('Terminal SSH de Debian Server').closest('.ssh-connected-workspace')?.getAttribute('style')).toContain('display: none');
+
+      // Voltar para outra aba também deve continuar no SFTP, sem cair no terminal.
+      await user.click(within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
+      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' }).getAttribute('aria-selected')).toBe('true');
+
+      await user.click(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }));
+      expect(await screen.findByLabelText('Gerenciador de arquivos Debian Server')).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Fechar sessão Ubuntu Server' }));
+      await waitFor(() => expect(within(tabs).queryByRole('tab', { name: 'Servidor conectado Ubuntu Server' })).toBeNull());
+      expect(within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' }).getAttribute('aria-selected')).toBe('true');
+    });
+
     it('cria perfil com senha (a senha vai só no pedido de criação)', async () => {
       const api = mockApi();
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
-      await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.20');
+      await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
-      await user.type(within(f).getByLabelText('Nome'), 'Ubuntu Server'); await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.20');
+      await user.clear(within(f).getByLabelText('Nome')); await user.type(within(f).getByLabelText('Nome'), 'Ubuntu Server');
       await user.type(within(f).getByLabelText('Usuário'), 'ubuntu'); await user.type(within(f).getByLabelText('Senha'), 'S3nh@');
       await user.click(within(f).getByRole('button', { name: 'Salvar' }));
       await waitFor(() => expect(api.createSshProfile).toHaveBeenCalledWith({ name: 'Ubuntu Server', host: '192.168.1.20', port: 22, username: 'ubuntu', authType: 'password', secret: 'S3nh@' }));
@@ -146,10 +276,11 @@ describe('App', () => {
       const api = mockApi();
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
-      await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.31');
+      await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
-      await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.31');
+      expect((within(f).getByLabelText('Host (nome ou IP)') as HTMLInputElement).value).toBe('192.168.1.31');
       expect((within(f).getByLabelText('Nome') as HTMLInputElement).value).toBe('192.168.1.31');
       await user.type(within(f).getByLabelText('Usuário'), 'root');
       await user.type(within(f).getByLabelText('Senha'), 'S3nh@');
@@ -163,7 +294,7 @@ describe('App', () => {
       const api = mockApi({ listSshProfiles: vi.fn(async () => okR([sshP()])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       await waitFor(() => expect(api.openSftp).toHaveBeenCalledWith({ profileId: 'p1' }));
       expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
@@ -182,7 +313,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
       expect(within(manager).getByText('config.txt')).toBeTruthy();
@@ -204,12 +335,15 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
-      await user.click(await screen.findByRole('button', { name: 'Conectar' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
       await waitFor(() => expect(api.openSsh).toHaveBeenCalled());
       await waitFor(() => expect(api.openSftp).toHaveBeenCalledWith({ profileId: 'p1' }));
-      expect(await screen.findByLabelText('Arquivos de Ubuntu Server')).toBeTruthy();
+      const remoteFiles = await screen.findByLabelText('Arquivos de Ubuntu Server');
+      expect(remoteFiles.querySelector('.ssh-remote-head')).toBeNull();
+      expect(within(remoteFiles).getByRole('button', { name: 'Atualizar arquivos' })).toBeTruthy();
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
+      expect(document.querySelector('.ssh-terminal-head')).toBeNull();
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
       const serverItem = screen.getByRole('treeitem');
       fireEvent.click(serverItem.querySelector('.ssh-server-select')!);
@@ -217,6 +351,7 @@ describe('App', () => {
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Gerenciador SFTP' }));
       expect(await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeTruthy();
+      expect(document.querySelector('.ssh-terminal-head')).toBeNull();
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server').closest('.ssh-connected-workspace')?.getAttribute('style')).toContain('display: none');
     });
 
@@ -224,7 +359,7 @@ describe('App', () => {
       const _api = mockApi({ listSshProfiles: vi.fn(async () => okR([sshP()])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       expect(screen.getByLabelText('Log de atividades')).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Ocultar log' }));
       expect(screen.queryByLabelText('Log de atividades')).toBeNull();
@@ -241,7 +376,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       expect(screen.queryByLabelText('Navegador de servidores SSH')).toBeNull();
       expect(screen.queryByLabelText('Arquivos remotos de Ubuntu Server')).toBeNull();
@@ -258,7 +393,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
       const file = new File(['conteúdo'], 'novo.txt', { type: 'text/plain' });
@@ -276,7 +411,7 @@ describe('App', () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
       const row = await within(manager).findByText('backup.zip');
@@ -289,11 +424,11 @@ describe('App', () => {
       const api = mockApi({ listSshCredentials: vi.fn(async () => okR([credential])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
       expect(screen.queryByText('Credenciais')).toBeNull();
-      await user.click(await screen.findByRole('button', { name: 'Novo perfil' }));
+      await user.type(screen.getByLabelText('Conexão rápida'), '192.168.1.44');
+      await user.click(screen.getByTitle('Configurar novo servidor'));
       const f = screen.getByRole('form', { name: 'Perfil SSH' });
-      await user.type(within(f).getByLabelText('Host (nome ou IP)'), '192.168.1.44');
       await user.selectOptions(within(f).getByLabelText('Credencial salva'), 'cred1');
       await user.click(within(f).getByRole('button', { name: 'Salvar' }));
       await waitFor(() => expect(api.createSshProfile).toHaveBeenCalledWith(expect.objectContaining({
@@ -307,8 +442,8 @@ describe('App', () => {
       const api = mockApi({ listSshProfiles: vi.fn(async () => okR([sshP({ hostKeyStatus: 'pending' })])) });
       const user = userEvent.setup();
       render(<App />);
-      await user.click(screen.getByRole('button', { name: 'SSH' }));
-      await user.click(await screen.findByRole('button', { name: 'Conectar' }));
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
       const dlg = await screen.findByRole('alertdialog');
       expect(within(dlg).getByText('SHA256:abc')).toBeTruthy();
       expect(api.openSsh).not.toHaveBeenCalled();
@@ -320,6 +455,46 @@ describe('App', () => {
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
       expect(screen.queryByLabelText('Gerenciador de arquivos Ubuntu Server')).toBeNull();
     });
+  });
+
+
+  it('abre a página Sobre com os canais oficiais, projeto e direitos autorais', async () => {
+    mockApi();
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Sobre' }));
+    expect(screen.getByRole('button', { name: 'Sobre' }).className).toContain('active');
+    expect(screen.getByRole('button', { name: 'Virtualização' }).className).not.toContain('active');
+
+    expect(screen.getByRole('heading', { name: 'Sobre o Desenvolvedor' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Ismael Pereira' })).toBeTruthy();
+    expect(screen.getByText(ABOUT_INFO.description)).toBeTruthy();
+
+    const expected = [
+      ['Telegram', 'https://t.me/idealinformatica'],
+      ['GitHub', 'https://github.com/Ideal-informatica'],
+      ['Projeto Ideal Virtual Manager', 'https://github.com/Ideal-informatica/IdealVirtualManager'],
+    ] as const;
+    for (const [label, url] of expected) {
+      const link = screen.getByRole('link', { name: new RegExp(`^${label}:`, 'i') });
+      expect(link.getAttribute('href')).toBe(url);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toContain('noopener');
+      expect(link.getAttribute('rel')).toContain('noreferrer');
+    }
+    expect(screen.queryByRole('link', { name: /Instagram|YouTube/i })).toBeNull();
+    expect(screen.getByText(new RegExp(`© ${new Date().getFullYear()} Ideal Informática`))).toBeTruthy();
+    expect(screen.getByText(/Ideal Virtual Manager · versão \d+\.\d+\.\d+/)).toBeTruthy();
+    expect(screen.getByText('Versão instalada')).toBeTruthy();
+    expect(screen.getByAltText('Ícone da Ideal Informática')).toBeTruthy();
+  });
+
+  it('usa paleta ANSI clássica no terminal SSH com cores intensas para negrito', () => {
+    expect(IVM_TERMINAL_THEME.background).toBe('#1C1C1C');
+    expect(IVM_TERMINAL_THEME.foreground).toBe('#ECECEC');
+    expect(IVM_TERMINAL_THEME.green).toBe('#60FF60');
+    expect(IVM_TERMINAL_THEME.brightGreen).toBe('#80FF80');
+    expect(IVM_TERMINAL_THEME.brightBlue).toBe('#8080FF');
   });
 
   it('mostra navegação, aviso de demonstração e painel vazio', async () => {
