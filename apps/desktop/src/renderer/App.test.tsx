@@ -23,7 +23,7 @@ vi.mock('@novnc/novnc', () => ({
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     cols = 80; rows = 24; loadAddon() { /* noop */ } open() { /* noop */ } write() { /* noop */ } focus() { /* noop */ } dispose() { /* noop */ }
-    onData() { return { dispose() { /* noop */ } }; } onWriteParsed() { return { dispose() { /* noop */ } }; } onResize() { return { dispose() { /* noop */ } }; }
+    onData() { return { dispose() { /* noop */ } }; } onWriteParsed() { return { dispose() { /* noop */ } }; } onRender() { return { dispose() { /* noop */ } }; } onResize() { return { dispose() { /* noop */ } }; }
     hasSelection() { return false; } getSelection() { return ''; } clearSelection() { /* noop */ } paste() { /* noop */ } attachCustomKeyEventHandler() { /* noop */ }
   },
 }));
@@ -484,7 +484,9 @@ describe('App', () => {
     }
     expect(screen.queryByRole('link', { name: /Instagram|YouTube/i })).toBeNull();
     expect(screen.getByText(new RegExp(`© ${new Date().getFullYear()} Ideal Informática`))).toBeTruthy();
-    expect(screen.getByText('Desenvolvido por Ismael Pereira.')).toBeTruthy();
+    expect(screen.getByText(/Ideal Virtual Manager · versão \d+\.\d+\.\d+/)).toBeTruthy();
+    expect(screen.getByText('Versão instalada')).toBeTruthy();
+    expect(screen.getByAltText('Ícone da Ideal Informática')).toBeTruthy();
   });
 
   it('usa paleta ANSI clássica no terminal SSH com cores intensas para negrito', () => {
