@@ -235,11 +235,13 @@ export function installTerminalSyntaxHighlight(terminal: Terminal): IDisposable 
   };
 
   const parsed = terminal.onWriteParsed(refresh);
+  const rendered = terminal.onRender(refresh);
   const resized = terminal.onResize(refresh);
 
   return {
     dispose() {
       parsed.dispose();
+      rendered.dispose();
       resized.dispose();
       for (const entry of tracked.values()) disposeHighlightedLine(entry);
       tracked.clear();
