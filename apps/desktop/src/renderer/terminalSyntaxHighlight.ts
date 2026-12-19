@@ -5,6 +5,7 @@ interface HighlightRule {
   color: string;
   priority: number;
   trimUrl?: boolean;
+  captureGroup?: number;
 }
 
 interface HighlightSpan {
@@ -36,10 +37,24 @@ const HIGHLIGHT_RULES: HighlightRule[] = [
     color: '#FF36FF',
     priority: 1,
   },
-  { pattern: /\b(?:ERROR|FAILED|FAIL|FATAL|CRITICAL|ERRO|FALHA|STOPPED|DISCONNECTED|OFFLINE)\b/gi, color: '#FF6060', priority: 2 },
-  { pattern: /\b(?:WARNING|WARN|AVISO|PENDING|ATENÇÃO)\b/gi, color: '#FFFF36', priority: 3 },
-  { pattern: /\b(?:SUCCESS|SUCESSO|DONE|OK|ONLINE|READY|RUNNING|ACTIVE|ATIVO|CONCLU[IÍ]DO)\b/gi, color: '#60FF60', priority: 4 },
-];
+  { pattern: /\b(?:ERROR|FAILED|FAIL|FATAL|CRITICAL|ERRO|FALHA|STOPPED|DISCONNECTED|OFFLINE|EXITED|DEAD|UNHEALTHY|REMOVING)\b/gi, color: '#FF6060', priority: 2 },
+  { pattern: /\b(?:WARNING|WARN|AVISO|PENDING|ATENÇÃO|RESTARTING|PAUSED|CREATED|STARTING)\b/gi, color: '#FFFF36', priority: 3 },
+  { pattern: /\b(?:SUCCESS|SUCESSO|DONE|OK|ONLINE|READY|RUNNING|ACTIVE|ATIVO|CONCLU[IÍ]DO|UP|HEALTHY|STARTED)\b/gi, color: '#60FF60', priority: 4 },
+
+  // O comando principal só ganha cor quando vem acompanhado de um subcomando Docker conhecido.
+  { pattern: /\bdocker(?:-compose)?(?=\s+(?:compose\s+)?(?:up|down|ps|ls|start|stop|restart|run|pull|build|create|rm|rmi|kill|pause|unpause|logs|exec|images|inspect|stats|top|config|version|events|port|cp|prune|network|volume|system|container|image|info|diff|history|save|load|login|logout|tag|search|wait)\b)/gi, color: '#36FFFF', priority: 5 },
+  { pattern: /\bdocker\s+(compose)\b(?=\s+(?:up|down|ps|ls|start|stop|restart|run|pull|build|create|rm|rmi|kill|pause|unpause|logs|exec|images|inspect|stats|top|config|version|events|port|cp|prune)\b)/gi, color: '#FF80FF', priority: 6, captureGroup: 1 },
+
+  // Ações de inicialização e criação.
+  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(up|start|run|pull|build|create|load)\b/gi, color: '#60FF60', priority: 7, captureGroup: 1 },
+  // Ações que param ou removem recursos.
+  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(down|stop|rm|rmi|kill|prune)\b/gi, color: '#FF6060', priority: 7, captureGroup: 1 },
+  // Consultas e inspeções.
+  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(ps|ls|images|inspect|logs|stats|top|config|info|version|events|port|search|history|diff)\b/gi, color: '#FFFF80', priority: 7, captureGroup: 1 },
+  // Comandos de controle que não iniciam nem removem containers.
+  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(restart|pause|unpause)\b/gi, color: '#FFFF36', priority: 7, captureGroup: 1 },
+  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(exec|cp|network|volume|system|container|image|login|logout|tag|wait)\b/gi, color: '#80FFFF', priority: 7, captureGroup: 1 },
+];;
 
 const MAX_HIGHLIGHTED_LINES = 400;
 
@@ -90,23 +105,27 @@ function snapshotLine(line: ReturnType<Terminal['buffer']['active']['getLine']>,
   };
 }
 
-function findHighlightSpans(snapshot: LineSnapshot): HighlightSpan[] {
+function findTextHighlightSpans(text: string): HighlightSpan[] {
   const candidates: HighlightSpan[] = [];
 
   for (const rule of HIGHLIGHT_RULES) {
     // Reinicia o cursor da expressão para reutilizar os padrões entre linhas.
     rule.pattern.lastIndex = 0;
-    for (const match of snapshot.text.matchAll(rule.pattern)) {
+    for (const match of text.matchAll(rule.pattern)) {
       const matchedText = match[0];
-      const start = match.index;
-      if (start === undefined) continue;
-
-      const value = rule.trimUrl ? matchedText.replace(/[),.;!?]+$/g, '') : matchedText;
+      const capturedText = rule.captureGroup ? match[rule.captureGroup] : undefined;
+      const value = capturedText ?? matchedText;
       if (!value) continue;
+
+      const matchStart = match.index;
+      if (matchStart === undefined) continue;
+      const start = matchStart + (capturedText ? matchedText.indexOf(capturedText) : 0);
+      const trimmedValue = rule.trimUrl ? value.replace(/[),.;!?]+$/g, '') : value;
+      if (!trimmedValue) continue;
 
       candidates.push({
         start,
-        end: start + value.length,
+        end: start + trimmedValue.length,
         color: rule.color,
         priority: rule.priority,
       });
@@ -117,20 +136,8 @@ function findHighlightSpans(snapshot: LineSnapshot): HighlightSpan[] {
 
   const accepted: HighlightSpan[] = [];
   let lastEnd = -1;
-
   for (const candidate of candidates) {
     if (candidate.start < lastEnd) continue;
-
-    // Mantém intactas as cores que o próprio programa remoto já enviou via ANSI.
-    let hasDefaultForeground = true;
-    for (let index = candidate.start; index < candidate.end; index += 1) {
-      if (!snapshot.defaultForegroundByCharacter[index]) {
-        hasDefaultForeground = false;
-        break;
-      }
-    }
-    if (!hasDefaultForeground) continue;
-
     accepted.push(candidate);
     lastEnd = candidate.end;
   }
@@ -138,6 +145,20 @@ function findHighlightSpans(snapshot: LineSnapshot): HighlightSpan[] {
   return accepted;
 }
 
+/** Exposição pura para testes: retorna os trechos e as cores sem depender do DOM do xterm. */
+export function getTerminalSyntaxHighlightSpans(text: string): Array<{ start: number; end: number; color: string }> {
+  return findTextHighlightSpans(text).map(({ start, end, color }) => ({ start, end, color }));
+}
+
+function findHighlightSpans(snapshot: LineSnapshot): HighlightSpan[] {
+  return findTextHighlightSpans(snapshot.text).filter((candidate) => {
+    // Mantém intactas as cores que o próprio programa remoto já enviou via ANSI.
+    for (let index = candidate.start; index < candidate.end; index += 1) {
+      if (!snapshot.defaultForegroundByCharacter[index]) return false;
+    }
+    return true;
+  });
+}
 function disposeHighlightedLine(line: HighlightedLine): void {
   for (const decoration of line.decorations) decoration.dispose();
   if (!line.marker.isDisposed) line.marker.dispose();
