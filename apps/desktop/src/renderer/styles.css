@@ -1228,3 +1228,136 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
   .about-link-card { transition: none; }
   .about-link-card:hover { transform: none; }
 }
+
+
+/* IVM 0.6.3.13 — complementos da página institucional e identificação da versão. */
+.about-brand-mark img {
+  display: block;
+  width: 62px;
+  height: 62px;
+  object-fit: contain;
+}
+.about-version {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 13px;
+  padding: 6px 10px;
+  border: 1px solid rgba(126, 213, 176, .35);
+  border-radius: 5px;
+  color: #b8f0d4;
+  background: rgba(17, 75, 68, .38);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+.about-story,
+.about-product {
+  display: grid;
+  gap: 12px;
+  padding: 22px 24px;
+  border: 1px solid #dce5ef;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(18, 39, 62, .045);
+}
+.about-section-heading {
+  display: grid;
+  gap: 5px;
+}
+.about-section-heading > span {
+  color: #1f9d55;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+.about-section-heading h2 {
+  margin: 0;
+  color: #14253a;
+  font-size: 19px;
+}
+.about-story > p,
+.about-product > p {
+  margin: 0;
+  color: #405167;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.about-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.about-meta-card {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  padding: 13px 15px;
+  border: 1px solid #dce5ef;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+.about-meta-card span {
+  color: #718095;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+.about-meta-card strong {
+  overflow-wrap: anywhere;
+  color: #173654;
+  font-size: 14px;
+}
+.about-focus-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 22px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.about-focus-list li {
+  position: relative;
+  padding-left: 17px;
+  color: #405167;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.about-focus-list li::before {
+  position: absolute;
+  top: .58em;
+  left: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1f9d55;
+  content: '';
+}
+.about-contact-heading .about-section-heading {
+  flex: 0 0 auto;
+}
+.about-contact-heading > p {
+  max-width: 440px;
+  line-height: 1.55;
+  text-align: right;
+}
+@media (max-width: 720px) {
+  .about-meta-grid,
+  .about-focus-list {
+    grid-template-columns: 1fr;
+  }
+  .about-contact-heading > p {
+    text-align: left;
+  }
+}
+@media (max-width: 620px) {
+  .about-story,
+  .about-product {
+    padding: 18px;
+  }
+  .about-brand-mark img {
+    width: 48px;
+    height: 48px;
+  }
+}
