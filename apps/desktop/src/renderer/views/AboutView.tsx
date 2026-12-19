@@ -1,5 +1,5 @@
 import appPackage from '../../../package.json';
-import brandIconUrl from '../../../build/icon.ico?url';
+import brandIconUrl from '../../../../../build/icon.ico?url';
 import { ABOUT_INFO } from '../about';
 
 type LinkIcon = 'telegram' | 'github' | 'project';
