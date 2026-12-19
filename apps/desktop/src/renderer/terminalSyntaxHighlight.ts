@@ -46,14 +46,14 @@ const HIGHLIGHT_RULES: HighlightRule[] = [
   { pattern: /\bdocker\s+(compose)\b(?=\s+(?:up|down|ps|ls|start|stop|restart|run|pull|build|create|rm|rmi|kill|pause|unpause|logs|exec|images|inspect|stats|top|config|version|events|port|cp|prune)\b)/gi, color: '#FF80FF', priority: 6, captureGroup: 1 },
 
   // Ações de inicialização e criação.
-  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(up|start|run|pull|build|create|load)\b/gi, color: '#60FF60', priority: 7, captureGroup: 1 },
+  { pattern: /\bdocker(?:-compose|\s+compose)?\s+(up|start|run|pull|build|create|load)\b/gi, color: '#60FF60', priority: 7, captureGroup: 1 },
   // Ações que param ou removem recursos.
-  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(down|stop|rm|rmi|kill|prune)\b/gi, color: '#FF6060', priority: 7, captureGroup: 1 },
+  { pattern: /\bdocker(?:-compose|\s+compose)?\s+(down|stop|rm|rmi|kill|prune)\b/gi, color: '#FF6060', priority: 7, captureGroup: 1 },
   // Consultas e inspeções.
-  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(ps|ls|images|inspect|logs|stats|top|config|info|version|events|port|search|history|diff)\b/gi, color: '#FFFF80', priority: 7, captureGroup: 1 },
+  { pattern: /\bdocker(?:-compose|\s+compose)?\s+(ps|ls|images|inspect|logs|stats|top|config|info|version|events|port|search|history|diff)\b/gi, color: '#FFFF80', priority: 7, captureGroup: 1 },
   // Comandos de controle que não iniciam nem removem containers.
-  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(restart|pause|unpause)\b/gi, color: '#FFFF36', priority: 7, captureGroup: 1 },
-  { pattern: /\bdocker(?:-compose|\s+(?:compose\s+)?)\s+(exec|cp|network|volume|system|container|image|login|logout|tag|wait)\b/gi, color: '#80FFFF', priority: 7, captureGroup: 1 },
+  { pattern: /\bdocker(?:-compose|\s+compose)?\s+(restart|pause|unpause)\b/gi, color: '#FFFF36', priority: 7, captureGroup: 1 },
+  { pattern: /\bdocker(?:-compose|\s+compose)?\s+(exec|cp|network|volume|system|container|image|login|logout|tag|wait)\b/gi, color: '#80FFFF', priority: 7, captureGroup: 1 },
 ];;
 
 const MAX_HIGHLIGHTED_LINES = 400;
