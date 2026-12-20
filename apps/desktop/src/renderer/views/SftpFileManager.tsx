@@ -3,6 +3,7 @@ import type { SftpEntryDTO, SftpProgressDTO, SftpTransferResultDTO, SshProfileDT
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, ContextMenu, type MenuItem } from '../components';
 import { isMovableSftpEntry } from './sftp-drag-state';
+import { SftpFileIcon } from './SftpFileIcon';
 import { getSftpFilePresentation, isPreviewImage } from './sftp-file-presentation';
 import { useSftpDragPreparation } from './useSftpDragPreparation';
 import { useSftpPointerDrag } from './useSftpPointerDrag';
@@ -465,7 +466,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
                     onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectRow(event, item); }}
                     onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
                     onContextMenu={(event) => openContextMenu(event, item)}>
-                    <td><span className={`sftp-file-icon tone-${presentation.tone}`} aria-hidden="true">{presentation.symbol}</span><span className="sftp-file-name">{item.name}</span>{item.kind === 'symlink' && <small className="sftp-link-tag">link</small>}</td>
+                    <td><SftpFileIcon kind={presentation.icon} className={`sftp-file-icon tone-${presentation.tone}`} /><span className="sftp-file-name">{item.name}</span>{item.kind === 'symlink' && <small className="sftp-link-tag">link</small>}</td>
                     <td>{presentation.label}</td>
                     <td className="right sftp-mono">{item.kind === 'directory' ? '—' : formatSize(item.size)}</td>
                     <td>{formatDate(item.modifiedAt)}</td>
@@ -497,7 +498,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
                   onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
                   onContextMenu={(event) => openContextMenu(event, item)}>
                   <div className="sftp-thumbnail-preview">
-                    {imagePreviews[item.path] ? <img src={imagePreviews[item.path]} alt={`Prévia de ${item.name}`} draggable={false} /> : <span className={`sftp-file-icon tone-${presentation.tone}`} aria-hidden="true">{presentation.symbol}</span>}
+                    {imagePreviews[item.path] ? <img src={imagePreviews[item.path]} alt={`Prévia de ${item.name}`} draggable={false} /> : <SftpFileIcon kind={presentation.icon} className={`sftp-file-icon tone-${presentation.tone}`} />}
                   </div>
                   <strong title={item.name}>{item.name}</strong>
                   <small>{presentation.label}{item.kind === 'directory' ? '' : ` · ${formatSize(item.size)}`}</small>
@@ -513,7 +514,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
       </div>
 
       {pointerDrag.visual && <div className="sftp-pointer-drag-ghost" style={{ left: pointerDrag.visual.x, top: pointerDrag.visual.y }} aria-hidden="true">
-        <span className="sftp-pointer-drag-icon">▤</span><strong>{pointerDrag.visual.label}</strong>
+        <SftpFileIcon kind="file" className="sftp-pointer-drag-icon" size={22} /><strong>{pointerDrag.visual.label}</strong>
         {pointerDrag.visual.paths.length > 1 && <small>+{pointerDrag.visual.paths.length - 1} item(ns)</small>}
         {pointerDrag.visual.preparing && <small>Preparando cópia…</small>}
       </div>}
