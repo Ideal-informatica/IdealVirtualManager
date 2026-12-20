@@ -62,6 +62,7 @@ export function registerIpcHandlers(
     [IPC_CHANNELS.sftpList]: (p, e) => { const o = p as Record<string, unknown>; return need(extras).sftpHub.list(need(e.sender), o['sessionId'], o['path']); },
     [IPC_CHANNELS.sftpMkdir]: (p, e) => { const o = p as Record<string, unknown>; return need(extras).sftpHub.mkdir(need(e.sender), o['sessionId'], o['path'], o['name']); },
     [IPC_CHANNELS.sftpRename]: (p, e) => { const o = p as Record<string, unknown>; return need(extras).sftpHub.rename(need(e.sender), o['sessionId'], o['path'], o['newName']); },
+    [IPC_CHANNELS.sftpMove]: (p, e) => { const o = p as Record<string, unknown>; return need(extras).sftpHub.move(need(e.sender), o['sessionId'], o['paths'], o['destinationPath']); },
     [IPC_CHANNELS.sftpDelete]: (p, e) => { const o = p as Record<string, unknown>; return need(extras).sftpHub.remove(need(e.sender), o['sessionId'], o['path'], o['kind']); },
     [IPC_CHANNELS.sftpUploadDropped]: async (p, e) => {
       const o = p as Record<string, unknown>;
@@ -81,6 +82,20 @@ export function registerIpcHandlers(
         if (!await need(extras).dialogs.confirmOverwrite(err.message)) return { files: [], count: 0 };
         return need(extras).sftpHub.upload(owner, o['sessionId'], o['path'], files as string[], true, progress);
       }
+    },
+    [IPC_CHANNELS.sftpDragPrepare]: async (p, e) => {
+      const o = p as Record<string, unknown>;
+      const owner = need(e.sender);
+      const sessionId = typeof o['sessionId'] === 'string' ? o['sessionId'] : '';
+      const progress = (data: Omit<SftpProgressDTO, 'sessionId'>) => {
+        if (!(owner.isDestroyed?.() ?? false)) owner.send(IPC_EVENTS.sftpProgress, { sessionId, ...data } satisfies SftpProgressDTO);
+      };
+      const prepared = await need(extras).sftpHub.prepareFilesForDrag(owner, sessionId, o['paths'], progress);
+      return { count: prepared.length };
+    },
+    [IPC_CHANNELS.sftpImagePreview]: async (p, e) => {
+      const o = p as Record<string, unknown>;
+      return need(extras).sftpHub.previewImage(need(e.sender), o['sessionId'], o['path']);
     },
     [IPC_CHANNELS.sftpOpenFile]: async (p, e) => {
       const o = p as Record<string, unknown>;
@@ -192,20 +207,22 @@ export function registerIpcSendHandlers(ipc: IpcMainLike, hub: ConsoleHub, isTru
     ipc.on?.(IPC_SEND.sftpDragOut, (event, sessionId, paths) => {
       if (!ok(event)) return;
       const sender = event.sender!;
-      const progress = (data: Omit<SftpProgressDTO, 'sessionId'>) => {
-        if (!(sender.isDestroyed?.() ?? false)) sender.send(IPC_EVENTS.sftpProgress, { sessionId: typeof sessionId === 'string' ? sessionId : '', ...data } satisfies SftpProgressDTO);
-      };
-      void sftpHub.prepareFilesForDrag(sender, sessionId, paths, progress).then((files) => {
-        if (sender.isDestroyed?.() ?? false) return;
+      const session = typeof sessionId === 'string' ? sessionId : '';
+      try {
+        // O download foi concluído antes do gesto. Aqui só iniciamos o arraste nativo,
+        // somente depois que o renderer detecta que o ponteiro saiu da janela; sem download no gesto.
+        const files = sftpHub.getPreparedFilesForDrag(sender, session, paths);
+        if (!files) throw new IvmError('UNSUPPORTED_OPERATION', 'O item ainda está sendo preparado para arrastar. Aguarde a preparação e tente novamente.');
         if (!sender.startDrag) throw new IvmError('UNSUPPORTED_OPERATION', 'O sistema não oferece arrastar arquivos para fora do aplicativo.');
         if (!dragIconPath) throw new IvmError('UNSUPPORTED_OPERATION', 'Ícone de transferência não está disponível.');
         sender.startDrag({ files, icon: dragIconPath });
-        sender.send(IPC_EVENTS.sftpDragDone, typeof sessionId === 'string' ? sessionId : '');
-      }).catch((error: unknown) => {
-        if (!(sender.isDestroyed?.() ?? false)) {
-          sender.send(IPC_EVENTS.sftpDragError, { sessionId: typeof sessionId === 'string' ? sessionId : '', message: error instanceof Error ? error.message : 'Não foi possível preparar os arquivos para arrastar.' });
-        }
-      });
+        sender.send(IPC_EVENTS.sftpDragDone, session);
+      } catch (error) {
+        if (!(sender.isDestroyed?.() ?? false)) sender.send(IPC_EVENTS.sftpDragError, {
+          sessionId: session,
+          message: error instanceof Error ? error.message : 'Não foi possível iniciar o arraste dos arquivos.',
+        });
+      }
     });
   }
   ipc.on?.(IPC_SEND.consoleSend, (event, id, data) => { if (isTrusted(event.senderFrame?.url) && event.sender) hub.send(event.sender, id, data); });

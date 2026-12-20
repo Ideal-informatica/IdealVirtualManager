@@ -85,7 +85,7 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
     updateSshCredential: vi.fn(async () => okR<SshCredentialDTO>({ id: 'cred1', label: 'Ubuntu admin', username: 'ubuntu', authType: 'password', hasPassphrase: false, updatedAt: '' })),
     deleteSshCredential: vi.fn(async () => okR(null)),
     openSftp: vi.fn(async () => okR({ id: 'f1', currentPath: '/home/ubuntu', server: 'ubuntu@192.168.1.20' })),
-    listSftp: vi.fn(async () => okR([])), mkdirSftp: vi.fn(async () => okR(null)), renameSftp: vi.fn(async () => okR(null)),
+    listSftp: vi.fn(async () => okR([])), prepareSftpDrag: vi.fn(async () => okR({ count: 1 })), previewSftpImage: vi.fn(async () => okR({ dataUrl: 'data:image/png;base64,' })), mkdirSftp: vi.fn(async () => okR(null)), renameSftp: vi.fn(async () => okR(null)), moveSftp: vi.fn(async () => okR({ files: [], count: 0 })),
     deleteSftp: vi.fn(async () => okR(null)), uploadSftp: vi.fn(async () => okR({ files: [], count: 0 })),
     downloadSftp: vi.fn(async () => okR({ files: [], count: 0 })), downloadSftpMany: vi.fn(async () => okR({ files: [], count: 0 })), uploadSftpDropped: vi.fn(async () => okR({ files: [], count: 0 })), openSftpFile: vi.fn(async () => okR({ fileName: 'config.txt', opened: true })), startSftpDrag: vi.fn(), onSftpDragError: vi.fn(() => () => undefined), onSftpDragDone: vi.fn(() => () => undefined), closeSftp: vi.fn(async () => okR(null)), onSftpProgress: vi.fn(() => () => undefined),
     writeSsh: vi.fn(), resizeSsh: vi.fn(), closeSsh: vi.fn(), onSshEvent: vi.fn(() => () => undefined),
@@ -119,7 +119,12 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
   window.ivm = api;
   return api;
 }
-afterEach(cleanup);
+const elementFromPointDescriptor = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
+afterEach(() => {
+  cleanup();
+  if (elementFromPointDescriptor) Object.defineProperty(document, 'elementFromPoint', elementFromPointDescriptor);
+  else Reflect.deleteProperty(document, 'elementFromPoint');
+});
 beforeEach(() => { vi.restoreAllMocks(); });
 
 describe('Persistência da janela', () => {
@@ -367,6 +372,31 @@ describe('App', () => {
       expect(screen.getByLabelText('Log de atividades')).toBeTruthy();
     });
 
+    it('move arquivo entre pastas usando o mesmo arraste na árvore lateral SSH', async () => {
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP()])),
+        listSftp: vi.fn(async () => okR([
+          { name: 'backup.zip', path: '/home/ubuntu/backup.zip', kind: 'file' as const, size: 1200, modifiedAt: null, permissions: '644' },
+          { name: 'archive', path: '/home/ubuntu/archive', kind: 'directory' as const, size: 0, modifiedAt: null, permissions: '755' },
+        ])),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Conectar Ubuntu Server' }));
+      const sidebar = await screen.findByLabelText('Arquivos de Ubuntu Server');
+      const source = within(sidebar).getByText('backup.zip').closest('button')!;
+      const destination = within(sidebar).getByText('archive').closest('button')!;
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: vi.fn(() => destination) });
+
+      fireEvent.pointerDown(source, { pointerId: 18, button: 0, clientX: 10, clientY: 10, screenX: 110, screenY: 110 });
+      fireEvent.pointerMove(source, { pointerId: 18, button: 0, buttons: 1, clientX: 24, clientY: 10, screenX: 124, screenY: 110 });
+      fireEvent.pointerUp(source, { pointerId: 18, button: 0, clientX: 24, clientY: 10, screenX: 124, screenY: 110 });
+      await waitFor(() => expect(api.moveSftp).toHaveBeenCalledWith({
+        sessionId: 'f1', paths: ['/home/ubuntu/backup.zip'], destinationPath: '/home/ubuntu/archive',
+      }));
+    });
+
     it('abre arquivo remoto com duplo clique dentro do espaço SFTP, sem árvore lateral', async () => {
       const api = mockApi({
         listSshProfiles: vi.fn(async () => okR([sshP()])),
@@ -402,7 +432,7 @@ describe('App', () => {
     });
 
 
-    it('permite arrastar um arquivo remoto para o computador usando a integração nativa do Electron', async () => {
+    it('inicia a cópia nativa ao arrastar a linha para fora da janela', async () => {
       const api = mockApi({
         listSshProfiles: vi.fn(async () => okR([sshP()])),
         listSftp: vi.fn(async () => okR([
@@ -414,9 +444,81 @@ describe('App', () => {
       await user.click(screen.getByRole('button', { name: 'Servidores' }));
       await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
       const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
-      const row = await within(manager).findByText('backup.zip');
-      fireEvent.dragStart(row.closest('tr')!, { dataTransfer: { effectAllowed: 'copy' } });
-      expect(api.startSftpDrag).toHaveBeenCalledWith({ sessionId: 'f1', paths: ['/home/ubuntu/backup.zip'] });
+      const row = within(manager).getByText('backup.zip').closest('tr')!;
+      fireEvent.pointerDown(row, { pointerId: 7, button: 0, clientX: 40, clientY: 40, screenX: 40, screenY: 40 });
+      fireEvent.pointerMove(row, { pointerId: 7, button: 0, buttons: 1, clientX: 50, clientY: 44, screenX: 1800, screenY: 900 });
+      await waitFor(() => expect(api.prepareSftpDrag).toHaveBeenCalledWith({ sessionId: 'f1', paths: ['/home/ubuntu/backup.zip'] }));
+      await waitFor(() => expect(api.startSftpDrag).toHaveBeenCalledWith({ sessionId: 'f1', paths: ['/home/ubuntu/backup.zip'] }));
+      expect(row.getAttribute('draggable')).toBeNull();
+    });
+
+    it('prepara pasta remota inteira para cópia nativa pelo gesto direto na linha', async () => {
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP()])),
+        listSftp: vi.fn(async () => okR([
+          { name: 'project', path: '/home/ubuntu/project', kind: 'directory' as const, size: 0, modifiedAt: null, permissions: '755' },
+        ])),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
+      const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
+      const row = within(manager).getByText('project').closest('tr')!;
+      fireEvent.pointerDown(row, { pointerId: 8, button: 0, clientX: 40, clientY: 40, screenX: 40, screenY: 40 });
+      fireEvent.pointerMove(row, { pointerId: 8, button: 0, buttons: 1, clientX: 50, clientY: 44, screenX: 1800, screenY: 900 });
+      await waitFor(() => expect(api.prepareSftpDrag).toHaveBeenCalledWith({ sessionId: 'f1', paths: ['/home/ubuntu/project'] }));
+      await waitFor(() => expect(api.startSftpDrag).toHaveBeenCalledWith({ sessionId: 'f1', paths: ['/home/ubuntu/project'] }));
+    });
+
+    it('move arquivo remoto para uma subpasta usando o mesmo gesto do mouse', async () => {
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP()])),
+        listSftp: vi.fn(async () => okR([
+          { name: 'backup.zip', path: '/home/ubuntu/backup.zip', kind: 'file' as const, size: 1200, modifiedAt: null, permissions: '644' },
+          { name: 'archive', path: '/home/ubuntu/archive', kind: 'directory' as const, size: 0, modifiedAt: null, permissions: '755' },
+        ])),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
+      const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
+      const source = within(manager).getByText('backup.zip').closest('tr')!;
+      const destination = within(manager).getByText('archive').closest('tr')!;
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: vi.fn(() => destination) });
+
+      fireEvent.pointerDown(source, { pointerId: 9, button: 0, clientX: 10, clientY: 10, screenX: 10, screenY: 10 });
+      fireEvent.pointerMove(source, { pointerId: 9, button: 0, buttons: 1, clientX: 24, clientY: 10, screenX: 24, screenY: 10 });
+      fireEvent.pointerUp(source, { pointerId: 9, button: 0, clientX: 24, clientY: 10, screenX: 24, screenY: 10 });
+      await waitFor(() => expect(api.moveSftp).toHaveBeenCalledWith({
+        sessionId: 'f1', paths: ['/home/ubuntu/backup.zip'], destinationPath: '/home/ubuntu/archive',
+      }));
+    });
+
+    it('move uma pasta remota inteira para outra pasta pelo ponteiro', async () => {
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP()])),
+        listSftp: vi.fn(async () => okR([
+          { name: 'project', path: '/home/ubuntu/project', kind: 'directory' as const, size: 0, modifiedAt: null, permissions: '755' },
+          { name: 'archive', path: '/home/ubuntu/archive', kind: 'directory' as const, size: 0, modifiedAt: null, permissions: '755' },
+        ])),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      await user.click(await screen.findByRole('button', { name: 'Abrir arquivos Ubuntu Server' }));
+      const manager = await screen.findByLabelText('Gerenciador de arquivos Ubuntu Server');
+      const source = within(manager).getByText('project').closest('tr')!;
+      const destination = within(manager).getByText('archive').closest('tr')!;
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: vi.fn(() => destination) });
+
+      fireEvent.pointerDown(source, { pointerId: 10, button: 0, clientX: 10, clientY: 10, screenX: 10, screenY: 10 });
+      fireEvent.pointerMove(source, { pointerId: 10, button: 0, buttons: 1, clientX: 24, clientY: 10, screenX: 24, screenY: 10 });
+      fireEvent.pointerUp(source, { pointerId: 10, button: 0, clientX: 24, clientY: 10, screenX: 24, screenY: 10 });
+      await waitFor(() => expect(api.moveSftp).toHaveBeenCalledWith({
+        sessionId: 'f1', paths: ['/home/ubuntu/project'], destinationPath: '/home/ubuntu/archive',
+      }));
     });
 
     it('guarda credenciais reutilizáveis e associa a credencial ao novo perfil sem enviar segredo', async () => {

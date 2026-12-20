@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import type { SftpEntryDTO, SshProfileDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
+import { isMovableSftpEntry } from './sftp-drag-state';
+import { getSftpFilePresentation } from './sftp-file-presentation';
+import { useSftpDragPreparation } from './useSftpDragPreparation';
+import { useSftpPointerDrag } from './useSftpPointerDrag';
 
 interface Props {
   profile: SshProfileDTO;
@@ -18,16 +22,19 @@ const parentPath = (path: string) => {
   return index <= 0 ? '/' : value.slice(0, index);
 };
 
-/** Lista compacta de diretório no estilo do navegador de sessões do MobaXterm.
- * Não abre janelas do sistema operacional: navegação e abertura permanecem no app.
- */
+/** Navegador SFTP lateral: a linha inteira é a origem do arraste para SFTP ou Windows. */
 export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, onPathChange, onError }: Props) {
   const [path, setPath] = useState(initialPath || '/');
   const [items, setItems] = useState<SftpEntryDTO[]>([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('');
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
+  const [anchorPath, setAnchorPath] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+  const [status, setStatus] = useState('Conectado');
+  const { isPrepared: isDragPrepared, isPreparing: isDragPreparing, prepare: prepareDrag } = useSftpDragPreparation(sessionId, onError);
+
   const load = useCallback(async (target: string) => {
     setLoading(true);
     try {
@@ -38,24 +45,121 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
       });
       setItems(rows);
       setPath(target);
+      setSelectedPaths([]);
+      setAnchorPath(null);
       onPathChange(target);
       onError(null);
+      setStatus(`${rows.length} item(ns)`);
     } catch (error) {
       onError(errorMessage(error));
+      setStatus('Falha ao listar diretório');
     } finally {
       setLoading(false);
     }
   }, [sessionId, onPathChange, onError]);
 
   useEffect(() => { void load(initialPath || '/'); }, [load, initialPath]);
+  useEffect(() => {
+    const unsubscribeError = window.ivm.onSftpDragError((event) => {
+      if (event.sessionId !== sessionId) return;
+      setStatus('Falha ao iniciar cópia para o computador');
+      onError(event.message);
+    });
+    const unsubscribeDone = window.ivm.onSftpDragDone((dragSessionId) => {
+      if (dragSessionId === sessionId) setStatus('Arraste concluído.');
+    });
+    return () => { unsubscribeError(); unsubscribeDone(); };
+  }, [sessionId, onError]);
 
-  const visible = items.filter((item) => (showHidden || !item.name.startsWith('.'))
-    && item.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
+  const visible = useMemo(() => items.filter((item) => (showHidden || !item.name.startsWith('.'))
+    && item.name.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase())), [items, showHidden, filter]);
+  const selectedItems = useMemo(() => items.filter((item) => selectedPaths.includes(item.path)), [items, selectedPaths]);
 
   const activate = (item: SftpEntryDTO) => {
-    setSelectedPath(item.path);
+    setSelectedPaths([item.path]);
+    setAnchorPath(item.path);
     if (item.kind === 'directory' || item.kind === 'symlink') void load(item.path);
     else onOpenFile(item);
+  };
+
+  const selectItem = (event: ReactMouseEvent<HTMLButtonElement>, item: SftpEntryDTO) => {
+    if (event.shiftKey && anchorPath) {
+      const from = visible.findIndex((entry) => entry.path === anchorPath);
+      const to = visible.findIndex((entry) => entry.path === item.path);
+      if (from >= 0 && to >= 0) {
+        const start = Math.min(from, to);
+        const end = Math.max(from, to);
+        const nextPaths = visible.slice(start, end + 1).map((entry) => entry.path);
+        setSelectedPaths(nextPaths);
+        return;
+      }
+    }
+    let nextPaths: string[];
+    if (event.ctrlKey || event.metaKey) {
+      nextPaths = selectedPaths.includes(item.path)
+        ? selectedPaths.filter((value) => value !== item.path) : [...selectedPaths, item.path];
+      setSelectedPaths(nextPaths);
+      setAnchorPath(item.path);
+    } else {
+      nextPaths = [item.path];
+      setSelectedPaths(nextPaths);
+      setAnchorPath(item.path);
+    }
+  };
+
+  const dragPathsForItem = (item: SftpEntryDTO) => selectedPaths.includes(item.path)
+    ? selectedItems.filter(isMovableSftpEntry).map((entry) => entry.path)
+    : [item.path];
+
+  const moveRemoteItems = async (paths: string[], destination: string) => {
+    try {
+      const result = await unwrap(window.ivm.moveSftp({ sessionId, paths, destinationPath: destination }));
+      setStatus(`${result.count} item(ns) movido(s) para ${destination}.`);
+      await load(path);
+    } catch (error) {
+      onError(errorMessage(error));
+      setStatus('Falha ao mover itens no servidor');
+      await load(path);
+    }
+  };
+
+  const pointerDrag = useSftpPointerDrag({
+    isPrepared: isDragPrepared,
+    prepare: prepareDrag,
+    onMove: (paths, destination) => { void moveRemoteItems(paths, destination); },
+    onExternalStart: (paths) => window.ivm.startSftpDrag({ sessionId, paths }),
+    onStatus: setStatus,
+  });
+
+  const acceptDrop = async (event: ReactDragEvent<HTMLElement>, destination: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDropTargetPath(null);
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.length || loading) return;
+    try {
+      const result = await unwrap(window.ivm.uploadSftpDropped({ sessionId, path: destination, files }));
+      setStatus(`${result.count} arquivo(s) enviado(s) para ${destination}.`);
+      await load(path);
+    } catch (error) {
+      onError(errorMessage(error));
+      setStatus('Falha ao enviar arquivos');
+    }
+  };
+
+  const handleDragOver = (event: ReactDragEvent<HTMLElement>, destination: string, onlyDirectory = false) => {
+    if (loading || !event.dataTransfer.types.includes('Files')) return;
+    if (onlyDirectory) event.stopPropagation();
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropTargetPath(destination);
+  };
+
+  const leaveDropTarget = (event: ReactDragEvent<HTMLElement>, destination: string) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+      setDropTargetPath((current) => current === destination ? null : current);
+    }
   };
 
   return (
@@ -70,16 +174,41 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
         <input aria-label="Filtrar arquivos do servidor" placeholder="Filtrar arquivos…" value={filter} onChange={(event) => setFilter(event.target.value)} />
       </div>
       <label className="ssh-remote-hidden"><input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} /> Mostrar ocultos</label>
-      <div className="ssh-remote-list" aria-busy={loading}>
-        {loading ? <p className="ssh-remote-empty">Carregando diretório…</p> : visible.length === 0 ? <p className="ssh-remote-empty">{items.length ? 'Nenhum arquivo corresponde ao filtro.' : 'Diretório vazio.'}</p> : visible.map((item) => (
-          <button type="button" key={item.path} className={`ssh-remote-item ${item.kind}${selectedPath === item.path ? ' selected' : ''}`} onClick={() => setSelectedPath(item.path)} onDoubleClick={() => activate(item)} title={item.kind === 'directory' ? `Abrir pasta ${item.name}` : `Abrir ${item.name}`}>
-            <span className="ssh-remote-icon" aria-hidden>{item.kind === 'directory' ? '▰' : item.kind === 'symlink' ? '↗' : '▤'}</span>
-            <span className="ssh-remote-name">{item.name}</span>
-            {item.kind === 'directory' && <span className="ssh-remote-chevron">›</span>}
-          </button>
-        ))}
+      <div className={`ssh-remote-list${dropTargetPath === path || pointerDrag.visual?.destinationPath === path ? ' drop-target' : ''}`} data-sftp-drop-path={path} aria-busy={loading}
+        onDragOver={(event) => handleDragOver(event, path)} onDragLeave={(event) => leaveDropTarget(event, path)} onDrop={(event) => void acceptDrop(event, path)}>
+        {loading ? <p className="ssh-remote-empty">Carregando diretório…</p> : visible.length === 0 ? <p className="ssh-remote-empty">{items.length ? 'Nenhum arquivo corresponde ao filtro.' : 'Diretório vazio.'}</p> : visible.map((item) => {
+          const presentation = getSftpFilePresentation(item);
+          const dragPaths = dragPathsForItem(item);
+          return (
+            <button type="button" key={item.path}
+              className={`ssh-remote-item ${item.kind}${selectedPaths.includes(item.path) ? ' selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`}
+              data-sftp-drop-path={item.kind === 'directory' ? item.path : undefined} data-sftp-no-drop={item.kind !== 'directory' ? 'true' : undefined} data-sftp-draggable={isMovableSftpEntry(item) ? 'true' : undefined}
+              onPointerDown={(event) => {
+                if (isMovableSftpEntry(item)) {
+                  if (!selectedPaths.includes(item.path) && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                    setSelectedPaths([item.path]); setAnchorPath(item.path);
+                  }
+                  pointerDrag.onPointerDown(event, dragPaths, item.name);
+                }
+              }} onPointerMove={pointerDrag.onPointerMove} onPointerUp={pointerDrag.onPointerUp} onPointerCancel={pointerDrag.onPointerCancel}
+              onDragOver={(event) => { if (item.kind === 'directory') handleDragOver(event, item.path, true); else event.stopPropagation(); }} onDragLeave={(event) => leaveDropTarget(event, item.path)}
+              onDrop={(event) => { event.stopPropagation(); if (item.kind === 'directory') void acceptDrop(event, item.path); }}
+              onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectItem(event, item); }} onDoubleClick={() => activate(item)}
+              title={isMovableSftpEntry(item) ? `Arraste para mover no servidor ou copiar para o computador: ${item.name}` : `Abrir ${item.name}`}>
+              <span className={`ssh-remote-icon tone-${presentation.tone}`} aria-hidden>{presentation.symbol}</span>
+              <span className="ssh-remote-name">{item.name}</span>
+              {isDragPreparing(dragPaths) && <span className="ssh-remote-preparing" aria-label="Preparando arraste">…</span>}
+              {item.kind === 'directory' && <span className="ssh-remote-chevron">›</span>}
+            </button>
+          );
+        })}
       </div>
-      <footer className="ssh-remote-footer"><span>{visible.length} item(ns)</span><span title={path}>{path}</span></footer>
+      {pointerDrag.visual && <div className="sftp-pointer-drag-ghost sidebar-pointer-drag-ghost" style={{ left: pointerDrag.visual.x, top: pointerDrag.visual.y }} aria-hidden="true">
+        <span className="sftp-pointer-drag-icon">▤</span><strong>{pointerDrag.visual.label}</strong>
+        {pointerDrag.visual.paths.length > 1 && <small>+{pointerDrag.visual.paths.length - 1} item(ns)</small>}
+        {pointerDrag.visual.preparing && <small>Preparando cópia…</small>}
+      </div>}
+      <footer className="ssh-remote-footer"><span>{status}</span><span title={path}>{path}</span></footer>
     </aside>
   );
 }

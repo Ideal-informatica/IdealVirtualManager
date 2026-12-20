@@ -42,12 +42,15 @@ const api: IvmApi = {
   listSftp: (req) => invoke(IPC_CHANNELS.sftpList, req),
   mkdirSftp: (req) => invoke(IPC_CHANNELS.sftpMkdir, req),
   renameSftp: (req) => invoke(IPC_CHANNELS.sftpRename, req),
+  moveSftp: (req) => invoke(IPC_CHANNELS.sftpMove, req),
   deleteSftp: (req) => invoke(IPC_CHANNELS.sftpDelete, req),
   uploadSftp: (req) => invoke(IPC_CHANNELS.sftpUpload, req),
   uploadSftpDropped: (req) => invoke(IPC_CHANNELS.sftpUploadDropped, {
     sessionId: req.sessionId, path: req.path, files: req.files.map((file) => webUtils.getPathForFile(file as unknown as File)),
   }),
   openSftpFile: (req) => invoke(IPC_CHANNELS.sftpOpenFile, req),
+  prepareSftpDrag: (req) => invoke(IPC_CHANNELS.sftpDragPrepare, req),
+  previewSftpImage: (req) => invoke(IPC_CHANNELS.sftpImagePreview, req),
   startSftpDrag: (req) => ipcRenderer.send(IPC_SEND.sftpDragOut, req.sessionId, req.paths),
   onSftpDragError: (cb) => {
     const listener = (_event: unknown, error: SftpDragErrorDTO) => cb(error);

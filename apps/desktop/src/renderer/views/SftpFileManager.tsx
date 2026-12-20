@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as Re
 import type { SftpEntryDTO, SftpProgressDTO, SftpTransferResultDTO, SshProfileDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, ContextMenu, type MenuItem } from '../components';
+import { isMovableSftpEntry } from './sftp-drag-state';
+import { getSftpFilePresentation, isPreviewImage } from './sftp-file-presentation';
+import { useSftpDragPreparation } from './useSftpDragPreparation';
+import { useSftpPointerDrag } from './useSftpPointerDrag';
 
 interface Props {
   profile: SshProfileDTO;
@@ -17,6 +21,8 @@ interface Props {
 }
 type FileAction = 'mkdir' | 'rename' | null;
 type SortKey = 'name' | 'kind' | 'size' | 'modifiedAt';
+type ColumnKey = 'name' | 'kind' | 'size' | 'modifiedAt' | 'permissions';
+type ColumnWidths = Record<ColumnKey, number>;
 const joinRemote = (base: string, name: string) => `${base.replace(/\/+$/, '')}/${name}`;
 const parentRemote = (path: string) => {
   const trimmed = path.replace(/\/+$/, '');
@@ -42,7 +48,6 @@ const formatDate = (value: string | null) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
 };
-const iconFor = (item: SftpEntryDTO) => item.kind === 'directory' ? '📁' : item.kind === 'symlink' ? '↗' : item.kind === 'file' ? '📄' : '◇';
 const typeLabel = (item: SftpEntryDTO) => item.kind === 'directory' ? 'Pasta' : item.kind === 'symlink' ? 'Link simbólico' : item.kind === 'file' ? 'Arquivo' : 'Outro';
 const compare = (a: string | number, b: string | number) => typeof a === 'number' && typeof b === 'number'
   ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
@@ -66,6 +71,14 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: SftpEntryDTO } | null>(null);
   const [status, setStatus] = useState('Conectado');
   const [dragActive, setDragActive] = useState(false);
+  const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'list' | 'thumbnails'>('list');
+  const [itemSize, setItemSize] = useState(2);
+  const [columnWidths, setColumnWidths] = useState<ColumnWidths>({ name: 360, kind: 135, size: 110, modifiedAt: 190, permissions: 105 });
+  const [imagePreviews, setImagePreviews] = useState<Record<string, string>>({});
+  const previewRequestedRef = useRef(new Set<string>());
+  const resizeRef = useRef<{ key: ColumnKey; startX: number; startWidth: number } | null>(null);
+  const { isPrepared: isDragPrepared, isPreparing: isDragPreparing, prepare: prepareDrag } = useSftpDragPreparation(sessionId, onError);
   const lastNavigationSequence = useRef(0);
   const onPathChangeRef = useRef(onPathChange);
   onPathChangeRef.current = onPathChange;
@@ -76,7 +89,8 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     setLoading(true); onErrorRef.current(null);
     try {
       const rows = await unwrap(window.ivm.listSftp({ sessionId, path: target }));
-      setItems(rows); setPath(target); setPathDraft(target); setSelectedPaths([]); setAnchorPath(null); onPathChangeRef.current(target);
+      setItems(rows); setPath(target); setPathDraft(target); setSelectedPaths([]); setAnchorPath(null);
+      setImagePreviews({}); previewRequestedRef.current.clear(); onPathChangeRef.current(target);
       setStatus(`${rows.length} itens nesta pasta`);
     } catch (e) {
       const message = errorMessage(e); setStatus('Falha ao listar diretório'); onErrorRef.current(message);
@@ -122,6 +136,30 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
       return compare(left, right) * (sort.direction === 'asc' ? 1 : -1);
     });
   }, [items, filter, showHidden, sort]);
+  useEffect(() => {
+    if (viewMode !== 'thumbnails') return;
+    for (const item of visibleItems.filter(isPreviewImage).slice(0, 8)) {
+      if (previewRequestedRef.current.has(item.path)) continue;
+      previewRequestedRef.current.add(item.path);
+      void window.ivm.previewSftpImage({ sessionId, path: item.path }).then((result) => {
+        if (result.ok) setImagePreviews((current) => ({ ...current, [item.path]: result.data.dataUrl }));
+      }).catch(() => undefined);
+    }
+  }, [sessionId, viewMode, visibleItems]);
+
+  useEffect(() => {
+    const handleMove = (event: MouseEvent) => {
+      const resizing = resizeRef.current;
+      if (!resizing) return;
+      const minimum = resizing.key === 'name' ? 180 : 80;
+      setColumnWidths((current) => ({ ...current, [resizing.key]: Math.max(minimum, resizing.startWidth + event.clientX - resizing.startX) }));
+    };
+    const handleUp = () => { resizeRef.current = null; };
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+    return () => { window.removeEventListener('mousemove', handleMove); window.removeEventListener('mouseup', handleUp); };
+  }, []);
+
   const selectedItems = useMemo(() => items.filter((item) => selectedPaths.includes(item.path)), [items, selectedPaths]);
   const segments = useMemo(() => path.split('/').filter(Boolean), [path]);
   const canDownload = selectedItems.length > 0 && selectedItems.every((item) => item.kind === 'file');
@@ -139,22 +177,27 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     navigate(normalizeRemoteInput(path, pathDraft));
   };
 
-  const selectRow = (event: ReactMouseEvent<HTMLTableRowElement>, item: SftpEntryDTO) => {
+  const selectRow = (event: ReactMouseEvent<HTMLElement>, item: SftpEntryDTO) => {
+    let nextPaths: string[];
     if (event.shiftKey && anchorPath) {
       const from = visibleItems.findIndex((entry) => entry.path === anchorPath);
       const to = visibleItems.findIndex((entry) => entry.path === item.path);
       if (from >= 0 && to >= 0) {
         const start = Math.min(from, to); const end = Math.max(from, to);
-        setSelectedPaths(visibleItems.slice(start, end + 1).map((entry) => entry.path));
+        nextPaths = visibleItems.slice(start, end + 1).map((entry) => entry.path);
+        setSelectedPaths(nextPaths);
         return;
       }
     }
     if (event.ctrlKey || event.metaKey) {
-      setSelectedPaths((current) => current.includes(item.path) ? current.filter((value) => value !== item.path) : [...current, item.path]);
+      nextPaths = selectedPaths.includes(item.path) ? selectedPaths.filter((value) => value !== item.path) : [...selectedPaths, item.path];
+      setSelectedPaths(nextPaths);
       setAnchorPath(item.path);
-      return;
+    } else {
+      nextPaths = [item.path];
+      setSelectedPaths(nextPaths);
+      setAnchorPath(item.path);
     }
-    setSelectedPaths([item.path]); setAnchorPath(item.path);
   };
 
   const toggleSort = (key: SortKey) => setSort((current) => current.key === key
@@ -167,6 +210,27 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     else setStatus('Envio cancelado ou nenhum arquivo selecionado.');
   });
 
+  const uploadDroppedFiles = (targetPath: string, files: File[]) => void perform(`Enviando ${files.length} arquivo(s) para ${targetPath}…`, async () => {
+    const result = await unwrap(window.ivm.uploadSftpDropped({ sessionId, path: targetPath, files }));
+    if (result.count) {
+      onNotice(`${result.count} arquivo(s) enviado(s) para ${targetPath}.`);
+      await reload(path);
+      onChanged();
+    } else setStatus('Envio cancelado.');
+  });
+
+  const moveRemoteFiles = (sourcePaths: string[], destinationPath: string) => void perform(`Movendo ${sourcePaths.length} item(ns) para ${destinationPath}…`, async () => {
+    let result: SftpTransferResultDTO;
+    try { result = await unwrap(window.ivm.moveSftp({ sessionId, paths: sourcePaths, destinationPath })); }
+    catch (error) { await reload(path); onChanged(); throw error; }
+    if (result.count) {
+      setStatus(`${result.count} item(ns) movido(s) para ${destinationPath}.`);
+      onNotice(`${result.count} item(ns) movido(s) para ${destinationPath}.`);
+      await reload(path);
+      onChanged();
+    }
+  });
+
   const handleDragOver = (event: ReactDragEvent<HTMLElement>) => {
     if (!event.dataTransfer.types.includes('Files')) return;
     event.preventDefault();
@@ -177,16 +241,37 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
   const handleDrop = (event: ReactDragEvent<HTMLElement>) => {
     event.preventDefault();
     setDragActive(false);
+    setDropTargetPath(null);
     const files = Array.from(event.dataTransfer.files);
     if (!files.length || busy || loading) return;
-    void perform(`Enviando ${files.length} arquivo(s) por arrastar e soltar…`, async () => {
-      const result = await unwrap(window.ivm.uploadSftpDropped({ sessionId, path, files }));
-      if (result.count) {
-        onNotice(`${result.count} arquivo(s) enviado(s) para ${path}.`);
-        await reload(path);
-        onChanged();
-      } else setStatus('Envio cancelado.');
-    });
+    uploadDroppedFiles(path, files);
+  };
+
+  const handleDirectoryDragOver = (event: ReactDragEvent<HTMLElement>, item: SftpEntryDTO) => {
+    if (item.kind !== 'directory' || busy || loading || !event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = 'copy';
+    setDragActive(true);
+    setDropTargetPath(item.path);
+  };
+
+  const handleDirectoryDragLeave = (event: ReactDragEvent<HTMLElement>, item: SftpEntryDTO) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+      setDropTargetPath((current) => current === item.path ? null : current);
+    }
+  };
+
+  const handleDirectoryDrop = (event: ReactDragEvent<HTMLElement>, item: SftpEntryDTO) => {
+    if (item.kind !== 'directory') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDragActive(false);
+    setDropTargetPath(null);
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.length || busy || loading) return;
+    uploadDroppedFiles(item.path, files);
   };
 
   const downloadOne = (item: SftpEntryDTO) => {
@@ -198,7 +283,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     });
   };
 
-  const openContextMenu = (event: ReactMouseEvent<HTMLTableRowElement>, item: SftpEntryDTO) => {
+  const openContextMenu = (event: ReactMouseEvent<HTMLElement>, item: SftpEntryDTO) => {
     event.preventDefault();
     if (!selectedPaths.includes(item.path)) { setSelectedPaths([item.path]); setAnchorPath(item.path); }
     setContextMenu({ x: event.clientX, y: event.clientY, item });
@@ -264,16 +349,23 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     setStatus(`${selectedItems.length} caminho(s) copiado(s)`); onNotice('Caminho remoto copiado para a área de transferência.');
   });
 
-  const handleRemoteDragStart = (event: ReactDragEvent<HTMLTableRowElement>, item: SftpEntryDTO) => {
-    if (item.kind !== 'file') { event.preventDefault(); return; }
-    const paths = selectedPaths.includes(item.path)
-      ? selectedItems.filter((entry) => entry.kind === 'file').map((entry) => entry.path)
-      : [item.path];
-    if (!paths.length) { event.preventDefault(); return; }
+  const isDraggableRemoteItem = (item: SftpEntryDTO) => isMovableSftpEntry(item);
+  const dragPathsForItem = (item: SftpEntryDTO) => selectedPaths.includes(item.path)
+    ? selectedItems.filter(isDraggableRemoteItem).map((entry) => entry.path)
+    : [item.path];
+
+  const pointerDrag = useSftpPointerDrag({
+    isPrepared: isDragPrepared,
+    prepare: prepareDrag,
+    onMove: moveRemoteFiles,
+    onExternalStart: (paths) => window.ivm.startSftpDrag({ sessionId, paths }),
+    onStatus: setStatus,
+  });
+
+  const beginColumnResize = (key: ColumnKey, event: ReactMouseEvent<HTMLSpanElement>) => {
     event.preventDefault();
-    event.dataTransfer.effectAllowed = 'copy';
-    setStatus(`Preparando ${paths.length} arquivo(s) para copiar ao computador…`);
-    window.ivm.startSftpDrag({ sessionId, paths });
+    event.stopPropagation();
+    resizeRef.current = { key, startX: event.clientX, startWidth: columnWidths[key] };
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -295,8 +387,8 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     : selectedItems.length === 1 ? selectedItems[0]!.path : `${selectedItems.length} itens selecionados`;
 
   return (
-    <section className={`sftp-manager${dragActive ? ' sftp-drag-active' : ''}`} aria-label={`Gerenciador de arquivos ${profile.name}`} tabIndex={0} onKeyDown={handleKeyDown} onDragOver={handleDragOver} onDragLeave={(event) => { const next = event.relatedTarget; if (!(next instanceof Node) || !event.currentTarget.contains(next)) setDragActive(false); }} onDrop={handleDrop}>
-      {dragActive && <div className="sftp-drop-overlay" aria-live="polite"><div><strong>Solte para enviar ao servidor</strong><span>Os arquivos serão transferidos para {path}</span></div></div>}
+    <section className={`sftp-manager${dragActive ? ' sftp-drag-active' : ''}`} aria-label={`Gerenciador de arquivos ${profile.name}`} tabIndex={0} onKeyDown={handleKeyDown} onDragOver={handleDragOver} onDragLeave={(event) => { const next = event.relatedTarget; if (!(next instanceof Node) || !event.currentTarget.contains(next)) { setDragActive(false); setDropTargetPath(null); } }} onDrop={handleDrop}>
+      {dragActive && <div className="sftp-drop-overlay" aria-live="polite"><div><strong>Solte para enviar ao servidor</strong><span>Destino: {dropTargetPath ?? path}</span></div></div>}
       <div className="sftp-toolbar" role="toolbar" aria-label="Operações de arquivos">
         <button onClick={() => navigate(parentRemote(path))} disabled={loading || busy || path === '/'} title="Subir para a pasta anterior">↑ Subir</button>
         <button onClick={() => navigate(path)} disabled={loading || busy} title="Atualizar lista">↻ Atualizar</button>
@@ -309,6 +401,11 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
         <button onClick={copySelectedPaths} disabled={selectedItems.length === 0 || busy} title="Copiar caminho remoto">⧉ Caminho</button>
         <button onClick={onClose} title="Voltar ao terminal SSH">↩ Terminal SSH</button>
         <span className="sftp-toolbar-spacer" />
+        <div className="sftp-view-switch" role="group" aria-label="Modo de exibição">
+          <button type="button" className={viewMode === 'list' ? 'active' : ''} onClick={() => setViewMode('list')} aria-pressed={viewMode === 'list'} title="Exibição em lista">☷</button>
+          <button type="button" className={viewMode === 'thumbnails' ? 'active' : ''} onClick={() => setViewMode('thumbnails')} aria-pressed={viewMode === 'thumbnails'} title="Exibição em miniaturas">▦</button>
+        </div>
+        <label className="sftp-item-scale" title="Tamanho dos itens"><span>Tamanho</span><input aria-label="Tamanho dos itens" type="range" min={1} max={3} step={1} value={itemSize} onChange={(event) => setItemSize(Number(event.target.value))} /></label>
         <label className="sftp-search"><span aria-hidden>⌕</span><input aria-label="Filtrar arquivos" placeholder="Filtrar nesta pasta" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
       </div>
 
@@ -335,40 +432,96 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
         })}
       </nav>
 
-      <div className="sftp-table-wrap" aria-busy={loading || busy}>
-        <table className="sftp-table">
-          <thead><tr>
-            <th><button className="sftp-sort" onClick={() => toggleSort('name')}>Nome{sortIndicator('name')}</button></th>
-            <th><button className="sftp-sort" onClick={() => toggleSort('kind')}>Tipo{sortIndicator('kind')}</button></th>
-            <th className="right"><button className="sftp-sort" onClick={() => toggleSort('size')}>Tamanho{sortIndicator('size')}</button></th>
-            <th><button className="sftp-sort" onClick={() => toggleSort('modifiedAt')}>Modificado{sortIndicator('modifiedAt')}</button></th>
-            <th>Permissões</th>
-          </tr></thead>
-          <tbody>
-            {visibleItems.map((item) => (
-              <tr key={item.path} className={selectedPaths.includes(item.path) ? 'selected' : ''} aria-selected={selectedPaths.includes(item.path)}
-                draggable={item.kind === 'file'} onDragStart={(event) => handleRemoteDragStart(event, item)}
-                onClick={(event) => selectRow(event, item)}
-                onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
-                onContextMenu={(event) => openContextMenu(event, item)}>
-                <td><span className="sftp-file-icon" aria-hidden>{iconFor(item)}</span><span className="sftp-file-name">{item.name}</span>{item.kind === 'symlink' && <small className="sftp-link-tag">link</small>}</td>
-                <td>{typeLabel(item)}</td>
-                <td className="right sftp-mono">{item.kind === 'directory' ? '—' : formatSize(item.size)}</td>
-                <td>{formatDate(item.modifiedAt)}</td>
-                <td className="sftp-mono">{item.permissions}</td>
-              </tr>
-            ))}
-            {!loading && visibleItems.length === 0 && <tr><td colSpan={5} className="sftp-empty">{filter ? 'Nenhum item corresponde ao filtro.' : showHidden ? 'Esta pasta está vazia.' : 'Pasta vazia ou sem itens ocultos visíveis.'}</td></tr>}
-          </tbody>
-        </table>
+      <div className={`sftp-table-wrap sftp-view-${viewMode} sftp-density-${itemSize}${pointerDrag.visual?.destinationPath === path ? ' pointer-drop-target' : ''}`} data-sftp-drop-path={path} aria-busy={loading || busy}>
+        {viewMode === 'list' ? (
+          <table className="sftp-table">
+            <colgroup>
+              <col style={{ width: columnWidths.name }} /><col style={{ width: columnWidths.kind }} />
+              <col style={{ width: columnWidths.size }} /><col style={{ width: columnWidths.modifiedAt }} /><col style={{ width: columnWidths.permissions }} />
+            </colgroup>
+            <thead><tr>
+              <th><button className="sftp-sort" onClick={() => toggleSort('name')}>Nome{sortIndicator('name')}</button><span className="sftp-column-resize" onMouseDown={(event) => beginColumnResize('name', event)} /></th>
+              <th><button className="sftp-sort" onClick={() => toggleSort('kind')}>Tipo{sortIndicator('kind')}</button><span className="sftp-column-resize" onMouseDown={(event) => beginColumnResize('kind', event)} /></th>
+              <th className="right"><button className="sftp-sort" onClick={() => toggleSort('size')}>Tamanho{sortIndicator('size')}</button><span className="sftp-column-resize" onMouseDown={(event) => beginColumnResize('size', event)} /></th>
+              <th><button className="sftp-sort" onClick={() => toggleSort('modifiedAt')}>Modificado{sortIndicator('modifiedAt')}</button><span className="sftp-column-resize" onMouseDown={(event) => beginColumnResize('modifiedAt', event)} /></th>
+              <th><span className="sftp-column-title">Permissões</span><span className="sftp-column-resize" onMouseDown={(event) => beginColumnResize('permissions', event)} /></th>
+            </tr></thead>
+            <tbody>
+              {visibleItems.map((item) => {
+                const presentation = getSftpFilePresentation(item);
+                const dragPaths = dragPathsForItem(item);
+                return (
+                  <tr key={item.path} className={`${selectedPaths.includes(item.path) ? 'selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`} aria-selected={selectedPaths.includes(item.path)}
+                    data-sftp-drop-path={item.kind === 'directory' ? item.path : undefined} data-sftp-no-drop={item.kind !== 'directory' ? 'true' : undefined} data-sftp-draggable={isMovableSftpEntry(item) ? 'true' : undefined}
+                    onPointerDown={(event) => {
+                      if (isDraggableRemoteItem(item)) {
+                        if (!selectedPaths.includes(item.path) && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                          setSelectedPaths([item.path]); setAnchorPath(item.path);
+                        }
+                        pointerDrag.onPointerDown(event, dragPaths, item.name);
+                      }
+                    }} onPointerMove={pointerDrag.onPointerMove} onPointerUp={pointerDrag.onPointerUp} onPointerCancel={pointerDrag.onPointerCancel}
+                    onDragOver={(event) => handleDirectoryDragOver(event, item)} onDragLeave={(event) => handleDirectoryDragLeave(event, item)} onDrop={(event) => handleDirectoryDrop(event, item)}
+                    onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectRow(event, item); }}
+                    onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
+                    onContextMenu={(event) => openContextMenu(event, item)}>
+                    <td><span className={`sftp-file-icon tone-${presentation.tone}`} aria-hidden="true">{presentation.symbol}</span><span className="sftp-file-name">{item.name}</span>{item.kind === 'symlink' && <small className="sftp-link-tag">link</small>}</td>
+                    <td>{presentation.label}</td>
+                    <td className="right sftp-mono">{item.kind === 'directory' ? '—' : formatSize(item.size)}</td>
+                    <td>{formatDate(item.modifiedAt)}</td>
+                    <td className="sftp-mono">{item.permissions}</td>
+                  </tr>
+                );
+              })}
+              {!loading && visibleItems.length === 0 && <tr><td colSpan={5} className="sftp-empty">{filter ? 'Nenhum item corresponde ao filtro.' : showHidden ? 'Esta pasta está vazia.' : 'Pasta vazia ou sem itens ocultos visíveis.'}</td></tr>}
+            </tbody>
+          </table>
+        ) : (
+          <div className="sftp-thumbnail-grid" role="list" aria-label="Arquivos em miniaturas">
+            {visibleItems.map((item) => {
+              const presentation = getSftpFilePresentation(item);
+              const dragPaths = dragPathsForItem(item);
+              return (
+                <article key={item.path} role="listitem" className={`sftp-thumbnail-card${selectedPaths.includes(item.path) ? ' selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`}
+                  data-sftp-drop-path={item.kind === 'directory' ? item.path : undefined} data-sftp-no-drop={item.kind !== 'directory' ? 'true' : undefined} data-sftp-draggable={isMovableSftpEntry(item) ? 'true' : undefined}
+                  onPointerDown={(event) => {
+                    if (isDraggableRemoteItem(item)) {
+                      if (!selectedPaths.includes(item.path) && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                        setSelectedPaths([item.path]); setAnchorPath(item.path);
+                      }
+                      pointerDrag.onPointerDown(event, dragPaths, item.name);
+                    }
+                  }} onPointerMove={pointerDrag.onPointerMove} onPointerUp={pointerDrag.onPointerUp} onPointerCancel={pointerDrag.onPointerCancel}
+                  onDragOver={(event) => handleDirectoryDragOver(event, item)} onDragLeave={(event) => handleDirectoryDragLeave(event, item)} onDrop={(event) => handleDirectoryDrop(event, item)}
+                  onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectRow(event, item); }}
+                  onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
+                  onContextMenu={(event) => openContextMenu(event, item)}>
+                  <div className="sftp-thumbnail-preview">
+                    {imagePreviews[item.path] ? <img src={imagePreviews[item.path]} alt={`Prévia de ${item.name}`} draggable={false} /> : <span className={`sftp-file-icon tone-${presentation.tone}`} aria-hidden="true">{presentation.symbol}</span>}
+                  </div>
+                  <strong title={item.name}>{item.name}</strong>
+                  <small>{presentation.label}{item.kind === 'directory' ? '' : ` · ${formatSize(item.size)}`}</small>
+                  {isDragPreparing(dragPaths) && <span className="sftp-thumbnail-preparing">Preparando arraste…</span>}
+                </article>
+              );
+            })}
+            {!loading && visibleItems.length === 0 && <div className="sftp-empty sftp-grid-empty">{filter ? 'Nenhum item corresponde ao filtro.' : 'Esta pasta está vazia.'}</div>}
+          </div>
+        )}
         {loading && <div className="sftp-loading">Carregando diretório…</div>}
         {busy && <div className="sftp-loading">{busyMessage || 'Processando…'}</div>}
       </div>
 
+      {pointerDrag.visual && <div className="sftp-pointer-drag-ghost" style={{ left: pointerDrag.visual.x, top: pointerDrag.visual.y }} aria-hidden="true">
+        <span className="sftp-pointer-drag-icon">▤</span><strong>{pointerDrag.visual.label}</strong>
+        {pointerDrag.visual.paths.length > 1 && <small>+{pointerDrag.visual.paths.length - 1} item(ns)</small>}
+        {pointerDrag.visual.preparing && <small>Preparando cópia…</small>}
+      </div>}
+
       <div className="sftp-selection-info">
         <span>{selectedDescription}</span>
         {selectedItems.length > 0 && <span>{selectedItems.filter((item) => item.kind === 'file').length} arquivo(s) · {selectedItems.filter((item) => item.kind === 'directory').length} pasta(s)</span>}
-        <span className="sftp-shortcuts">Ctrl+A selecionar · Shift selecionar intervalo · Arraste arquivos para enviar ou para copiar ao computador · F2 renomear · Delete excluir</span>
+        <span className="sftp-shortcuts">Ctrl+A selecionar · Arraste o item para mover no servidor ou copie ao sair da janela · F2 renomear · Delete excluir</span>
       </div>
       <footer className="sftp-statusbar"><span>{status}</span><span>{visibleItems.length} de {items.length} item(ns)</span><span>{profile.username}@{profile.host}</span></footer>
 

@@ -37,10 +37,13 @@ export const IPC_CHANNELS = {
   sftpList: 'ivm:sftp:list',
   sftpMkdir: 'ivm:sftp:mkdir',
   sftpRename: 'ivm:sftp:rename',
+  sftpMove: 'ivm:sftp:move',
   sftpDelete: 'ivm:sftp:delete',
   sftpUpload: 'ivm:sftp:upload',
   sftpUploadDropped: 'ivm:sftp:uploadDropped',
   sftpOpenFile: 'ivm:sftp:openFile',
+  sftpDragPrepare: 'ivm:sftp:dragPrepare',
+  sftpImagePreview: 'ivm:sftp:imagePreview',
   sftpDownload: 'ivm:sftp:download',
   sftpDownloadMany: 'ivm:sftp:downloadMany',
   sftpClose: 'ivm:sftp:close',
@@ -81,6 +84,7 @@ export interface SftpListRequest { sessionId: string; path: string }
 export interface SftpEntryDTO { name: string; path: string; kind: 'directory' | 'file' | 'symlink' | 'other'; size: number; modifiedAt: string | null; permissions: string }
 export interface SftpMkdirRequest { sessionId: string; path: string; name: string }
 export interface SftpRenameRequest { sessionId: string; path: string; newName: string }
+export interface SftpMoveRequest { sessionId: string; paths: string[]; destinationPath: string }
 export interface SftpDeleteRequest { sessionId: string; path: string; kind: 'file' | 'directory' }
 export interface SftpTransferRequest { sessionId: string; path: string; overwrite?: boolean }
 export interface SftpDroppedFileDTO { name: string; size: number; type: string }
@@ -88,6 +92,9 @@ export interface SftpDroppedUploadRequest { sessionId: string; path: string; fil
 export interface SftpOpenFileRequest { sessionId: string; path: string }
 export interface SftpOpenFileResultDTO { fileName: string; opened: boolean }
 export interface SftpDragOutRequest { sessionId: string; paths: string[] }
+export interface SftpDragPrepareRequest { sessionId: string; paths: string[] }
+export interface SftpImagePreviewRequest { sessionId: string; path: string }
+export interface SftpImagePreviewDTO { dataUrl: string }
 export interface SftpDragErrorDTO { sessionId: string; message: string }
 export interface SftpDownloadRequest { sessionId: string; path: string }
 export interface SftpDownloadManyRequest { sessionId: string; paths: string[] }
@@ -227,10 +234,13 @@ export interface IvmApi {
   listSftp(req: SftpListRequest): Promise<IpcResult<SftpEntryDTO[]>>;
   mkdirSftp(req: SftpMkdirRequest): Promise<IpcResult<null>>;
   renameSftp(req: SftpRenameRequest): Promise<IpcResult<null>>;
+  moveSftp(req: SftpMoveRequest): Promise<IpcResult<SftpTransferResultDTO>>;
   deleteSftp(req: SftpDeleteRequest): Promise<IpcResult<null>>;
   uploadSftp(req: SftpTransferRequest): Promise<IpcResult<SftpTransferResultDTO>>;
   uploadSftpDropped(req: SftpDroppedUploadRequest): Promise<IpcResult<SftpTransferResultDTO>>;
   openSftpFile(req: SftpOpenFileRequest): Promise<IpcResult<SftpOpenFileResultDTO>>;
+  prepareSftpDrag(req: SftpDragPrepareRequest): Promise<IpcResult<{ count: number }>>;
+  previewSftpImage(req: SftpImagePreviewRequest): Promise<IpcResult<SftpImagePreviewDTO>>;
   startSftpDrag(req: SftpDragOutRequest): void;
   onSftpDragError(cb: (error: SftpDragErrorDTO) => void): () => void;
   onSftpDragDone(cb: (sessionId: string) => void): () => void;

@@ -27,7 +27,8 @@ export function AboutView() {
           <img src={brandIconUrl} alt="Ícone da Ideal Informática" />
         </div>
         <div className="about-hero-copy">
-          <p className="about-kicker">{ABOUT_INFO.brand} · Tecnologia e desenvolvimento</p>
+          <p className="about-brand-name">{ABOUT_INFO.brand}</p>
+          <p className="about-kicker">TECNOLOGIA E DESENVOLVIMENTO</p>
           <h1 id="about-title">Sobre o Desenvolvedor</h1>
           <h2>{ABOUT_INFO.developer}</h2>
           <p className="about-role">{ABOUT_INFO.role}</p>
