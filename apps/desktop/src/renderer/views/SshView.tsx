@@ -468,7 +468,7 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
         <section className={logVisible ? 'ssh-log-panel' : 'ssh-log-panel is-collapsed'} aria-label={logVisible ? 'Log de atividades' : 'Barra de status'}>
           <header className="ivm-status">
             {monitored?.sessionId
-              ? <SshMonitor key={monitored.sessionId} sessionId={monitored.sessionId} host={displayName(monitored.profile)} username={monitored.profile.username} />
+              ? <SshMonitor key={monitored.sessionId} sessionId={monitored.sessionId} host={monitored.profile.host} profileName={displayName(monitored.profile)} username={monitored.profile.username} />
               : <strong>Log de atividades</strong>}
             <div className="ivm-log-actions">
               <button type="button" aria-expanded={logVisible} aria-label={logVisible ? 'Ocultar log' : 'Mostrar log'} onClick={() => setLogVisible(v => !v)}>

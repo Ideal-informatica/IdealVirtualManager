@@ -1,9 +1,14 @@
 import type { Client } from 'ssh2';
 
 // Canal exec separado do PTY. O renderer nunca define comandos ou argumentos.
-export const MONITOR_COMMAND = String.raw`
+const FAST_COMMAND = String.raw`
 export LC_ALL=C
 test -r /proc/stat && test -r /proc/net/dev && test -r /proc/uptime || exit 1
+if IFS= read -r server_name < /proc/sys/kernel/hostname; then
+  printf 'hostname %s\n' "$server_name"
+else
+  printf 'hostname %s\n' "$(hostname 2>/dev/null || uname -n)"
+fi
 awk '
 FILENAME=="/proc/stat" && $1=="cpu" {
   for(i=2;i<=9;i++) total+=$i
@@ -22,6 +27,8 @@ END {
   if(ram>0 && avail!="") print "ram",ram,avail
   if(dev!="") print "net",dev,rx,tx
 }' /proc/stat /proc/meminfo /proc/uptime /proc/net/route /proc/net/dev 2>/dev/null
+`.trim();
+export const MONITOR_COMMAND = FAST_COMMAND + '\n' + String.raw`
 df -Pk / /boot 2>/dev/null | awk '$NF=="/" || $NF=="/boot" {sub(/%$/,"",$(NF-1));print $NF,$(NF-1)}'
 id -un 2>/dev/null | awk 'NR==1 {print "user",$1}'
 if command -v who >/dev/null 2>&1; then who 2>/dev/null | awk -v u="$(id -un)" '$1==u {n++} END {print "sessions",n+0}'; fi
@@ -45,7 +52,7 @@ export function parseSample(text: string) {
   const percent = (key: string) => { const n = val(key); return n !== null && n <= 100 ? n : null; };
   const label = (key: string) => fields.get(key)?.[0]?.replace(/[^a-zA-Z0-9_@.$-]/g, '').slice(0, 64) || null;
   return {
-    total, idle, uptime, rx: val('net', 1), tx: val('net', 2), nic: label('net'),
+    hostname: label('hostname'), total, idle, uptime, rx: val('net', 1), tx: val('net', 2), nic: label('net'),
     memory: ram && available !== null && available <= ram ? { used: (ram - available) * 1024, total: ram * 1024 } : null,
     root: percent('/'), boot: percent('/boot'), user: label('user'), sessions: val('sessions'),
   };
@@ -64,13 +71,13 @@ export function metrics(now: Sample, last?: Sample) {
   };
   return {
     cpu: fresh && delta > 0 && idle >= 0 && idle <= delta ? Math.round(100 * (delta - idle) / delta) : null,
-    down: rate('rx'), up: rate('tx'), nic: now.nic, memory: now.memory, uptime: Math.floor(now.uptime),
+    hostname: now.hostname, down: rate('rx'), up: rate('tx'), nic: now.nic, memory: now.memory, uptime: Math.floor(now.uptime),
     root: now.root, boot: now.boot, user: now.user, sessions: now.sessions,
   };
 }
 export type MonitorSnapshot = ReturnType<typeof metrics>;
 
-function collect(client: Client): Promise<Sample | null> {
+function collect(client: Client, full: boolean): Promise<Sample | null> {
   return new Promise((resolve) => {
     let done = false, data = '';
     let close: (() => void) | undefined;
@@ -83,7 +90,7 @@ function collect(client: Client): Promise<Sample | null> {
     };
     const timer = setTimeout(() => finish(null), 5000);
     try {
-      client.exec(MONITOR_COMMAND, (error, channel) => {
+      client.exec(full ? MONITOR_COMMAND : FAST_COMMAND, (error, channel) => {
         if (error) return finish(null);
         channel.on('error', () => finish(null));
         if (done) { channel.close(); return; }
@@ -103,15 +110,25 @@ function collect(client: Client): Promise<Sample | null> {
 // Uma coleta por vez e amostras independentes para cada transporte autenticado.
 export function createMonitor(client: Client) {
   let last: Sample | undefined;
-  let next = 0;
+  let next = 0, detailsAt = 0;
   let current: Promise<MonitorSnapshot | null> | undefined;
   return () => {
-    if (current && Date.now() < next) return current;
+    const started = performance.now();
+    if (current && started < next) return current;
     next = Infinity;
-    current = collect(client).then(sample => {
+    // Disco e logins mudam devagar. As amostras rápidas leem somente /proc.
+    const full = !last || started >= detailsAt;
+    current = collect(client, full).then(sample => {
+      if (sample && last && !full) {
+        sample.root = last.root;
+        sample.boot = last.boot;
+        sample.user = last.user;
+        sample.sessions = last.sessions;
+      }
+      if (sample && full) detailsAt = started + 10000;
       const result = sample ? metrics(sample, last) : null;
       last = sample ?? undefined;
-      next = Date.now() + (result ? 1000 : 25000);
+      next = result ? started + 900 : performance.now() + 4500;
       return result;
     });
     return current;

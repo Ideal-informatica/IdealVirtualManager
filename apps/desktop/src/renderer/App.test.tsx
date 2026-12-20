@@ -220,6 +220,10 @@ describe('App', () => {
       const second = sshP({ id: 'p2', name: 'Debian Server', host: '192.168.1.21', username: 'debian' });
       const api = mockApi({
         listSshProfiles: vi.fn(async () => okR([sshP(), second])),
+        getSshMonitor: vi.fn(async (id: string) => okR({
+          hostname: id === 's1' ? 'web-01' : 'db-02', cpu: 35, memory: null, down: null, up: null,
+          nic: null, uptime: 60, user: null, sessions: null, root: null, boot: null,
+        })),
         openSsh: vi.fn(async (req: Parameters<IvmApi['openSsh']>[0]) => okR({ id: req.profileId === 'p1' ? 's1' : 's2', title: req.profileId })),
         openSftp: vi.fn(async (req: Parameters<IvmApi['openSftp']>[0]) => okR({ id: req.profileId === 'p1' ? 'f1' : 'f2', currentPath: '/home', server: req.profileId })),
       });
@@ -242,7 +246,10 @@ describe('App', () => {
       expect(ubuntuTab.getAttribute('aria-selected')).toBe('true');
       await waitFor(() => expect(api.getSshMonitor).toHaveBeenLastCalledWith('s1'));
       await user.click(screen.getByRole('button', { name: 'Ocultar log' }));
-      expect(screen.getByLabelText('Monitoramento remoto')).toBeTruthy();
+      const monitor = within(screen.getByLabelText('Monitoramento remoto'));
+      expect(await monitor.findByText('web-01')).toBeTruthy();
+      expect(monitor.getByText(/192\.168\.1\.20/)).toBeTruthy();
+      expect(monitor.queryByText('db-02')).toBeNull();
       expect(screen.queryByRole('log')).toBeNull();
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
 

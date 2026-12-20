@@ -1716,7 +1716,8 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
   padding: 0 9px; color: #e0e9f1; border-left: 1px solid #39485a;
 }
 .ssh-log-panel .ivm-monitor .ivm-host { padding-left: 0; border: none; }
-.ivm-host b { font-weight: 500; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.ivm-host b { font-weight: 600; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
+.ivm-host small { font-size: inherit; color: #a8bfd2; }
 .ivm-monitor svg { color: #79beff; }
 .ivm-monitor .ivm-i-host, .ivm-monitor .ivm-i-cpu, .ivm-monitor .ivm-trend { color: #58dbab; }
 .ivm-monitor .ivm-i-up { color: #61dbbf; margin-left: 4px; }

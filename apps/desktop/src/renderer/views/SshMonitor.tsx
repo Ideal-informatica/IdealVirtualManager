@@ -24,7 +24,7 @@ function elapsed(seconds: number) {
 }
 const level = (n: number | null) => n === null ? '' : n >= 90 ? 'high' : n >= 75 ? 'warm' : '';
 
-export function SshMonitor({ sessionId, host, username }: { sessionId: string; host: string; username: string }) {
+export function SshMonitor({ sessionId, host, profileName, username }: { sessionId: string; host: string; profileName: string; username: string }) {
   const [sample, setSample] = useState<SshMonitorDTO | null>();
   const [history, setHistory] = useState<number[]>([]);
   useEffect(() => {
@@ -34,6 +34,7 @@ export function SshMonitor({ sessionId, host, username }: { sessionId: string; h
       window.clearTimeout(timer);
       if (disposed || busy || document.hidden) return;
       busy = true;
+      const started = performance.now();
       let next: SshMonitorDTO | null = null;
       try { next = await unwrap(window.ivm.getSshMonitor(sessionId)); }
       catch { /* Um servidor sem canal exec ainda pode ter um terminal funcional. */ }
@@ -42,7 +43,9 @@ export function SshMonitor({ sessionId, host, username }: { sessionId: string; h
       setSample(next);
       const cpu = next?.cpu;
       setHistory(prev => cpu == null ? [] : [...prev.slice(-23), cpu]);
-      if (!document.hidden) timer = window.setTimeout(poll, next ? 3000 : 30000);
+      // Compensa o tempo do SSH sem iniciar duas consultas simultâneas.
+      const delay = next ? Math.max(100, 1000 - (performance.now() - started)) : 5000;
+      if (!document.hidden) timer = window.setTimeout(poll, delay);
     };
     const visibility = () => { void poll(); };
     document.addEventListener('visibilitychange', visibility);
@@ -51,9 +54,14 @@ export function SshMonitor({ sessionId, host, username }: { sessionId: string; h
   }, [sessionId]);
 
   const s = sample, ram = s?.memory;
+  const name = s?.hostname || profileName || host;
+  const showAddress = name.toLowerCase() !== host.toLowerCase();
+  const title = [...new Set([profileName, name, host])].filter(Boolean).join(' · ');
   const curve = history.map((n, i) => (23 - history.length + i + 1) * 2 + ',' + (17 - n * 0.16)).join(' ');
   return <div className="ivm-monitor" role="group" aria-label="Monitoramento remoto" tabIndex={0}>
-    <span className="ivm-host" title={host}><Icon name="host" /><b>{host}</b></span>
+    <span className="ivm-host" title={title}>
+      <Icon name="host" /><b>{name}</b>{showAddress && <small>· {host}</small>}
+    </span>
     {!s ? <span>{s === undefined ? 'Coletando métricas…' : 'Métricas indisponíveis'}</span> : <>
       <span title="Uso da CPU · últimas 24 amostras" className={level(s.cpu)}>
         <Icon name="cpu" />{s.cpu === null ? '—' : s.cpu + '%'}

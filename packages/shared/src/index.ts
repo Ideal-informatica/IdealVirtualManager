@@ -75,6 +75,7 @@ export interface TrustHostKeyRequest { id: string; fingerprint: string }
 export interface SshOpenRequest { profileId: string; cols: number; rows: number }
 export interface SshOpenDTO { id: string; title: string }
 export interface SshMonitorDTO {
+  hostname: string | null;
   cpu: number | null; memory: { used: number; total: number } | null;
   down: number | null; up: number | null; nic: string | null;
   uptime: number; user: string | null; sessions: number | null;

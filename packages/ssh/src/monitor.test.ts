@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { metrics, parseSample } from './monitor';
 
 const first = parseSample('cpu 1000 500\nup 600\nnet eth0 1000 4000')!;
-const next = parseSample('cpu 1400 600\nup 602\nnet eth0 7000 5000\nram 8192 2048\n/ 48\n/boot 15\nuser root\nsessions 2')!;
+const next = parseSample('hostname Chatwoot-V4-2\ncpu 1400 600\nup 602\nnet eth0 7000 5000\nram 8192 2048\n/ 48\n/boot 15\nuser root\nsessions 2')!;
 
 describe('Monitoramento SSH', () => {
   it('aguarda uma segunda leitura antes de informar taxas', () => {
-    expect(metrics(first)).toMatchObject({ cpu: null, down: null, up: null, boot: null });
+    expect(metrics(first)).toMatchObject({ hostname: null, cpu: null, down: null, up: null, boot: null });
   });
   it('calcula CPU, memória, RX e TX pelos contadores do servidor', () => {
     expect(metrics(next, first)).toMatchObject({
-      cpu: 75, down: 3000, up: 500, nic: 'eth0', memory: { total: 8388608, used: 6291456 },
+      hostname: 'Chatwoot-V4-2', cpu: 75, down: 3000, up: 500, nic: 'eth0', memory: { total: 8388608, used: 6291456 },
       root: 48, boot: 15, uptime: 602, user: 'root', sessions: 2,
     });
   });
