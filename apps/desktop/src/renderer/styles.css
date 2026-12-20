@@ -1621,3 +1621,76 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .sidebar-pointer-drag-ghost {
   z-index: 10001;
 }
+
+
+/* IVM SFTP — ícones SVG reais, sem abreviações dentro de etiquetas. */
+.sftp-file-icon {
+  display: inline-block;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  margin: 0 7px 0 0;
+  overflow: visible;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font: inherit !important;
+  letter-spacing: normal !important;
+  vertical-align: middle;
+}
+.sftp-thumbnail-preview .sftp-file-icon {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  margin: 0;
+}
+.ssh-remote-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  margin: 0 8px 0 0;
+  overflow: visible;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  font: inherit !important;
+  letter-spacing: normal !important;
+}
+.sftp-file-icon.tone-folder,
+.ssh-remote-icon.tone-folder { color: #f0c66d; }
+.sftp-file-icon.tone-pdf,
+.ssh-remote-icon.tone-pdf { color: #f08b91; }
+.sftp-file-icon.tone-document,
+.ssh-remote-icon.tone-document { color: #7eb9f4; }
+.sftp-file-icon.tone-spreadsheet,
+.ssh-remote-icon.tone-spreadsheet { color: #7ed6a5; }
+.sftp-file-icon.tone-presentation,
+.ssh-remote-icon.tone-presentation { color: #f1ad75; }
+.sftp-file-icon.tone-archive,
+.ssh-remote-icon.tone-archive { color: #d1b4f2; }
+.sftp-file-icon.tone-image,
+.ssh-remote-icon.tone-image { color: #81d5d0; }
+.sftp-file-icon.tone-video,
+.ssh-remote-icon.tone-video { color: #e8a7d2; }
+.sftp-file-icon.tone-audio,
+.ssh-remote-icon.tone-audio { color: #b2b9f8; }
+.sftp-file-icon.tone-code,
+.ssh-remote-icon.tone-code { color: #9dc7ee; }
+.sftp-file-icon.tone-executable,
+.ssh-remote-icon.tone-executable { color: #efb56d; }
+.sftp-file-icon.tone-text,
+.ssh-remote-icon.tone-text { color: #b9c6d5; }
+.sftp-file-icon.tone-link,
+.ssh-remote-icon.tone-link { color: #7dd2e5; }
+.sftp-file-icon.tone-file,
+.ssh-remote-icon.tone-file,
+.sftp-file-icon.tone-other,
+.ssh-remote-icon.tone-other { color: #aebdcd; }
+.sftp-pointer-drag-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  font-size: initial;
+}
