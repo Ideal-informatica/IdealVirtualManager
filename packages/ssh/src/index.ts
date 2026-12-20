@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { rename as renameLocal, stat as statLocal, unlink as unlinkLocal } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { posix } from 'node:path';
+import { createMonitor, type MonitorSnapshot } from './monitor';
 import { Client } from 'ssh2';
 import { AuthenticationError, ProviderUnavailableError, TimeoutError, TlsTrustError, ValidationError } from '@ivm/core';
 
@@ -42,7 +43,7 @@ export function probeHostKey(host: string, port: number, timeoutMs = 8000): Prom
   });
 }
 
-export interface ShellChannel { write(data: string | Uint8Array): void; resize(cols: number, rows: number): void; close(): void }
+export interface ShellChannel { monitor?(): Promise<MonitorSnapshot | null>; write(data: string | Uint8Array): void; resize(cols: number, rows: number): void; close(): void }
 export interface ShellOptions {
   host: string; port: number; username: string; password?: string; privateKey?: string; passphrase?: string;
   /** chave do host confirmada pelo usuário; diferente => recusa ANTES de enviar qualquer credencial */
@@ -62,6 +63,7 @@ export function openShell(o: ShellOptions): Promise<ShellChannel> {
       stream.on('data', push); stream.stderr.on('data', push);
       stream.on('close', () => { c.end(); end('Sessão SSH encerrada.'); });
       resolve({
+        monitor: createMonitor(c),
         write: (d) => { stream.write(typeof d === 'string' ? d : Buffer.from(d)); },
         resize: (cols, rows) => { stream.setWindow(rows, cols, 0, 0); },
         close: () => { c.end(); },

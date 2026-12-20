@@ -33,6 +33,7 @@ const api: IvmApi = {
   probeSshHostKey: (id) => invoke(IPC_CHANNELS.sshHostKeyProbe, id),
   trustSshHostKey: (req) => invoke(IPC_CHANNELS.sshHostKeyTrust, req),
   openSsh: (req) => invoke(IPC_CHANNELS.sshOpen, req),
+  getSshMonitor: (id) => invoke(IPC_CHANNELS.sshMonitor, id),
   getSshSystemInfo: (profileId) => invoke(IPC_CHANNELS.sshSystemInfo, { profileId }),
   listSshCredentials: () => invoke(IPC_CHANNELS.sshCredentialsList),
   createSshCredential: (req) => invoke(IPC_CHANNELS.sshCredentialCreate, req),

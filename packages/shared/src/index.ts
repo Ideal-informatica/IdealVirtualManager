@@ -28,6 +28,7 @@ export const IPC_CHANNELS = {
   sshHostKeyProbe: 'ivm:ssh:probe',
   sshHostKeyTrust: 'ivm:ssh:trust',
   sshOpen: 'ivm:ssh:open',
+  sshMonitor: 'ivm:ssh:monitor',
   sshSystemInfo: 'ivm:ssh:systemInfo',
   sshCredentialsList: 'ivm:ssh:credentials:list',
   sshCredentialCreate: 'ivm:ssh:credentials:create',
@@ -73,6 +74,12 @@ export interface HostKeyProbeDTO { profileId: string; fingerprint: string; keyTy
 export interface TrustHostKeyRequest { id: string; fingerprint: string }
 export interface SshOpenRequest { profileId: string; cols: number; rows: number }
 export interface SshOpenDTO { id: string; title: string }
+export interface SshMonitorDTO {
+  cpu: number | null; memory: { used: number; total: number } | null;
+  down: number | null; up: number | null; nic: string | null;
+  uptime: number; user: string | null; sessions: number | null;
+  root: number | null; boot: number | null;
+}
 export interface SshSystemInfoDTO {
   hostname: string; operatingSystem: string; kernel: string; architecture: string; cpuModel: string;
   cpuCores: number | null; memoryTotalBytes: number | null; memoryAvailableBytes: number | null;
@@ -225,6 +232,7 @@ export interface IvmApi {
   probeSshHostKey(id: string): Promise<IpcResult<HostKeyProbeDTO>>;
   trustSshHostKey(req: TrustHostKeyRequest): Promise<IpcResult<SshProfileDTO>>;
   openSsh(req: SshOpenRequest): Promise<IpcResult<SshOpenDTO>>;
+  getSshMonitor(sessionId: string): Promise<IpcResult<SshMonitorDTO | null>>;
   getSshSystemInfo(profileId: string): Promise<IpcResult<SshSystemInfoDTO>>;
   listSshCredentials(): Promise<IpcResult<SshCredentialDTO[]>>;
   createSshCredential(req: CreateSshCredentialRequest): Promise<IpcResult<SshCredentialDTO>>;

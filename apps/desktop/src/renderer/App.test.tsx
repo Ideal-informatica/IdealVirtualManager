@@ -75,6 +75,7 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
     probeSshHostKey: vi.fn(async () => okR({ profileId: 'p1', fingerprint: 'SHA256:abc', keyType: 'ssh-ed25519', trust: 'pending' as const, previousFingerprint: null })),
     trustSshHostKey: vi.fn(async () => okR(sshP())),
     openSsh: vi.fn(async () => okR({ id: 's1', title: 'ubuntu@192.168.1.20' })),
+    getSshMonitor: vi.fn(async () => okR(null)),
     getSshSystemInfo: vi.fn(async () => okR<SshSystemInfoDTO>({
       hostname: 'ubuntu-web01', operatingSystem: 'Ubuntu 24.04.3 LTS', kernel: '6.8.0-90-generic', architecture: 'x86_64',
       cpuModel: 'Intel Xeon E5-2670', cpuCores: 8, memoryTotalBytes: 17179869184, memoryAvailableBytes: 8589934592,
@@ -236,8 +237,13 @@ describe('App', () => {
       const ubuntuTab = within(tabs).getByRole('tab', { name: 'Servidor conectado Ubuntu Server' });
       const debianTab = within(tabs).getByRole('tab', { name: 'Servidor conectado Debian Server' });
       expect(debianTab.getAttribute('aria-selected')).toBe('true');
+      await waitFor(() => expect(api.getSshMonitor).toHaveBeenLastCalledWith('s2'));
       await user.click(ubuntuTab);
       expect(ubuntuTab.getAttribute('aria-selected')).toBe('true');
+      await waitFor(() => expect(api.getSshMonitor).toHaveBeenLastCalledWith('s1'));
+      await user.click(screen.getByRole('button', { name: 'Ocultar log' }));
+      expect(screen.getByLabelText('Monitoramento remoto')).toBeTruthy();
+      expect(screen.queryByRole('log')).toBeNull();
       expect(screen.getByLabelText('Terminal SSH de Ubuntu Server')).toBeTruthy();
 
       await user.click(screen.getByRole('button', { name: 'Gerenciador SFTP' }));

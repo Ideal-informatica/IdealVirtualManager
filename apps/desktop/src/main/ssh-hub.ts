@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { openShell, readSystemInfo, type ShellChannel, type ShellOptions } from '@ivm/ssh';
 import type { Logger } from '@ivm/security';
 import type { SshOpenPlan, SshSftpPlan } from '@ivm/service';
-import { IPC_EVENTS, type SshOpenDTO, type SshSystemInfoDTO } from '@ivm/shared';
+import { IPC_EVENTS, type SshOpenDTO, type SshMonitorDTO, type SshSystemInfoDTO } from '@ivm/shared';
 import type { SenderLike } from './console-hub';
 
 export interface SshPlanner {
@@ -31,6 +31,12 @@ export class SshHub {
     this.sessions.set(id, { chan, owner });
     this.logger.info('terminal SSH aberto', { sessionId: id, host: plan.host, user: plan.username });
     return { id, title };
+  }
+  async monitor(owner: SenderLike, id: unknown): Promise<SshMonitorDTO | null> {
+    const session = this.own(owner, id);
+    if (!session?.chan.monitor) return null;
+    const sample = await session.chan.monitor();
+    return this.own(owner, id) === session ? sample : null;
   }
   async getSystemInfo(input: unknown): Promise<SshSystemInfoDTO> {
     const plan = await this.svc.prepareSystemInfo(input);

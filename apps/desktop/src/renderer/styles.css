@@ -1694,3 +1694,35 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
   flex: 0 0 22px;
   font-size: initial;
 }
+
+/* Monitor e controles do log compartilham uma única linha. */
+.ssh-log-panel.is-collapsed { flex: 0 0 auto; height: auto; min-height: 0; }
+.ssh-log-panel header.ivm-status {
+  flex: 0 0 34px; min-height: 34px; min-width: 0; padding: 0 7px 0 10px;
+  gap: 6px; background: #18222e; color: #dbe6f0; font-size: 11px;
+}
+.ivm-log-actions { margin-left: auto; display: flex; flex: none; gap: 5px; align-items: center; }
+.ssh-log-panel header.ivm-status button { margin: 0; height: 24px; padding: 0 8px; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.ssh-log-panel header.ivm-status button:hover { background: #334659; color: #fff; }
+.ivm-log-actions b { padding-left: 4px; color: #8fddc1; font-variant-numeric: tabular-nums; }
+.ivm-monitor {
+  display: flex; flex: 1 1 auto; min-width: 0; align-items: center; overflow: auto hidden;
+  white-space: nowrap; font-variant-numeric: tabular-nums; scrollbar-width: thin; scrollbar-color: #556e83 #17202b;
+}
+.ivm-monitor::-webkit-scrollbar { height: 4px; }
+.ivm-monitor::-webkit-scrollbar-thumb { background: #556e83; }
+.ssh-log-panel .ivm-monitor span {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 20px;
+  padding: 0 9px; color: #e0e9f1; border-left: 1px solid #39485a;
+}
+.ssh-log-panel .ivm-monitor .ivm-host { padding-left: 0; border: none; }
+.ivm-host b { font-weight: 500; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.ivm-monitor svg { color: #79beff; }
+.ivm-monitor .ivm-i-host, .ivm-monitor .ivm-i-cpu, .ivm-monitor .ivm-trend { color: #58dbab; }
+.ivm-monitor .ivm-i-up { color: #61dbbf; margin-left: 4px; }
+.ivm-monitor .ivm-i-ram { color: #b9a2ff; }
+.ivm-monitor .ivm-i-user { color: #f1c881; }
+.ivm-monitor .ivm-i-clock { color: #99c8dc; }
+.ivm-monitor .ivm-trend { background: #0e1822; border-radius: 2px; }
+.ssh-log-panel .ivm-monitor .warm, .ivm-monitor .warm svg { color: #ffd07e; }
+.ssh-log-panel .ivm-monitor .high, .ivm-monitor .high svg { color: #ff8c87; }

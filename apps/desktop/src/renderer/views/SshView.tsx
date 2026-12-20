@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css';
 import type { HostKeyProbeDTO, SftpEntryDTO, SftpOpenDTO, SshCredentialDTO, SshEvent, SshProfileDTO, SshSystemInfoDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, Empty } from '../components';
+import { SshMonitor } from './SshMonitor';
 import { SftpFileManager } from './SftpFileManager';
 import { SftpSidebarList } from './SftpSidebarList';
 import { IVM_TERMINAL_THEME } from '../terminalTheme';
@@ -22,14 +23,14 @@ interface FormState {
   authType: 'password' | 'key'; secret: string; passphrase: string; credentialId: string;
 }
 interface CredentialFormState { id?: string; originalAuthType?: 'password' | 'key'; label: string; username: string; authType: 'password' | 'key'; secret: string; passphrase: string }
-type TerminalTab = { uid: string; kind: 'terminal'; profile: SshProfileDTO; state: string };
+type TerminalTab = { uid: string; kind: 'terminal'; profile: SshProfileDTO; sessionId?: string; state: string };
 type FileTab = { uid: string; kind: 'files'; profile: SshProfileDTO; sessionId: string; initialPath: string };
 type WorkspaceTab = TerminalTab | FileTab;
 const EMPTY: FormState = { name: '', nameMode: 'auto', host: '', port: '22', username: '', authType: 'password', secret: '', passphrase: '', credentialId: '' };
 const EMPTY_CREDENTIAL: CredentialFormState = { label: '', username: '', authType: 'password', secret: '', passphrase: '' };
 
 /** Terminal SSH persistente: alternar de aba não encerra a sessão. */
-function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; visible: boolean; onState: (s: 'connected' | 'closed' | 'error', info: string) => void }) {
+function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; visible: boolean; onState: (s: 'connected' | 'closed' | 'error', info: string, sessionId?: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const cb = useRef(onState); cb.current = onState;
   useEffect(() => {
@@ -61,7 +62,7 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
       try {
         const r = await unwrap(window.ivm.openSsh({ profileId: profile.id, cols: term.cols, rows: term.rows }));
         if (disposed) { window.ivm.closeSsh(r.id); return; }
-        sid = r.id; cb.current('connected', r.title);
+        sid = r.id; cb.current('connected', r.title, r.id);
         early.filter((e) => e.id === r.id).forEach(handle); early.length = 0;
         term.onData((d) => window.ivm.writeSsh(r.id, d));
         term.onResize(({ cols, rows }) => window.ivm.resizeSsh(r.id, cols, rows));
@@ -242,6 +243,9 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
   const visibleProfiles = profiles
     .filter((profile) => `${displayName(profile)} ${profile.host} ${profile.username} ${profile.port}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
     .sort((a, b) => displayName(a).localeCompare(displayName(b), 'pt-BR', { sensitivity: 'base' }));
+  const monitored = isActiveView && workspaceMode !== 'servers'
+    ? tabs.find((t): t is TerminalTab => t.kind === 'terminal' && t.profile.id === selectedProfileId && !!t.sessionId)
+    : undefined;
   const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId) ?? null;
   const requestSystemInfo = useCallback(async (profile: SshProfileDTO, force = false) => {
     if (profile.hostKeyStatus !== 'trusted') return;
@@ -384,10 +388,10 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
               : <aside className="ssh-remote-sidebar"><p className="ssh-remote-empty">Preparando navegador de arquivos…</p></aside>}
             <section className="ssh-terminal-workspace" aria-label={`Terminal SSH de ${displayName(selectedProfile)}`}>
               {tabs.filter((tab): tab is TerminalTab => tab.kind === 'terminal').map((terminalTab) => <TerminalPane key={terminalTab.uid} profile={terminalTab.profile}
-                visible={workspaceMode === 'workspace' && terminalTab.profile.id === selectedProfile.id} onState={(state, info) => {
+                visible={workspaceMode === 'workspace' && terminalTab.profile.id === selectedProfile.id} onState={(state, info, sessionId) => {
                   addLog(state === 'connected' ? `Terminal conectado: ${info}` : `Terminal ${state}: ${info}`, state === 'error' ? 'error' : 'info');
                   setTabs((current) => current.map((item) => item.uid === terminalTab.uid && item.kind === 'terminal'
-                    ? { ...item, state: state === 'connected' ? 'conectado' : state === 'closed' ? 'encerrado' : `erro: ${info.slice(0, 40)}` } : item));
+                    ? { ...item, sessionId, state: state === 'connected' ? 'conectado' : state === 'closed' ? 'encerrado' : `erro: ${info.slice(0, 40)}` } : item));
                 }} />)}
               {!terminal && <Empty title="Terminal não iniciado">Conecte-se novamente ao servidor para abrir o terminal SSH.</Empty>}
             </section>
@@ -461,13 +465,22 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
           </section>;
         })() : <Empty title="Nenhum servidor SSH cadastrado">Use a conexão rápida para adicionar um IP ou hostname, ou clique em + para criar um perfil.</Empty>)}
 
-        {logVisible ? <section className="ssh-log-panel" aria-label="Log de atividades">
-          <header><strong>Log de atividades</strong><span>{logEntries.length} evento(s)</span>
-            <button type="button" onClick={() => setLogVisible(false)}>Ocultar log</button>
-            <button type="button" onClick={() => setLogEntries([])}>Limpar</button>
+        <section className={logVisible ? 'ssh-log-panel' : 'ssh-log-panel is-collapsed'} aria-label={logVisible ? 'Log de atividades' : 'Barra de status'}>
+          <header className="ivm-status">
+            {monitored?.sessionId
+              ? <SshMonitor key={monitored.sessionId} sessionId={monitored.sessionId} host={displayName(monitored.profile)} username={monitored.profile.username} />
+              : <strong>Log de atividades</strong>}
+            <div className="ivm-log-actions">
+              <button type="button" aria-expanded={logVisible} aria-label={logVisible ? 'Ocultar log' : 'Mostrar log'} onClick={() => setLogVisible(v => !v)}>
+                {logVisible ? 'Ocultar log' : 'Mostrar log'} <b>{logEntries.length}</b>
+              </button>
+              {logVisible && <button type="button" onClick={() => setLogEntries([])}>Limpar</button>}
+            </div>
           </header>
-          <div className="ssh-log-lines" role="log" aria-live="polite">{logEntries.length === 0 ? <p>Aguardando eventos de conexão e transferência…</p> : logEntries.map((entry) => <div key={entry.id} className={`ssh-log-line ${entry.level}`}><time>{entry.time}</time><span>{entry.level === 'error' ? 'ERRO' : 'INFO'}</span><p>{entry.message}</p></div>)}</div>
-        </section> : <button type="button" className="ssh-log-reopen" onClick={() => setLogVisible(true)}>Mostrar log</button>}
+          {logVisible && (
+            <div className="ssh-log-lines" role="log" aria-live="polite">{logEntries.length === 0 ? <p>Aguardando eventos de conexão e transferência…</p> : logEntries.map((entry) => <div key={entry.id} className={`ssh-log-line ${entry.level}`}><time>{entry.time}</time><span>{entry.level === 'error' ? 'ERRO' : 'INFO'}</span><p>{entry.message}</p></div>)}</div>
+          )}
+        </section>
       </div>
 
       {credentialForm && <div className="ssh-modal-backdrop"><form className="ssh-credential-dialog" role="dialog" aria-modal="true" aria-label="Credencial SSH" onSubmit={saveCredential}>
