@@ -26,6 +26,7 @@ const api: IvmApi = {
     ipcRenderer.on(IPC_EVENTS.consoleData, data); ipcRenderer.on(IPC_EVENTS.consoleState, state);
     return () => { ipcRenderer.removeListener(IPC_EVENTS.consoleData, data); ipcRenderer.removeListener(IPC_EVENTS.consoleState, state); };
   },
+  checkSshAvailability: (id) => invoke(IPC_CHANNELS.sshAvailability, id),
   listSshProfiles: () => invoke(IPC_CHANNELS.sshProfilesList),
   createSshProfile: (req) => invoke(IPC_CHANNELS.sshProfileCreate, req),
   updateSshProfile: (req) => invoke(IPC_CHANNELS.sshProfileUpdate, req),

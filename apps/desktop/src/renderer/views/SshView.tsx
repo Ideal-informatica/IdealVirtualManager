@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css';
 import type { HostKeyProbeDTO, SftpEntryDTO, SftpOpenDTO, SshCredentialDTO, SshEvent, SshProfileDTO, SshSystemInfoDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, Empty } from '../components';
+import { availabilityLabels, useSshAvailability } from './useSshAvailability';
 import { SshMonitor } from './SshMonitor';
 import { SftpFileManager } from './SftpFileManager';
 import { SftpSidebarList } from './SftpSidebarList';
@@ -240,6 +241,7 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
     });
   };
 
+  const availability = useSshAvailability(profiles, isActiveView && workspaceMode === 'servers');
   const visibleProfiles = profiles
     .filter((profile) => `${displayName(profile)} ${profile.host} ${profile.username} ${profile.port}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
     .sort((a, b) => displayName(a).localeCompare(displayName(b), 'pt-BR', { sensitivity: 'base' }));
@@ -291,21 +293,29 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
             <ul className="ssh-server-list plain">
               {visibleProfiles.map((profile) => {
                 const selected = selectedProfileId === profile.id;
+                const status = availability.status(profile.id);
                 const connectedCount = tabs.filter((tab) => tab.profile.id === profile.id).length;
-                return <li key={profile.id} className={`ssh-server-item${selected ? ' selected' : ''}`} role="treeitem" aria-selected={selected}>
+                return <li key={profile.id} data-availability={status} className={`ssh-server-item${selected ? ' selected' : ''}`} role="treeitem" aria-selected={selected}>
                   <button className="ssh-server-select" onClick={() => selectServer(profile)} onDoubleClick={() => {
                     const existingTerminal = tabs.find((tab): tab is TerminalTab => tab.kind === 'terminal' && tab.profile.id === profile.id && (tab.state === 'conectado' || tab.state === 'Conectando…'));
                     if (existingTerminal) { setActive(existingTerminal.uid); return; }
                     connect(profile);
                   }} title="Clique para abrir os arquivos quando conectado; duplo clique para conectar">
-                    <span className="ssh-server-icon" aria-hidden>▣</span><span className="ssh-server-copy"><strong>{displayName(profile)}</strong><small>{profile.username}@{profile.host}:{profile.port}</small></span>
-                    <span className={`ssh-server-state ${profile.hostKeyStatus === 'trusted' ? 'trusted' : 'pending'}`} title={profile.hostKeyStatus === 'trusted' ? 'Chave confirmada' : 'Chave pendente'} />
+                    <span className="ssh-server-icon" title={availabilityLabels[status]}>
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="14" rx="2" /><path d="M8 21h8m-4-4v4" />
+                        <path d={status === 'online' ? 'M8 10l3 3 5-6' : status === 'offline' ? 'M9 7l6 6m0-6-6 6' : 'M9 10h6'} />
+                      </svg>
+                    </span><span className="ssh-server-copy"><strong>{displayName(profile)}</strong><small>{profile.username}@{profile.host}:{profile.port}</small></span>
+                    <span className="ssh-availability" title="Disponibilidade do serviço SSH">{availabilityLabels[status]}</span>
                     {connectedCount > 0 && <span className="ssh-session-count">{connectedCount}</span>}
                   </button>
                   <div className="ssh-server-actions">
                     <button className="ssh-icon-action connect" disabled={busy} onClick={() => connect(profile)} aria-label={`Conectar ${displayName(profile)}`} title="Abrir terminal SSH">▶</button>
                     <button className="ssh-icon-action sftp" disabled={busy} onClick={() => openFiles(profile)} aria-label={`Abrir arquivos ${displayName(profile)}`} title="Gerenciador de arquivos SFTP">▤</button>
-                    <button className="ssh-icon-action" disabled={busy} onClick={() => verify(profile, 'none')} aria-label={`Verificar chave de ${displayName(profile)}`} title="Verificar chave do host">◇</button>
+                    <button className="ssh-icon-action" disabled={busy} onClick={() => verify(profile, 'none')} aria-label={`Verificar chave de ${displayName(profile)}`} title={profile.hostKeyStatus === 'trusted' ? 'Chave confirmada' : 'Chave pendente'} data-trust={profile.hostKeyStatus}>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="8" cy="8" r="5" /><path d="M12 12l9 9m-4-4 3-3m-6 0 2-2" /></svg>
+                    </button>
                     <button className="ssh-icon-action" disabled={busy} onClick={() => setForm({ id: profile.id, name: profile.name, nameMode: 'custom', host: profile.host, port: String(profile.port), username: profile.username, authType: profile.authType, secret: '', passphrase: '', credentialId: '' })} aria-label={`Editar ${displayName(profile)}`} title="Editar">✎</button>
                     <button className="ssh-icon-action remove" disabled={busy} onClick={() => setToDelete(profile)} aria-label={`Remover ${displayName(profile)}`} title="Remover">×</button>
                   </div>
@@ -434,9 +444,10 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
           </div>;
           return <section className="ssh-server-details" aria-label={`Dados do servidor ${displayName(selectedProfile)}`}>
             <header className="ssh-server-details-head">
-              <div><span className="ssh-eyebrow">INFORMAÇÕES DO SERVIDOR</span><h2>{info?.hostname ?? displayName(selectedProfile)}</h2>
+              <div><span className="ssh-eyebrow">INFORMAÇÕES DO SERVIDOR</span>
+                <span className="ssh-availability-detail" data-availability={availability.status(selectedProfile.id)}>SSH · {availabilityLabels[availability.status(selectedProfile.id)]}</span><h2>{info?.hostname ?? displayName(selectedProfile)}</h2>
                 <p>{selectedProfile.username}@{selectedProfile.host}:{selectedProfile.port}</p></div>
-              <button type="button" disabled={infoState?.status === 'loading'} onClick={() => void requestSystemInfo(selectedProfile, true)}>
+              <button type="button" disabled={infoState?.status === 'loading'} onClick={() => { availability.refresh(); void requestSystemInfo(selectedProfile, true); }}>
                 {infoState?.status === 'loading' ? 'Consultando…' : '↻ Atualizar dados'}
               </button>
             </header>
@@ -446,7 +457,7 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
                 ? <p className="ssh-info-message">Consultando informações reais do servidor por SSH…</p>
                 : infoState.status === 'error'
                   ? <div className="ssh-info-error" role="alert">{infoState.message}
-                      <button type="button" onClick={() => void requestSystemInfo(selectedProfile, true)}>Tentar novamente</button>
+                      <button type="button" onClick={() => { availability.refresh(); void requestSystemInfo(selectedProfile, true); }}>Tentar novamente</button>
                     </div>
                   : <>
                     <div className="ssh-info-metrics">

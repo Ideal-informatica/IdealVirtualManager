@@ -70,6 +70,7 @@ function mockApi(over: Partial<IvmApi> = {}): IvmApi {
     getInventory: vi.fn(async () => okR(emptyInv)),
     getDashboard: vi.fn(async () => okR(emptyDash)),
     getVmDetails: vi.fn(async () => okR(baseDetails())),
+    checkSshAvailability: vi.fn(async () => okR('unknown' as const)),
     listSshProfiles: vi.fn(async () => okR<SshProfileDTO[]>([])),
     createSshProfile: vi.fn(async () => okR(sshP())), updateSshProfile: vi.fn(async () => okR(sshP())), deleteSshProfile: vi.fn(async () => okR(null)),
     probeSshHostKey: vi.fn(async () => okR({ profileId: 'p1', fingerprint: 'SHA256:abc', keyType: 'ssh-ed25519', trust: 'pending' as const, previousFingerprint: null })),
@@ -195,6 +196,20 @@ describe('App', () => {
       await user.click(within(top).getByRole('button', { name: 'Virtualização' }));
       expect(await screen.findByRole('navigation', { name: 'Navegação principal' })).toBeTruthy();
     });
+    it('diferencia disponibilidade SSH da confiança na chave e das sessões abertas', async () => {
+      const api = mockApi({
+        listSshProfiles: vi.fn(async () => okR([sshP(), sshP({ id: 'p2', name: 'Backup', host: '192.168.1.21', hostKeyStatus: 'pending' })])),
+        checkSshAvailability: vi.fn(async (id: string) => okR<'online' | 'offline'>(id === 'p1' ? 'offline' : 'online')),
+      });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(screen.getByRole('button', { name: 'Servidores' }));
+      const list = within(await screen.findByRole('tree', { name: 'Servidores salvos' }));
+      expect((await list.findByText('Offline')).closest('li')?.textContent).toContain('Ubuntu Server');
+      expect((await list.findByText('Online')).closest('li')?.textContent).toContain('Backup');
+      expect(api.openSsh).not.toHaveBeenCalled();
+    });
+
     it('exibe dados reais do sistema no painel do servidor e permite atualizar', async () => {
       const api = mockApi({
         listSshProfiles: vi.fn(async () => okR([sshP()])),

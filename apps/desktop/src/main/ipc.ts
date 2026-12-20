@@ -1,3 +1,4 @@
+import { createAvailabilityCheck } from './ssh-availability';
 import { IvmError } from '@ivm/core';
 import type { Logger } from '@ivm/security';
 import { IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type IpcChannel, type IpcResult, type SftpProgressDTO } from '@ivm/shared';
@@ -35,6 +36,7 @@ export function registerIpcHandlers(
   ipc: IpcMainLike, service: IvmService, logger: Logger, isTrusted: (url: string | undefined) => boolean, extras?: IpcExtras,
 ): void {
   const need = <T,>(v: T | undefined): T => { if (!v) throw new IvmError('UNSUPPORTED_OPERATION', 'Recurso indisponível neste contexto.'); return v; };
+  const checkAvailability = createAvailabilityCheck();
   const routes: Record<IpcChannel, (payload: unknown, event: IpcEventLike) => unknown> = {
     [IPC_CHANNELS.connectionsList]: () => service.listConnections(),
     [IPC_CHANNELS.connectionsCreate]: (p) => service.createConnection(p),
@@ -46,6 +48,7 @@ export function registerIpcHandlers(
     [IPC_CHANNELS.certificateProbe]: (p) => service.probeCertificate(p),
     [IPC_CHANNELS.certificateTrust]: (p) => service.trustCertificate(p),
     [IPC_CHANNELS.consoleOpen]: (p, e) => need(extras).hub.openSession(need(e.sender), p),
+    [IPC_CHANNELS.sshAvailability]: (id) => checkAvailability(need(extras).ssh.list(), id),
     [IPC_CHANNELS.sshProfilesList]: () => need(extras).ssh.list(),
     [IPC_CHANNELS.sshProfileCreate]: (p) => need(extras).ssh.create(p),
     [IPC_CHANNELS.sshProfileUpdate]: (p) => need(extras).ssh.update(p),

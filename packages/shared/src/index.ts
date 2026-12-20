@@ -21,6 +21,7 @@ export const IPC_CHANNELS = {
   vmEditOptions: 'ivm:vm:editOptions',
   vmDeviceOptions: 'ivm:vm:deviceOptions',
   consoleOpen: 'ivm:console:open',
+  sshAvailability: 'ivm:ssh:availability',
   sshProfilesList: 'ivm:ssh:list',
   sshProfileCreate: 'ivm:ssh:create',
   sshProfileUpdate: 'ivm:ssh:update',
@@ -61,6 +62,7 @@ export const IPC_EVENTS = { consoleData: 'ivm:console:data', consoleState: 'ivm:
 export interface ConsoleOpenDTO { id: string; viewOnly: boolean; title: string }
 export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id: string; type: 'closed'; reason: string };
 
+export type SshAvailability = 'online' | 'offline' | 'unknown';
 export interface SshProfileDTO {
   id: string; name: string; host: string; port: number; username: string; authType: 'password' | 'key';
   hasSecret: boolean; hasPassphrase: boolean; hostKeyStatus: 'pending' | 'trusted'; createdAt: string; updatedAt: string;
@@ -226,6 +228,7 @@ export interface IvmApi {
   sendConsole(id: string, data: Uint8Array): void;
   closeConsole(id: string): void;
   onConsoleEvent(cb: (e: ConsoleEvent) => void): () => void;
+  checkSshAvailability(profileId: string): Promise<IpcResult<SshAvailability>>;
   listSshProfiles(): Promise<IpcResult<SshProfileDTO[]>>;
   createSshProfile(req: CreateSshProfileRequest): Promise<IpcResult<SshProfileDTO>>;
   updateSshProfile(req: UpdateSshProfileRequest): Promise<IpcResult<SshProfileDTO>>;

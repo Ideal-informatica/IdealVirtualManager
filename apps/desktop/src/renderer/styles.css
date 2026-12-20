@@ -127,8 +127,6 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 .ssh-server-copy { display: grid; min-width: 0; gap: 2px; }
 .ssh-server-copy strong { overflow: hidden; color: #f0f4f8; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .ssh-server-copy small { overflow: hidden; color: #9caabd; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.ssh-server-state { width: 7px; height: 7px; flex: 0 0 7px; margin-left: auto; border-radius: 50%; background: #d49c37; box-shadow: 0 0 0 2px rgba(212,156,55,.12); }
-.ssh-server-state.trusted { background: #39b875; box-shadow: 0 0 0 2px rgba(57,184,117,.12); }
 .ssh-session-count { display: inline-grid; place-items: center; min-width: 17px; height: 17px; border-radius: 9px; color: #dceeff; background: #176da8; font-size: 10px; }
 .ssh-server-actions { display: flex; align-items: center; gap: 1px; opacity: .58; }
 .ssh-server-item:hover .ssh-server-actions, .ssh-server-item.selected .ssh-server-actions { opacity: 1; }
@@ -1727,3 +1725,31 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .ivm-monitor .ivm-trend { background: #0e1822; border-radius: 2px; }
 .ssh-log-panel .ivm-monitor .warm, .ivm-monitor .warm svg { color: #ffd07e; }
 .ssh-log-panel .ivm-monitor .high, .ivm-monitor .high svg { color: #ff8c87; }
+
+/* A cor da linha indica disponibilidade. A chave tem seu próprio indicador. */
+.ssh-server-item, .ssh-availability-detail { --ssh-tone: #aebfd2; --ssh-tint: #293442; }
+.ssh-server-item[data-availability="online"], .ssh-availability-detail[data-availability="online"] {
+  --ssh-tone: #66e0ac; --ssh-tint: #183b35;
+}
+.ssh-server-item[data-availability="offline"], .ssh-availability-detail[data-availability="offline"] {
+  --ssh-tone: #ff999f; --ssh-tint: #49252f;
+}
+.ssh-server-item[data-availability="offline"] { background: #331f29; box-shadow: inset 3px 0 #f0747e; }
+.ssh-server-item[data-availability="offline"]:hover { background: #41252f; }
+.ssh-server-item[data-availability="offline"].selected { background: #482a35; border-color: #ef9099; }
+.ssh-server-item[data-availability="offline"] .ssh-server-copy strong { color: #ffb4ba; }
+.ssh-server-item[data-availability="offline"] .ssh-server-copy small { color: #dcbec6; }
+.ssh-server-item .ssh-server-select {
+  display: grid; grid-template-columns: 48px minmax(0,1fr) auto;
+  grid-template-rows: 19px 13px; gap: 1px 5px; padding: 3px 0;
+}
+.ssh-server-select .ssh-server-icon { grid-area: 1 / 1; justify-self: center; height: 19px; color: var(--ssh-tone); background: transparent; }
+.ssh-server-select .ssh-server-copy { grid-area: 1 / 2 / 3 / 3; }
+.ssh-server-select .ssh-session-count { grid-area: 1 / 3 / 3 / 4; }
+.ssh-availability { grid-area: 2 / 1; color: var(--ssh-tone); text-align: center; font: 600 9px 'Segoe UI',system-ui,sans-serif; }
+.ssh-availability-detail {
+  display: inline-block; margin-left: 9px; border-radius: 4px; padding: 3px 7px;
+  font-size: 11px; font-weight: 600; background: var(--ssh-tint); color: var(--ssh-tone);
+}
+.ssh-icon-action[data-trust] { display: inline-grid; place-items: center; }
+.ssh-icon-action[data-trust="pending"] { color: #f7c26c; }
