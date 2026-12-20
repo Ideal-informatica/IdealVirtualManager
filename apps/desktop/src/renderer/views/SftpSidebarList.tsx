@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type DragEvent as ReactDragE
 import type { SftpEntryDTO, SshProfileDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { isMovableSftpEntry } from './sftp-drag-state';
+import { SftpFileIcon } from './SftpFileIcon';
 import { getSftpFilePresentation } from './sftp-file-presentation';
 import { useSftpDragPreparation } from './useSftpDragPreparation';
 import { useSftpPointerDrag } from './useSftpPointerDrag';
@@ -195,7 +196,7 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
               onDrop={(event) => { event.stopPropagation(); if (item.kind === 'directory') void acceptDrop(event, item.path); }}
               onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectItem(event, item); }} onDoubleClick={() => activate(item)}
               title={isMovableSftpEntry(item) ? `Arraste para mover no servidor ou copiar para o computador: ${item.name}` : `Abrir ${item.name}`}>
-              <span className={`ssh-remote-icon tone-${presentation.tone}`} aria-hidden>{presentation.symbol}</span>
+              <SftpFileIcon kind={presentation.icon} className={`ssh-remote-icon tone-${presentation.tone}`} size={21} />
               <span className="ssh-remote-name">{item.name}</span>
               {isDragPreparing(dragPaths) && <span className="ssh-remote-preparing" aria-label="Preparando arraste">…</span>}
               {item.kind === 'directory' && <span className="ssh-remote-chevron">›</span>}
@@ -204,7 +205,7 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
         })}
       </div>
       {pointerDrag.visual && <div className="sftp-pointer-drag-ghost sidebar-pointer-drag-ghost" style={{ left: pointerDrag.visual.x, top: pointerDrag.visual.y }} aria-hidden="true">
-        <span className="sftp-pointer-drag-icon">▤</span><strong>{pointerDrag.visual.label}</strong>
+        <SftpFileIcon kind="file" className="sftp-pointer-drag-icon" size={22} /><strong>{pointerDrag.visual.label}</strong>
         {pointerDrag.visual.paths.length > 1 && <small>+{pointerDrag.visual.paths.length - 1} item(ns)</small>}
         {pointerDrag.visual.preparing && <small>Preparando cópia…</small>}
       </div>}
