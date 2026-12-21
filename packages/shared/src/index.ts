@@ -22,6 +22,7 @@ export const IPC_CHANNELS = {
   vmDeviceOptions: 'ivm:vm:deviceOptions',
   consoleOpen: 'ivm:console:open',
   sshAvailability: 'ivm:ssh:availability',
+  docker: 'ivm:docker:request',
   sshProfilesList: 'ivm:ssh:list',
   sshProfileCreate: 'ivm:ssh:create',
   sshProfileUpdate: 'ivm:ssh:update',
@@ -63,6 +64,10 @@ export interface ConsoleOpenDTO { id: string; viewOnly: boolean; title: string }
 export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id: string; type: 'closed'; reason: string };
 
 export type SshAvailability = 'online' | 'offline' | 'unknown';
+export type DockerList = 'containers' | 'images' | 'volumes' | 'networks' | 'services' | 'stacks';
+export type DockerAction = 'start' | 'stop' | 'restart';
+export interface DockerRequest { profileId: string; action: DockerList | DockerAction | 'logs' | 'serviceLogs' | 'scale'; id?: string; replicas?: number }
+export interface DockerResult { rows: string[][]; logs: string }
 export interface SshProfileDTO {
   id: string; name: string; host: string; port: number; username: string; authType: 'password' | 'key';
   hasSecret: boolean; hasPassphrase: boolean; hostKeyStatus: 'pending' | 'trusted'; createdAt: string; updatedAt: string;
@@ -245,6 +250,7 @@ export interface IvmApi {
   closeConsole(id: string): void;
   onConsoleEvent(cb: (e: ConsoleEvent) => void): () => void;
   checkSshAvailability(profileId: string): Promise<IpcResult<SshAvailability>>;
+  docker?(input: DockerRequest): Promise<IpcResult<DockerResult>>;
   listSshProfiles(): Promise<IpcResult<SshProfileDTO[]>>;
   createSshProfile(req: CreateSshProfileRequest): Promise<IpcResult<SshProfileDTO>>;
   updateSshProfile(req: UpdateSshProfileRequest): Promise<IpcResult<SshProfileDTO>>;

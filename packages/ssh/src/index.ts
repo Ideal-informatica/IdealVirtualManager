@@ -1,3 +1,4 @@
+import { dockerCommand, dockerRows } from './docker';
 import { openText, type EditorTransport, type TextDocument } from './editor';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -202,7 +203,7 @@ export function openSftp(o: SftpOptions): Promise<SftpChannel> {
                 // incompleto com o nome definitivo no servidor.
                 let transferred = 0;
                 const source = createReadStream(localPath);
-                source.on('data', (chunk: Buffer) => { transferred += chunk.length; onProgress?.(transferred, localInfo.size); });
+                source.on('data', (chunk) => { transferred += chunk.length; onProgress?.(transferred, localInfo.size); });
                 await pipeline(source, sftp.createWriteStream(temporary, { flags: 'wx' }));
                 if (exists && overwrite) await sftpDone((cb) => sftp.unlink(target, cb));
                 await sftpDone((cb) => sftp.rename(temporary, target, cb));
@@ -219,7 +220,7 @@ export function openSftp(o: SftpOptions): Promise<SftpChannel> {
               try {
                 let transferred = 0;
                 const source = sftp.createReadStream(sourcePath);
-                source.on('data', (chunk: Buffer) => { transferred += chunk.length; onProgress?.(transferred, totalBytes); });
+                source.on('data', (chunk) => { transferred += chunk.length; onProgress?.(transferred, totalBytes); });
                 await pipeline(source, createWriteStream(temporary, { flags: 'wx' }));
                 try { await renameLocal(temporary, localPath); }
                 catch (err) {
@@ -384,6 +385,58 @@ export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInf
       keepaliveInterval: 15000, keepaliveCountMax: 2,
       ...(o.password !== undefined ? { password: o.password, tryKeyboard: true } : {}),
       ...(o.privateKey !== undefined ? { privateKey: o.privateKey, ...(o.passphrase ? { passphrase: o.passphrase } : {}) } : {}),
+      hostVerifier: (key: Buffer | string) => sshFingerprint(asBuffer(key)) === o.pin,
+    });
+  });
+}
+
+export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown, replicas?: unknown) {
+  const command = dockerCommand(action, id, replicas);
+  return new Promise<{ rows: string[][]; logs: string }>((resolve, reject) => {
+    const client = new Client();
+    let done = false;
+    const finish = (err?: Error, output = '') => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      client.destroy();
+      if (err) { reject(err); return; }
+      try {
+        if (action === 'logs' || action === 'serviceLogs') resolve({ rows: [], logs: output });
+        else if (action === 'scale' || action === 'start' || action === 'stop' || action === 'restart') resolve({ rows: [], logs: '' });
+        else resolve({ rows: dockerRows(output), logs: '' });
+      } catch (error) { reject(error); }
+    };
+    const timer = setTimeout(() => finish(new TimeoutError('Tempo esgotado. Atualize a lista antes de repetir a operação.')), 45000);
+    client.on('error', (e: Error) => finish(mapError(e, o.host, o.port)));
+    client.on('close', () => finish(new ProviderUnavailableError('Conexão Docker encerrada. Atualize a lista.')));
+    client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, callback) => callback(prompts.map(() => o.password ?? '')));
+    client.on('ready', () => client.exec(command, (err, stream) => {
+      if (err || !stream) return finish(new ProviderUnavailableError('Canal SSH indisponível.'));
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let stderr = '';
+      stream.on('data', (data: Buffer) => {
+        size += data.length;
+        if (size > 2097152) { finish(new ValidationError('A resposta Docker ultrapassou 2 MiB.')); return; }
+        chunks.push(data);
+      });
+      stream.stderr.on('data', (data: Buffer) => { stderr = (stderr + data.toString()).slice(0, 2048); });
+      stream.on('error', () => finish(new ProviderUnavailableError('Falha no canal SSH do Docker.')));
+      stream.on('close', (code: number | null) => {
+        if (code === 0) return finish(undefined, Buffer.concat(chunks).toString('utf8'));
+        const message = code === 42 ? 'Tarefa do Swarm. Gerencie o serviço responsável.'
+          : code === 127 ? 'Docker CLI não encontrado no servidor.'
+          : /permission denied/i.test(stderr) ? 'O usuário SSH não tem acesso ao Docker.'
+          : /swarm manager/i.test(stderr) ? 'Selecione um nó gerente do Swarm.'
+          : 'Falha no Docker. Confira o serviço, as permissões e o estado do container.';
+        finish(new ProviderUnavailableError(message));
+      });
+    }));
+    client.connect({
+      host: o.host, port: o.port, username: o.username, readyTimeout: 12000,
+      ...(o.password !== undefined ? { password: o.password, tryKeyboard: true } : {}),
+      ...(o.privateKey ? { privateKey: o.privateKey, passphrase: o.passphrase } : {}),
       hostVerifier: (key: Buffer | string) => sshFingerprint(asBuffer(key)) === o.pin,
     });
   });
