@@ -1,0 +1,69 @@
+name: Docker management integration
+on:
+  push:
+    branches: [check/docker-0.6.3.24-1]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@12.29.0 && pnpm install --frozen-lockfile
+      - run: pnpm verify && pnpm build
+      - name: Test Docker on disposable runner
+        if: always()
+        run: |
+          docker swarm init --advertise-addr "$(hostname -I | cut -d' ' -f1)" >/dev/null
+          python3 - <<'END'
+          import pathlib,subprocess,json
+          code=pathlib.Path('packages/ssh/src/docker-manage.ts').read_text().split(chr(96))[1]
+          def docker(*args):
+              return subprocess.check_output(['docker',*args],text=True).strip()
+          def call(action,spec={},id='',expected=0):
+              print(action,expected,flush=True)
+              p=subprocess.run(['python3','-I','-c',code],input=json.dumps(dict(action=action,spec=spec,id=id)),capture_output=True,text=True)
+              assert p.returncode==expected,(action,p.returncode,p.stderr)
+              return json.loads(p.stdout or '{}')
+          call('volume',dict(name='ivm-data'))
+          call('network',dict(name='ivm-net'))
+          call('pull',dict(name='nginx:alpine'))
+          spec=dict(name='ivm-web',restart='unless-stopped',ports='127.0.0.1:19081:80',env='TEST=yes',network='ivm-net',image='nginx:alpine',volumes='ivm-data:/data')
+          call('create',spec)
+          def inspect(name='ivm-web'):
+              return json.loads(docker('inspect',name))[0]
+          old=inspect()
+          assert 'TEST=yes' in old['Config']['Env']
+          docker('exec','ivm-web','touch','/data/hello')
+          spec=call('readContainer',id=old['Id'])
+          docker('run','-d','--name','block','-p','127.0.0.1:19082:80','nginx:alpine')
+          spec['ports']='127.0.0.1:19082:80'
+          call('edit',spec,old['Id'],75)
+          assert inspect()['State']['Running'] and inspect()['Id']==old['Id']
+          spec=call('readContainer',id=old['Id'])
+          spec['ports']='127.0.0.1:19083:80'
+          backup=call('edit',spec,old['Id'])['backup']
+          assert inspect(backup)['Id']==old['Id'] and not inspect(backup)['State']['Running']
+          docker('exec','ivm-web','test','-f','/data/hello')
+          call('remove',id=old['Id'])
+          ext=inspect('block')['Id']
+          x=call('readContainer',id=ext)
+          assert not x['managed']
+          x.update(name='renamed',restart='always')
+          call('edit',x,ext)
+          assert inspect('renamed')['HostConfig']['RestartPolicy']['Name']=='always'
+          for kind in ['compose','stack']:
+              p=dict(kind=kind,name='ivm'+kind,yaml='version: "3.8"\nservices:\n  web:\n    image: nginx:alpine\n')
+              call('deploy',p)
+              p=call('readProject',p)
+              p['yaml']+='    environment:\n      - TEST=yes\n'
+              call('deploy',p)
+              call('deploy',p,expected=66)
+          print('Docker management passed')
+          END
