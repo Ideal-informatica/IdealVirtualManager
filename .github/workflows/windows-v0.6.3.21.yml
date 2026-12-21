@@ -1,0 +1,83 @@
+name: Publicar Windows v0.6.3.21
+on:
+  push:
+    branches: [release/windows-v0.6.3.21]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2860ce82e062e095ff961b37edc4132a46764927
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386
+          npm install -g pnpm@12.29.0
+          pnpm install --frozen-lockfile
+          IVM_BUILD_MODE=wine IVM_OUTPUT_DIR="$RUNNER_TEMP/assets" bash scripts/build-windows-local.sh --local
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2860ce82e062e095ff961b37edc4132a46764927
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: ${{ runner.temp }}/assets
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          IVM_OUTPUT_DIR: ${{ runner.temp }}/assets
+        shell: bash
+        run: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          repo=Ideal-informatica/IdealVirtualManager
+          commit=2860ce82e062e095ff961b37edc4132a46764927
+          tag=v0.6.3.21
+          [[ "$(git rev-parse HEAD)" == "$commit" ]]
+          [[ "v$(node -p "require('./apps/desktop/package.json').version")" == "$tag" ]]
+          cd "${IVM_OUTPUT_DIR:-$HOME/ivm-local-assets/$tag}"
+          files=("IVM-Instalador-Windows-x64-$tag.exe" "IVM-Windows-x64-$tag.zip" "IVM-atualizacao-app-$tag.zip" "IVM-app.asar.unpacked-$tag.zip")
+          sums="SHA256SUMS-$tag.txt"
+          sha256sum --check --strict "$sums"
+          for f in "${files[@]}"; do
+            [[ -s "$f" ]]
+            sha256sum "$f" | grep -Fx -f - "$sums"
+          done
+          [[ "$(unzip -Z1 "${files[2]}")" == app.asar ]]
+          for f in "${files[@]:1}"; do unzip -tqq "$f"; done
+          gh release create "$tag" "${files[@]}" "$sums" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --draft --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.6.3.21
+          
+          - Monitoramento SSH com nome do servidor, uso de recursos e indicação de disponibilidade.
+          - Editor integrado com abas, realce de sintaxe, busca, substituição e quebra automática de linhas.
+          - O editor memoriza posição, tamanho e maximização, com suporte a vários monitores.
+          - Pastas amarelas no SFTP e ícones de arquivos associados pelo Windows.
+          
+          ### Windows x64
+          
+          Para atualizar também a identificação do executável, use o instalador ou extraia o portátil completo em uma pasta nova. Feche o programa antes de atualizar.
+          
+          O ZIP de atualização contém somente app.asar para instalações compatíveis. O pacote app.asar.unpacked contém o módulo nativo separado. Confira os downloads com SHA256SUMS-v0.6.3.21.txt.
+          NOTES
+          [[ "$(gh release view "$tag" -R "$repo" --json assets --jq '.assets | length')" == 5 ]]
+          gh release edit "$tag" -R "$repo" --draft=false --latest
+          gh release view "$tag" -R "$repo" --json url,assets --jq '.url, .assets[].name'
