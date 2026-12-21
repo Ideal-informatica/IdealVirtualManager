@@ -1,11 +1,16 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
+import { EDITOR_IPC, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
 
 const invoke = <T>(channel: IpcChannel, payload?: unknown): Promise<IpcResult<T>> =>
   ipcRenderer.invoke(channel, payload) as Promise<IpcResult<T>>;
 
 /** Única superfície exposta ao renderer: funções tipadas, sem acesso a ipcRenderer, Node ou credenciais. */
-const api: IvmApi = {
+const mainApi: IvmApi = {
+  onEditorSaved: cb => {
+    const listener = (_: unknown, session: string, path: string) => cb(session, path);
+    ipcRenderer.on(EDITOR_IPC.saved, listener);
+    return () => { ipcRenderer.removeListener(EDITOR_IPC.saved, listener); };
+  },
   listConnections: () => invoke(IPC_CHANNELS.connectionsList),
   createConnection: (req) => invoke(IPC_CHANNELS.connectionsCreate, req),
   updateConnection: (req) => invoke(IPC_CHANNELS.connectionsUpdate, req),
@@ -92,4 +97,15 @@ const api: IvmApi = {
   deleteSnapshot: (req) => invoke(IPC_CHANNELS.snapshotsDelete, req),
 };
 
+const editor: EditorApi = {
+  subscribe: cb => {
+    const listener = (_: unknown, dto: EditorDocument) => cb(dto);
+    ipcRenderer.on(EDITOR_IPC.open, listener);
+    ipcRenderer.send(EDITOR_IPC.ready);
+    return () => { ipcRenderer.removeListener(EDITOR_IPC.open, listener); };
+  },
+  save: (id, text) => ipcRenderer.invoke(EDITOR_IPC.action, 'save', id, text),
+  close: id => ipcRenderer.invoke(EDITOR_IPC.action, 'close', id),
+};
+const api = process.argv.includes('--ivm-editor') ? { editor } : mainApi;
 contextBridge.exposeInMainWorld('ivm', api);

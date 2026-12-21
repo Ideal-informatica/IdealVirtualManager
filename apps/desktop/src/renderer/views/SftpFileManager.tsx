@@ -98,6 +98,9 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     } finally { setLoading(false); }
   }, [sessionId]);
 
+  useEffect(() => window.ivm.onEditorSaved?.((id, file) => {
+    if (id === sessionId && (file.slice(0, file.lastIndexOf('/')) || '/') === path) void reload(path);
+  }), [sessionId, path, reload]);
   useEffect(() => { void reload(initialPath); }, [initialPath, reload]);
   useEffect(() => {
     if (navigationRequest && navigationRequest.sequence !== lastNavigationSequence.current) {

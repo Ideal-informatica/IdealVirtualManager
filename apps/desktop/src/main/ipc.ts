@@ -1,3 +1,4 @@
+import type { EditorWindow } from './editor-window';
 import { createAvailabilityCheck } from './ssh-availability';
 import { IvmError } from '@ivm/core';
 import type { Logger } from '@ivm/security';
@@ -17,6 +18,7 @@ export interface IpcMainLike {
   on?(channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => void): void;
 }
 export interface IpcExtras {
+  editor?: Pick<EditorWindow, 'open' | 'checkSession'>;
   hub: ConsoleHub;
   ssh: SshService;
   sshHub: SshHub;
@@ -103,6 +105,9 @@ export function registerIpcHandlers(
     },
     [IPC_CHANNELS.sftpOpenFile]: async (p, e) => {
       const o = p as Record<string, unknown>;
+      const path = o['path'];
+      const externalMedia = typeof path === 'string' && /\.(?:png|jpe?g|webp|gif|bmp|ico|avif|pdf|mp[34]|wav|ogg|flac|mkv|mov|avi|docx?|xlsx?|pptx?|zip|7z|rar|tar|gz)$/i.test(path);
+      if (!externalMedia) return need(need(extras).editor).open(need(e.sender), o['sessionId'], path);
       const openedFile = await need(extras).sftpHub.prepareFileOpen(need(e.sender), o['sessionId'], o['path']);
       const extension = extname(openedFile.fileName).toLowerCase();
       const executableExtensions = new Set(['.exe', '.com', '.bat', '.cmd', '.msi', '.msp', '.ps1', '.psm1', '.sh', '.bash', '.zsh', '.desktop', '.app', '.scr', '.jar', '.dll', '.so']);
@@ -166,7 +171,7 @@ export function registerIpcHandlers(
         return need(extras).sftpHub.downloadMany(owner, o['sessionId'], o['paths'], directory, true, progress);
       }
     },
-    [IPC_CHANNELS.sftpClose]: (p, e) => { need(extras).sftpHub.close(need(e.sender), p); return null; },
+    [IPC_CHANNELS.sftpClose]: (p, e) => { extras?.editor?.checkSession(p); need(extras).sftpHub.close(need(e.sender), p); return null; },
     [IPC_CHANNELS.clipboardRead]: () => need(extras).clipboard.read(),
     [IPC_CHANNELS.clipboardWrite]: async (p) => {
       if (typeof p !== 'string' || p.length > 1024 * 1024) throw new IvmError('VALIDATION', 'Texto inválido para a área de transferência.');

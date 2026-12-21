@@ -191,16 +191,17 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
 
   const openRemoteFile = (sessionId: string, entry: SftpEntryDTO) => void run(async () => {
     const result = await unwrap(window.ivm.openSftpFile({ sessionId, path: entry.path }));
+    if (result.editor) { addLog(`Editor aberto: ${entry.path}`); return; }
     if (result.opened) { addLog(`Arquivo aberto: ${result.fileName}`); onNotice(`"${result.fileName}" foi aberto no aplicativo associado. É uma cópia temporária; alterações locais não são enviadas automaticamente ao servidor.`); }
   });
-  const closeTab = (uid: string) => {
+  const closeTab = (uid: string) => void run(async () => {
     const tab = tabs.find((item) => item.uid === uid);
     if (!tab) return;
     const pairedFiles = tab.kind === 'terminal'
       ? tabs.find((item): item is FileTab => item.kind === 'files' && item.profile.id === tab.profile.id)
       : undefined;
-    if (tab.kind === 'files') void window.ivm.closeSftp(tab.sessionId);
-    if (pairedFiles) void window.ivm.closeSftp(pairedFiles.sessionId);
+    if (tab.kind === 'files') await unwrap(window.ivm.closeSftp(tab.sessionId));
+    if (pairedFiles) await unwrap(window.ivm.closeSftp(pairedFiles.sessionId));
     addLog(`Sessão encerrada: ${displayName(tab.profile)} (${tab.kind === 'files' ? 'SFTP' : 'SSH'})`);
     setTabs((current) => current.filter((item) => item.uid !== uid && item.uid !== pairedFiles?.uid));
     if (tab.kind === 'terminal') {
@@ -213,7 +214,7 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
     } else if (workspaceMode === 'sftp' && selectedProfileId === tab.profile.id) {
       onWorkspaceModeChange('workspace');
     }
-  };
+  });
 
   const submit = (event: FormEvent) => {
     event.preventDefault(); if (!form) return;

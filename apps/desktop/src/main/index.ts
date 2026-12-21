@@ -8,6 +8,7 @@ import { IvmService, SshService } from '@ivm/service';
 import { buildCsp } from './csp';
 import { ConsoleHub } from './console-hub';
 import { SshHub } from './ssh-hub';
+import { EditorWindow } from './editor-window';
 import { SftpHub } from './sftp-hub';
 import { registerIpcHandlers, registerIpcSendHandlers } from './ipc';
 import { isTrustedSender } from './trusted-sender';
@@ -134,7 +135,10 @@ async function main(): Promise<void> {
     on: (channel: string, listener: (e: never, ...a: unknown[]) => void) => ipcMain.on(channel, (e, ...args) => (listener as (e: unknown, ...a: unknown[]) => void)(e, ...args)),
   };
   const trusted = (url: string | undefined) => isTrustedSender(url, devServerUrl);
-  const extras = { hub, ssh, sshHub, sftpHub, dialogs: {
+  const win = createWindow(dataDir);
+  const editor = new EditorWindow(sftpHub, win, devServerUrl);
+  win.on('close', event => { if (!editor.closeBeforeExit()) event.preventDefault(); });
+  const extras = { hub, ssh, sshHub, sftpHub, editor, dialogs: {
     chooseUploadFiles: () => dialog.showOpenDialog({ title: 'Selecionar arquivos para enviar', properties: ['openFile', 'multiSelections'] }),
     chooseDownloadPath: async (defaultName: string) => { const result = await dialog.showSaveDialog({ title: 'Salvar arquivo remoto', defaultPath: defaultName }); return { canceled: result.canceled, filePath: result.filePath }; },
     chooseDownloadDirectory: () => dialog.showOpenDialog({ title: 'Selecionar pasta para os downloads', properties: ['openDirectory', 'createDirectory'] }),
@@ -151,7 +155,6 @@ async function main(): Promise<void> {
   registerIpcHandlers(ipcLike as never, service, logger, trusted, extras);
   registerIpcSendHandlers(ipcLike as never, hub, trusted, sshHub, sftpHub, dragIconPath);
 
-  const win = createWindow(dataDir);
   logger.info('aplicativo iniciado', { version: app.getVersion(), electron: process.versions.electron });
 
   if (smokeTest) {
@@ -170,7 +173,7 @@ async function main(): Promise<void> {
     });
   }
 
-  app.on('before-quit', () => { hub.closeAll(); sshHub.closeAll(); sftpHub.closeAll(); void service.dispose(); });
+  app.on('before-quit', event => { if (!editor.closeBeforeExit()) { event.preventDefault(); return; } hub.closeAll(); sshHub.closeAll(); sftpHub.closeAll(); void service.dispose(); });
   app.on('window-all-closed', () => { db.close(); app.quit(); });
 }
 

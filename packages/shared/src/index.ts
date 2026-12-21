@@ -100,7 +100,19 @@ export interface SftpTransferRequest { sessionId: string; path: string; overwrit
 export interface SftpDroppedFileDTO { name: string; size: number; type: string }
 export interface SftpDroppedUploadRequest { sessionId: string; path: string; files: SftpDroppedFileDTO[] }
 export interface SftpOpenFileRequest { sessionId: string; path: string }
-export interface SftpOpenFileResultDTO { fileName: string; opened: boolean }
+export interface SftpOpenFileResultDTO { fileName: string; opened: boolean; editor?: boolean }
+export const EDITOR_IPC = {
+  ready: 'ivm:editor:ready', open: 'ivm:editor:open', action: 'ivm:editor:action', saved: 'ivm:editor:saved',
+} as const;
+export interface EditorDocument {
+  id: string; server: string; sessionId: string; fileName: string; path: string;
+  text: string; eol: 'LF' | 'CRLF'; bom: boolean;
+}
+export interface EditorApi {
+  subscribe(cb: (document: EditorDocument) => void): () => void;
+  save(id: string, text: string): Promise<string | null>;
+  close(id: string): Promise<string | null>;
+}
 export interface SftpDragOutRequest { sessionId: string; paths: string[] }
 export interface SftpDragPrepareRequest { sessionId: string; paths: string[] }
 export interface SftpImagePreviewRequest { sessionId: string; path: string }
@@ -211,6 +223,8 @@ export interface EditVmRequest extends VmRef, VmConfigChange { confirmed?: boole
 export interface OperationResultDTO { state: TaskState; message: string }
 
 export interface IvmApi {
+  editor?: EditorApi;
+  onEditorSaved?(cb: (session: string, path: string) => void): () => void;
   listConnections(): Promise<IpcResult<ConnectionDTO[]>>;
   createConnection(req: CreateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;
   updateConnection(req: UpdateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;

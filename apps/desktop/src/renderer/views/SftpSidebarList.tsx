@@ -59,6 +59,9 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
     }
   }, [sessionId, onPathChange, onError]);
 
+  useEffect(() => window.ivm.onEditorSaved?.((id, file) => {
+    if (id === sessionId && (file.slice(0, file.lastIndexOf('/')) || '/') === path) void load(path);
+  }), [sessionId, path, load]);
   useEffect(() => { void load(initialPath || '/'); }, [load, initialPath]);
   useEffect(() => {
     const unsubscribeError = window.ivm.onSftpDragError((event) => {

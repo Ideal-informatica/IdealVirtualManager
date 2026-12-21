@@ -387,6 +387,19 @@ export class SftpHub {
   }
 
   /** Baixa uma cópia temporária para abrir no aplicativo associado do sistema operacional. */
+  async editDocument(owner: SenderLike, id: string, path: string) {
+    const session = this.own(owner, id);
+    const channel = session.channel;
+    if (!channel.editText) throw new ValidationError('Editor indisponível nesta sessão.');
+    const doc = await channel.editText(remote(path));
+    this.own(owner, id);
+    return { server: session.title, document: { ...doc, save: async (value: string) => {
+      this.own(owner, id);
+      await doc.save(value);
+      this.invalidatePreparedDrags(id);
+    } } };
+  }
+
   async prepareFileOpen(owner: SenderLike, id: unknown, path: unknown): Promise<{ localPath: string; fileName: string }> {
     const session = this.own(owner, id);
     const source = remote(path);

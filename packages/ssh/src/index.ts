@@ -1,3 +1,4 @@
+import { openText, type EditorTransport, type TextDocument } from './editor';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { rename as renameLocal, stat as statLocal, unlink as unlinkLocal } from 'node:fs/promises';
@@ -89,6 +90,7 @@ export interface SftpFileInfo {
   size: number; modifiedAt: string | null; permissions: string;
 }
 export interface SftpChannel {
+  editText?(path: string): Promise<TextDocument>;
   readonly home: string;
   list(path: string): Promise<SftpFileInfo[]>;
   mkdir(path: string): Promise<void>;
@@ -162,6 +164,7 @@ export function openSftp(o: SftpOptions): Promise<SftpChannel> {
           clearTimeout(timer);
           const channel: SftpChannel = {
             home,
+            editText: path => openText(raw as unknown as EditorTransport, safeRemotePath(path)),
             async list(path) {
               const target = safeRemotePath(path);
               const rows = await sftpCall<SftpEntryLike[]>((cb) => sftp.readdir(target, cb));
