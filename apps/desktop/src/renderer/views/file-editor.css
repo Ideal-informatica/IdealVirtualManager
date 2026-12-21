@@ -9,7 +9,7 @@
 .ivm-editor header strong { margin-right:12px }
 .ivm-editor header small { margin-left:auto; color:#aec0d1; font-size:12px }
 .ivm-editor button { color:inherit; background:transparent; padding:5px 9px; border:0; border-radius:4px; font:inherit; cursor:pointer; gap:6px }
-.ivm-editor header button:first-of-type { background:#65d9ad; color:#0b2821; font-weight:600 }
+.ivm-editor header button:first-of-type:enabled { background:#65d9ad; color:#0b2821; font-weight:600 }
 .ivm-editor button:hover:enabled { background:#334354; color:white }
 .ivm-editor button:disabled { opacity:.45; cursor:default }
 .ivm-editor :is(button,input):focus-visible { outline:2px solid #70e1bc; outline-offset:-2px }
@@ -26,14 +26,20 @@
 .ivm-editor .ed-empty { margin:auto; color:#adbdcc }
 .ivm-editor form { justify-content:flex-end; padding:5px 10px; background:#202d3a }
 .ivm-editor form input { background:#10161e; color:white; border:1px solid #475567; padding:5px 8px }
-.ivm-editor .ed-pane,.ivm-editor .ed-body { display:flex; flex:1; min-height:0; padding:0; gap:0 }
+.ivm-editor .ed-pane { display:flex; flex:1; min-height:0; padding:0; gap:0 }
 .ivm-editor .ed-pane { flex-direction:column }
 .ivm-editor .ed-pane[hidden] { display:none }
-.ivm-editor .ed-lines,.ivm-editor textarea { margin:0; border:0; padding:12px; font:14px/21px Consolas,"DejaVu Sans Mono",monospace }
-.ivm-editor .ed-lines { width:9ch; overflow:hidden; text-align:right; color:#7f95aa; background:#141c26; user-select:none }
-.ivm-editor .ed-lines .current { color:#75e7bb }
-.ivm-editor textarea { flex:1; min-width:0; min-height:0; border-radius:0; height:100%; resize:none; outline:none; background:#10161e; color:#e2ebf4; caret-color:#76ffd0; tab-size:4; white-space:pre; overflow:auto }
-.ivm-editor textarea::selection { background:#28547a }
 .ivm-editor .ed-error { background:#542731; color:#ffdae0; padding:9px 15px }
 .ivm-editor footer { background:#1b2834; font-size:12px; color:#c4d3e1; padding:6px 14px; gap:18px }
 .ivm-editor footer strong { margin-right:auto; color:#7be6be }
+.ivm-editor header,.ivm-editor form { gap:4px; flex-wrap:wrap; justify-content:flex-start }
+.ivm-editor header i { width:1px; height:20px; background:#41505e; margin:0 5px }
+.ivm-editor :is(header,form) button { padding:6px 7px }
+.ivm-editor button[aria-pressed=true] { background:#204d49; color:#8fffd4; box-shadow:inset 0 0 0 1px #408474 }
+.ivm-editor form input { width:175px; min-width:0 }
+.ivm-editor form span { color:#93dec9; margin-left:auto }
+.ivm-editor .ed-code { flex:1; min-height:0; width:100%; line-height:1.5; text-align:left }
+.ivm-editor .ed-code .ace_text-input { padding:0; border:0; min-height:0; resize:none; border-radius:0 }
+.ivm-editor .ed-code .ace_gutter { background:#151f29; color:#8ea4b8 }
+.ivm-editor .ed-code .ace_gutter-active-line { color:#86e8c2; background:#24333e }
+.ivm-editor .ed-code.ace-tomorrow-night { background:#111922 }

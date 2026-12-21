@@ -1,6 +1,29 @@
+import { useEffect, useState } from 'react';
 import type { SftpFileIconKind } from './sftp-file-presentation';
 
+const icons = new Map<string, Promise<string | null>>();
+
+function useWindowsIcon(kind: SftpFileIconKind, name?: string) {
+  const key = kind === 'folder' ? 'folder' : name?.toLowerCase().match(/\.[a-z0-9]{1,16}$/)?.[0];
+  const [icon, setIcon] = useState<{ key: string; url: string }>();
+  useEffect(() => {
+    if (!key || kind === 'link' || !window.ivm?.fileIcon) return;
+    let active = true;
+    let pending = icons.get(key);
+    if (!pending && icons.size < 512) {
+      pending = window.ivm.fileIcon(key).catch(() => null);
+      icons.set(key, pending);
+    }
+    void pending?.then(url => {
+      if (active && url?.startsWith('data:image/png;base64,')) setIcon({ key, url });
+    });
+    return () => { active = false; };
+  }, [key, kind]);
+  return icon && icon.key === key && kind !== 'link' ? icon.url : null;
+}
+
 interface Props {
+  name?: string;
   kind: SftpFileIconKind;
   className?: string;
   size?: number;
@@ -39,7 +62,10 @@ function FileGlyph({ kind }: { kind: SftpFileIconKind }) {
   }
 }
 
-export function SftpFileIcon({ kind, className, size = 25, title }: Props) {
+export function SftpFileIcon({ name, kind, className, size = 25, title }: Props) {
+  const src = useWindowsIcon(kind, name);
+  if (src) return <img className={className} src={src} alt={title ?? ''} draggable={false}
+    width={size} height={size} style={{ objectFit: 'contain', pointerEvents: 'none' }} />;
   if (kind === 'folder') {
     return (
       <svg className={className} width={size} height={size} viewBox="0 0 32 32" fill="none"

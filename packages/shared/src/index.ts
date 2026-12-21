@@ -101,6 +101,7 @@ export interface SftpDroppedFileDTO { name: string; size: number; type: string }
 export interface SftpDroppedUploadRequest { sessionId: string; path: string; files: SftpDroppedFileDTO[] }
 export interface SftpOpenFileRequest { sessionId: string; path: string }
 export interface SftpOpenFileResultDTO { fileName: string; opened: boolean; editor?: boolean }
+export const FILE_ICON_CHANNEL = 'ivm:file-icon';
 export const EDITOR_IPC = {
   ready: 'ivm:editor:ready', open: 'ivm:editor:open', action: 'ivm:editor:action', saved: 'ivm:editor:saved',
 } as const;
@@ -224,6 +225,7 @@ export interface OperationResultDTO { state: TaskState; message: string }
 
 export interface IvmApi {
   editor?: EditorApi;
+  fileIcon?(extension: string): Promise<string | null>;
   onEditorSaved?(cb: (session: string, path: string) => void): () => void;
   listConnections(): Promise<IpcResult<ConnectionDTO[]>>;
   createConnection(req: CreateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;

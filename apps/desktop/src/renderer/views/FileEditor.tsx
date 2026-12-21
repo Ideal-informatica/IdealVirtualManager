@@ -6,42 +6,68 @@ type Tab = EditorDocument & { saved: string; busy: boolean; error: string };
 const dirty = (doc: Tab) => doc.text !== doc.saved;
 const locationOf = (doc: Tab) => doc.server + ' · ' + doc.path;
 
-function BufferPane({ doc, active, change }: { doc: Tab; active: boolean; change: (text: string) => void }) {
-  const area = useRef<HTMLTextAreaElement>(null);
+import { createEditor, language, replaceAll } from './editor-engine';
+import type { Ace } from 'ace-builds';
+
+const icons = {
+  save:'M3 3h14l4 4v14H3z M7 3v7h10V3M7 21v-7h10v7',
+  undo:'M9 5L3 11l6 6M3 11h11q7 0 7 8',
+  redo:'M15 5l6 6-6 6M21 11H10q-7 0-7 8',
+  find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  replace:'M3 7h17l-4-4m4 4-4 4M21 17H4l4-4m-4 4 4 4',
+  wrap:'M3 5h18M3 11h14a4 4 0 0 1 0 8h-6m3-3-3 3 3 3M3 17h4',
+  spaces:'M13 21V4h5v17M21 4H9a5 5 0 0 0 0 10h4',
+  previous:'M12 21V3m-7 7 7-7 7 7', next:'M12 3v18m-7-7 7 7 7-7',
+  all:'M2 6h18l-3-3m3 3-3 3M2 13h18l-3-3m3 3-3 3M2 20h18l-3-3m3 3-3 3',
+  close:'M5 5l14 14M19 5 5 19',
+  match:'M2 18 7 5l5 13M4 14h6M15 10q6-3 6 2v6m0-5q-9 0-5 5 2 1 5-2',
+};
+function Tool({ icon, label, click, pressed, disabled }: {
+  icon: keyof typeof icons; label: string; click: () => void; pressed?: boolean; disabled?: boolean;
+}) {
+  return <button type="button" aria-label={label} title={label} disabled={disabled} aria-pressed={pressed} onClick={click}>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[icon]} /></svg>
+  </button>;
+}
+type Editors = Map<string, Ace.Editor>;
+function BufferPane({ doc, active, change, editors, wrap, spaces }: {
+  doc: Tab; active: boolean; change: (text: string) => void; editors: Editors; wrap: boolean; spaces: boolean;
+}) {
+  const host = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState([1, 1]);
-  const [scroll, setScroll] = useState(0);
-  const lineCount = doc.text.split('\n').length;
-  const start = Math.floor(scroll / 21);
-  const updatePosition = () => {
-    const el = area.current;
-    if (!el) return;
-    const before = el.value.slice(0, el.selectionStart);
-    setPosition([before.split('\n').length, before.length - before.lastIndexOf('\n')]);
-  };
+  const [mode] = useState(() => language(doc.path, doc.text));
   useLayoutEffect(() => {
-    if (active) { area.current?.focus(); updatePosition(); }
-  }, [active]);
+    const el = host.current!;
+    const editor = createEditor(el, mode, doc.text);
+    editors.set(doc.id, editor);
+    editor.textInput.getElement().setAttribute('aria-label', 'Editar ' + doc.path);
+    let queued = false;
+    editor.on('change', () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (editors.get(doc.id) === editor) change(editor.getValue());
+      });
+    });
+    editor.selection.on('changeCursor', () => {
+      const pos = editor.getCursorPosition();
+      setPosition([pos.row + 1, pos.column + 1]);
+    });
+    return () => { editors.delete(doc.id); editor.destroy(); el.replaceChildren(); };
+  }, [doc.id, editors, mode]);
+  useLayoutEffect(() => {
+    const editor = editors.get(doc.id)!;
+    editor.session.setUseWrapMode(wrap);
+    editor.setShowInvisibles(spaces);
+    if (active) { editor.resize(true); editor.focus(); }
+  }, [doc.id, active, editors, wrap, spaces]);
   return <section className="ed-pane" hidden={!active} role="tabpanel" aria-label={locationOf(doc)}>
-    <div className="ed-body">
-      <div className="ed-lines" aria-hidden="true">
-        <div style={{ transform: 'translateY(-' + scroll % 21 + 'px)' }}>
-          {Array.from({ length: Math.max(0, Math.min(300, lineCount - start)) }, (_, i) =>
-            <div className={position[0] === start + i + 1 ? 'current' : ''} key={i}>{start + i + 1}</div>)}
-        </div>
-      </div>
-      <textarea aria-label={'Editar ' + doc.path} ref={area} wrap="off" spellCheck={false} autoCapitalize="off"
-        autoCorrect="off" value={doc.text} onChange={event => { change(event.target.value); updatePosition(); }}
-        onSelect={updatePosition} onScroll={event => setScroll(event.currentTarget.scrollTop)}
-        onKeyDown={event => {
-          if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey) {
-            event.preventDefault();
-            document.execCommand('insertText', false, '\t');
-          }
-        }} />
-    </div>
+    <div ref={host} className="ed-code" />
     {doc.error && <div className="ed-error" role="alert">{doc.error}</div>}
     <footer><strong>{doc.busy ? 'Salvando…' : dirty(doc) ? 'Alterações não salvas' : 'Sincronizado'}</strong>
-      <span>Ln {position[0]} · Col {position[1]}</span><span>{lineCount} linhas</span>
+      <span>Ln {position[0]} · Col {position[1]}</span><span>{mode.toUpperCase()}</span>
       <span>UTF-8{doc.bom ? ' BOM' : ''}</span><span>{doc.eol}</span></footer>
   </section>;
 }
@@ -52,7 +78,15 @@ export function FileEditor({ api }: { api: EditorApi }) {
   const tab = tabs.find(item => item.id === id) ?? tabs[0];
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
-  const [missing, setMissing] = useState(false);
+  const [editors] = useState<Editors>(() => new Map());
+  const activeEditor = () => tab && editors.get(tab.id);
+  const [message, report] = useState('');
+  const [replace, setReplace] = useState(false);
+  const [replacement, setReplacement] = useState('');
+  const [matchCase, setMatchCase] = useState(false);
+  const [wrap, setWrap] = useState(() => localStorage.getItem('editor.wrap') === '1');
+  const [spaces, setSpaces] = useState(false);
+  const toggleWrap = () => { localStorage.setItem('editor.wrap', wrap ? '0' : '1'); setWrap(!wrap); };
   const input = useRef<HTMLInputElement>(null);
   const locks = useRef(new Set<string>());
   const patch = (key: string, props: Partial<Tab>) => setTabs(items => items.map(d => d.id === key ? { ...d, ...props } : d));
@@ -72,7 +106,7 @@ export function FileEditor({ api }: { api: EditorApi }) {
   }, [tabs, tab]);
   useEffect(() => {
     document.querySelector('.ed-tabs [aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    setMissing(false);
+    report('');
   }, [tab?.id]);
 
   async function save(doc: Tab) {
@@ -99,42 +133,62 @@ export function FileEditor({ api }: { api: EditorApi }) {
     } catch { patch(doc.id, { error: 'Não foi possível fechar esta aba.' }); }
     finally { locks.current.delete(doc.id); }
   }
-  function find() {
-    const area = document.querySelector<HTMLTextAreaElement>('.ed-pane:not([hidden]) textarea');
-    if (!query || !area) return;
-    const from = area.value.indexOf(query, area.selectionEnd);
-    const offset = from < 0 ? area.value.indexOf(query) : from;
-    setMissing(offset < 0);
-    if (offset < 0) return;
-    area.focus();
-    area.setSelectionRange(offset, offset + query.length);
-    area.scrollTop = Math.max(0, (area.value.slice(0, offset).split('\n').length - 3) * 21);
-    area.scrollLeft = Math.max(0, (offset - area.value.lastIndexOf('\n', offset - 1) - 6) * 8);
+  function find(backwards = false) {
+    const current = activeEditor();
+    if (!current || !query) return;
+    const result = current.find(query, { backwards, wrap: true, caseSensitive: matchCase, regExp: false, wholeWord: false });
+    report(result ? '' : 'Nenhuma ocorrência');
   }
-  const showSearch = () => { setSearch(true); requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); }); };
+  function substitute(all: boolean) {
+    const current = activeEditor();
+    if (!current || !query) return;
+    if (all) {
+      const count = replaceAll(current, query, replacement, matchCase);
+      report(count + (count === 1 ? ' substituição' : ' substituições'));
+      return;
+    }
+    const selected = current.getSelectedText();
+    if (matchCase ? selected === query : selected.toLowerCase() === query.toLowerCase()) {
+      current.insert(replacement);
+    }
+    find();
+  }
+  const showSearch = (withReplace: boolean) => {
+    const selected = activeEditor()?.getSelectedText();
+    if (selected && !selected.includes("\n")) setQuery(selected);
+    report(''); setSearch(true); setReplace(withReplace);
+    requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); });
+  };
+  const hideSearch = () => { setSearch(false); activeEditor()?.focus(); };
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setSearch(false); document.querySelector<HTMLTextAreaElement>('.ed-pane:not([hidden]) textarea')?.focus(); }
+      if (e.key === 'Escape' && search) hideSearch();
+      if (e.key === 'F3' && query) { e.preventDefault(); find(e.shiftKey); }
+      if (e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); toggleWrap(); }
       if (!tab || !(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
-      if (!['s', 'w', 'f', 'tab'].includes(key)) return;
-      e.preventDefault();
+      if (!['s', 'w', 'f', 'h', 'tab'].includes(key)) return;
+      e.preventDefault(); e.stopPropagation();
       if (key === 's') void save(tab);
       if (key === 'w') void close(tab);
-      if (key === 'f') showSearch();
+      if (key === 'f' || key === 'h') showSearch(key === 'h');
       if (key === 'tab') select(tabs[(tabs.indexOf(tab) + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]!.id);
     };
-    window.addEventListener('keydown', keys);
-    return () => window.removeEventListener('keydown', keys);
+    window.addEventListener('keydown', keys, true);
+    return () => window.removeEventListener('keydown', keys, true);
   });
 
   return <main className="ivm-editor">
     <header>
-      <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#67dfb0" strokeWidth="1.8"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6M14 3l-4 18" /></svg>
-      <strong>Editor SFTP</strong>
-      <button disabled={!tab || !dirty(tab) || tab.busy} onClick={() => tab && void save(tab)} title="Salvar no servidor (Ctrl+S)">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3zm3 0v7h10V3M7 21v-7h10v7" /></svg>Salvar</button>
-      <button disabled={!tab} onClick={showSearch} title="Localizar (Ctrl+F)">Localizar</button>
+      <Tool icon="save" label="Salvar (Ctrl+S)" disabled={!tab || !dirty(tab) || tab.busy} click={() => tab && void save(tab)} />
+      <Tool icon="undo" label="Desfazer (Ctrl+Z)" disabled={!tab} click={() => { activeEditor()?.undo(); activeEditor()?.focus(); }} />
+      <Tool icon="redo" label="Refazer (Ctrl+Y)" disabled={!tab} click={() => { activeEditor()?.redo(); activeEditor()?.focus(); }} />
+      <i />
+      <Tool icon="find" label="Localizar (Ctrl+F)" disabled={!tab} click={() => showSearch(false)} />
+      <Tool icon="replace" label="Substituir (Ctrl+H)" disabled={!tab} click={() => showSearch(true)} />
+      <i />
+      <Tool icon="wrap" label="Quebra automática de linha (Alt+Z)" pressed={wrap} click={toggleWrap} />
+      <Tool icon="spaces" label="Mostrar espaços e tabulações" pressed={spaces} click={() => setSpaces(!spaces)} />
       <small>{tabs.length} {tabs.length === 1 ? 'arquivo' : 'arquivos'}</small>
     </header>
     <nav className="ed-tabs" role="tablist" aria-label="Arquivos abertos">
@@ -149,10 +203,20 @@ export function FileEditor({ api }: { api: EditorApi }) {
     {tab ? <div className="ed-path"><b>{tab.server}</b><span title={tab.path}>{tab.path}</span></div> :
       <div className="ed-empty">Abra um arquivo de texto com dois cliques no SFTP.</div>}
     {search && tab && <form onSubmit={e => { e.preventDefault(); find(); }}>
-      <input ref={input} aria-label="Localizar texto" placeholder="Localizar texto" value={query} onChange={e => { setQuery(e.target.value); setMissing(false); }} />
-      <button disabled={!query}>Próximo</button>{missing && <span>Nenhuma ocorrência</span>}
-      <button type="button" onClick={() => setSearch(false)} aria-label="Fechar busca">×</button>
+      <input ref={input} aria-label="Localizar texto" placeholder="Localizar" value={query} onChange={e => { setQuery(e.target.value); report(''); }}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); find(e.shiftKey); } }} />
+      <Tool icon="match" label="Diferenciar maiúsculas e minúsculas" pressed={matchCase} click={() => setMatchCase(!matchCase)} />
+      <Tool icon="previous" label="Anterior (Shift+F3)" disabled={!query} click={() => find(true)} />
+      <Tool icon="next" label="Próximo (F3)" disabled={!query} click={() => find()} />
+      {replace && <>
+        <input aria-label="Substituir por" placeholder="Substituir por" value={replacement} onChange={e => setReplacement(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); substitute(false); } }} />
+        <Tool icon="replace" label="Substituir seleção e localizar próxima" disabled={!query} click={() => substitute(false)} />
+        <Tool icon="all" label="Substituir tudo nesta aba" disabled={!query} click={() => substitute(true)} />
+      </>}
+      <span role="status">{message}</span>
+      <Tool icon="close" label="Fechar busca (Esc)" click={hideSearch} />
     </form>}
-    {tabs.map(doc => <BufferPane key={doc.id} doc={doc} active={tab === doc} change={text => patch(doc.id, { text })} />)}
+    {tabs.map(doc => <BufferPane editors={editors} wrap={wrap} spaces={spaces} key={doc.id} doc={doc} active={tab === doc} change={text => patch(doc.id, { text })} />)}
   </main>;
 }

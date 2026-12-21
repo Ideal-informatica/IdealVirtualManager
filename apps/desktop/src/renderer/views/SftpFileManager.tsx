@@ -469,7 +469,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
                     onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectRow(event, item); }}
                     onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
                     onContextMenu={(event) => openContextMenu(event, item)}>
-                    <td><SftpFileIcon kind={presentation.icon} className={`sftp-file-icon tone-${presentation.tone}`} /><span className="sftp-file-name">{item.name}</span>{item.kind === 'symlink' && <small className="sftp-link-tag">link</small>}</td>
+                    <td><SftpFileIcon name={item.name} kind={presentation.icon} className={`sftp-file-icon tone-${presentation.tone}`} /><span className="sftp-file-name">{item.name}</span>{item.kind === 'symlink' && <small className="sftp-link-tag">link</small>}</td>
                     <td>{presentation.label}</td>
                     <td className="right sftp-mono">{item.kind === 'directory' ? '—' : formatSize(item.size)}</td>
                     <td>{formatDate(item.modifiedAt)}</td>
@@ -501,7 +501,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
                   onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
                   onContextMenu={(event) => openContextMenu(event, item)}>
                   <div className="sftp-thumbnail-preview">
-                    {imagePreviews[item.path] ? <img src={imagePreviews[item.path]} alt={`Prévia de ${item.name}`} draggable={false} /> : <SftpFileIcon kind={presentation.icon} className={`sftp-file-icon tone-${presentation.tone}`} />}
+                    {imagePreviews[item.path] ? <img src={imagePreviews[item.path]} alt={`Prévia de ${item.name}`} draggable={false} /> : <SftpFileIcon name={item.name} kind={presentation.icon} className={`sftp-file-icon tone-${presentation.tone}`} />}
                   </div>
                   <strong title={item.name}>{item.name}</strong>
                   <small>{presentation.label}{item.kind === 'directory' ? '' : ` · ${formatSize(item.size)}`}</small>

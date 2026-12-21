@@ -1,3 +1,4 @@
+import { registerFileIcons } from './file-icons';
 import { join } from 'node:path';
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -136,6 +137,7 @@ async function main(): Promise<void> {
   };
   const trusted = (url: string | undefined) => isTrustedSender(url, devServerUrl);
   const win = createWindow(dataDir);
+  registerFileIcons(win);
   const editor = new EditorWindow(sftpHub, win, devServerUrl);
   win.on('close', event => { if (!editor.closeBeforeExit()) event.preventDefault(); });
   const extras = { hub, ssh, sshHub, sftpHub, editor, dialogs: {

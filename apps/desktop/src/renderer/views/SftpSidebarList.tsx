@@ -199,7 +199,7 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
               onDrop={(event) => { event.stopPropagation(); if (item.kind === 'directory') void acceptDrop(event, item.path); }}
               onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectItem(event, item); }} onDoubleClick={() => activate(item)}
               title={isMovableSftpEntry(item) ? `Arraste para mover no servidor ou copiar para o computador: ${item.name}` : `Abrir ${item.name}`}>
-              <SftpFileIcon kind={presentation.icon} className={`ssh-remote-icon tone-${presentation.tone}`} size={21} />
+              <SftpFileIcon name={item.name} kind={presentation.icon} className={`ssh-remote-icon tone-${presentation.tone}`} size={21} />
               <span className="ssh-remote-name">{item.name}</span>
               {isDragPreparing(dragPaths) && <span className="ssh-remote-preparing" aria-label="Preparando arraste">…</span>}
               {item.kind === 'directory' && <span className="ssh-remote-chevron">›</span>}

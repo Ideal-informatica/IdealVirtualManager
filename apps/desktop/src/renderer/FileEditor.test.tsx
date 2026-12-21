@@ -1,3 +1,7 @@
+import { StrictMode } from 'react';
+import { SftpFileIcon } from './views/SftpFileIcon';
+import { language } from './views/editor-engine';
+import * as ace from 'ace-builds';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { EditorApi, EditorDocument } from '@ivm/shared';
@@ -11,21 +15,49 @@ it('mantém edições por sessão, reutiliza abas e salva somente a ativa', asyn
     subscribe: cb => { open = cb; return () => undefined; },
     save: vi.fn(async () => null), close: vi.fn(async () => null),
   };
-  render(<FileEditor api={api} />);
+  render(<StrictMode><FileEditor api={api} /></StrictMode>);
   const file: EditorDocument = { id: '1', sessionId: 'a', server: 'web', path: '/config', fileName: 'config', text: 'a', bom: false, eol: 'LF' };
   act(() => open(file));
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'editado' } });
+  const active = () => ace.edit(document.querySelector<HTMLElement>('.ed-pane:not([hidden]) .ed-code')!);
+  await act(async () => { active().setValue('editado', -1); });
   act(() => open({ ...file, id: '2', sessionId: 'b', server: 'db', text: 'b' }));
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('b');
+  expect(active().getValue()).toBe('b');
   act(() => open(file));
   expect(screen.getAllByRole('tab')).toHaveLength(2);
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('editado');
+  expect(active().getValue()).toBe('editado');
+  fireEvent.click(screen.getByLabelText('Quebra automática de linha (Alt+Z)'));
+  expect(active().session.getUseWrapMode()).toBe(true);
+  fireEvent.click(screen.getByLabelText('Substituir (Ctrl+H)'));
+  fireEvent.change(screen.getByLabelText('Localizar texto'), { target: { value: 'editado' } });
+  fireEvent.change(screen.getByLabelText('Substituir por'), { target: { value: 'novo' } });
+  await act(async () => { fireEvent.click(screen.getByLabelText('Substituir tudo nesta aba')); });
+  expect(active().getValue()).toBe('novo');
   vi.spyOn(window, 'confirm').mockReturnValue(false);
   fireEvent.keyDown(window, { key: 'w', ctrlKey: true });
   expect(api.close).not.toHaveBeenCalled();
   fireEvent.keyDown(window, { key: 's', ctrlKey: true });
-  await waitFor(() => expect(api.save).toHaveBeenCalledWith('1', 'editado'));
+  await waitFor(() => expect(api.save).toHaveBeenCalledWith('1', 'novo'));
   await waitFor(() => expect(screen.queryByText('Salvando…')).toBeNull());
   fireEvent.keyDown(window, { key: 'Tab', ctrlKey: true });
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('b');
+  expect(active().getValue()).toBe('b');
+});
+
+it('identifica configurações e scripts sem depender da extensão', () => {
+  expect(language('/etc/nginx/sites-available/loja', '')).toBe('nginx');
+  expect(language('/loja/.env.local', '')).toBe('ini');
+  expect(language('/root/backup', '#!/bin/bash')).toBe('sh');
+  expect(language('/srv/compose.yaml', '')).toBe('yaml');
+  expect(language('/srv/index.php', '')).toBe('php');
+});
+
+it('compartilha o ícone da extensão e não envia nomes ao Windows', async () => {
+  const fileIcon = vi.fn(async () => 'data:image/png;base64,AAAA');
+  const previous = window.ivm;
+  try {
+    window.ivm = { ...previous, fileIcon };
+    const { container } = render(<><SftpFileIcon kind="pdf" name="primeiro.PDF" /><SftpFileIcon kind="pdf" name="outro.pdf" /></>);
+    await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(2));
+    expect(fileIcon).toHaveBeenCalledTimes(1);
+    expect(fileIcon).toHaveBeenCalledWith('.pdf');
+  } finally { window.ivm = previous; }
 });

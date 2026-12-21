@@ -1,11 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { EDITOR_IPC, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
+import { FILE_ICON_CHANNEL, EDITOR_IPC, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
 
 const invoke = <T>(channel: IpcChannel, payload?: unknown): Promise<IpcResult<T>> =>
   ipcRenderer.invoke(channel, payload) as Promise<IpcResult<T>>;
 
 /** Única superfície exposta ao renderer: funções tipadas, sem acesso a ipcRenderer, Node ou credenciais. */
 const mainApi: IvmApi = {
+  fileIcon: ext => ipcRenderer.invoke(FILE_ICON_CHANNEL, ext),
   onEditorSaved: cb => {
     const listener = (_: unknown, session: string, path: string) => cb(session, path);
     ipcRenderer.on(EDITOR_IPC.saved, listener);
