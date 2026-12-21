@@ -1,0 +1,43 @@
+name: Docker integration
+on:
+  push:
+    branches: [check/docker-0.6.3.23-1]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@12.29.0 && pnpm install --frozen-lockfile
+      - run: pnpm verify && pnpm build
+      - name: Test Docker on disposable runner
+        if: always()
+        run: |
+          docker run -d --name ivm-web --label com.docker.compose.project=loja alpine:3.21 sleep 300
+          docker volume create ivm-data
+          docker swarm init --advertise-addr "$(hostname -I | cut -d' ' -f1)" >/dev/null
+          docker service create --detach=true --name ivm_test --label com.docker.stack.namespace=ivm --replicas 0 alpine:3.21 sleep 300
+          cat > packages/ssh/src/live.test.ts <<'END'
+          import { execFileSync } from 'node:child_process';
+          import { expect,it } from 'vitest';
+          import { dockerCommand,dockerRows } from './docker';
+          it('validates CLI on runner',()=>{
+            const cmd=(a:string,id?:string,n?:number)=>execFileSync('sh',['-c',dockerCommand(a,id,n)],{encoding:'utf8'});
+            for(const a of ['containers','services','images','volumes','networks','stacks']){
+              const rows=dockerRows(cmd(a)); console.log(a,rows.length); expect(rows.length).toBeGreaterThan(0);
+            }
+            const row=dockerRows(cmd('containers')).find(r=>r[1]==='ivm-web')!;
+            expect(row[6]).toBe('loja');
+            cmd('logs',row[0]);cmd('stop',row[0]);cmd('start',row[0]);cmd('restart',row[0]);
+            const svc=dockerRows(cmd('services'))[0]!;
+            cmd('scale',svc[0],1);
+          },60000);
+          END
+          pnpm exec vitest run packages/ssh/src/live.test.ts
