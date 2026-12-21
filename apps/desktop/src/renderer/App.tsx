@@ -1,3 +1,4 @@
+import { useFlash, useSidebar } from './workspace-ui';
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { ConnectionDTO, ConnectionInventoryDTO, DashboardDTO, InventoryDTO, VmDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from './api';
@@ -18,8 +19,15 @@ export function App() {
   const [connections, setConnections] = useState<ConnectionDTO[]>([]);
   const [inventory, setInventory] = useState<InventoryDTO | null>(null);
   const [dashboard, setDashboard] = useState<DashboardDTO | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const sidebar = useSidebar(view === 'about' ? null : view !== 'ssh' ? 'virtualization'
+    : sshMode === 'servers' ? 'servers' : sshMode === 'workspace' ? 'files' : null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [error, setError] = useFlash(5000, hovered || focused);
+  const [notice, setNotice] = useFlash(3000, hovered || focused);
+  useEffect(() => {
+    if (!error && !notice) { setHovered(false); setFocused(false); }
+  }, [error, notice]);
   const [loading, setLoading] = useState(true);
   const [sshPrefill, setSshPrefill] = useState<{ name: string; host: string } | null>(null);
   const lastVirt = useRef<View>('dashboard');
@@ -79,8 +87,9 @@ export function App() {
   const pageVm = pageEntry?.hosts.flatMap((h) => h.vms).find((v) => v.id === sel.vmId);
 
   return (
-    <div className={view === 'ssh' ? 'shell no-side ssh-shell' : view === 'about' ? 'shell no-side about-shell' : 'shell'}>
+    <div data-collapsed={sidebar.collapsed} className={view === 'ssh' ? 'shell no-side ssh-shell' : view === 'about' ? 'shell no-side about-shell' : 'shell'}>
       <header className="topbar">
+        {sidebar.button}
         <strong>Ideal Virtual Manager</strong>
         <nav className="topnav" aria-label="Seções">
           <button className={view !== 'ssh' && view !== 'about' ? 'active' : ''} onClick={() => setView(lastVirt.current)}>Virtualização</button>
@@ -99,9 +108,14 @@ export function App() {
       </header>
       {view !== 'ssh' && view !== 'about' && <Sidebar view={view} inventory={inventory} selectedConnectionId={sel.connectionId} selectedVmId={sel.vmId}
         onNavigate={(v) => setView(v)} onSelectServer={openServer} onSelectVm={openVm} onContext={contextOf} />}
+      <div className="ivm-flashes" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+        <ErrorBanner message={error} onClose={() => { setFocused(false); setError(null); }} />
+        {notice && <div className="notice" role="status"><span>{notice}</span>
+          <button className="link" aria-label="Fechar aviso" onClick={() => { setFocused(false); setNotice(null); }}>×</button>
+        </div>}
+      </div>
       <main className="content">
-        <ErrorBanner message={error} onClose={() => setError(null)} />
-        {notice && <p className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Fechar</button></p>}
         {loading && view !== 'about' && <p>Carregando…</p>}
         {view === 'about' && <AboutView />}
         {!loading && view === 'dashboard' && <DashboardView data={dashboard} onGoToConnections={() => setView('connections')} />}
