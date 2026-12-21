@@ -1,0 +1,109 @@
+name: Docker external stacks and Windows build
+on:
+  push:
+    branches: [check/docker-0.6.3.25-1]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@12.29.0 && pnpm install --frozen-lockfile
+      - run: pnpm verify && pnpm build
+      - name: Test external stacks
+        run: |
+          docker pull nginx:alpine
+          docker swarm init --advertise-addr "$(hostname -I | cut -d' ' -f1)" >/dev/null
+          python3 - <<'END'
+          import pathlib,subprocess,json,tempfile
+          code=pathlib.Path('packages/ssh/src/docker-manage.ts').read_text().split(chr(96))[1]
+          def docker(*args):
+              return subprocess.check_output(['docker',*args],text=True).strip()
+          def call(action,spec,expected=0):
+              print(action,spec.get('name'),expected,flush=True)
+              p=subprocess.run(['python3','-I','-c',code],input=json.dumps(dict(action=action,spec=spec)),capture_output=True,text=True)
+              assert p.returncode==expected,(action,p.returncode,p.stderr)
+              return json.loads(p.stdout or '{}')
+          base=pathlib.Path(tempfile.mkdtemp())
+          yaml='version: "3.8"\nservices:\n  web:\n    image: nginx:alpine\n'
+          file=base/'stack.yaml'
+          file.write_text(yaml)
+          docker('stack','deploy','-c',str(file),'terminal')
+          spec=call('readProject',dict(kind='stack',name='terminal'))
+          assert spec['importRequired'] and not spec['yaml']
+          call('deploy',dict(kind='stack',name='terminal',yaml=yaml),66)
+          spec['sourcePath']=str(file)
+          spec=call('loadProjectFile',spec)
+          assert spec['yaml']==yaml
+          spec['yaml']+= '    environment:\n      - TEST=yes\n'
+          file.write_text(yaml+'# changed externally\n')
+          call('deploy',spec,66)
+          file.write_text(yaml)
+          docker('service','update','--detach=true','--replicas','0','terminal_web')
+          call('deploy',spec,66)
+          spec=call('readProject',dict(kind='stack',name='terminal'))
+          spec['sourcePath']=str(file)
+          spec=call('loadProjectFile',spec)
+          spec['yaml']+= '    environment:\n      - TEST=yes\n'
+          sid=docker('service','inspect','--format','{{.ID}}','terminal_web')
+          call('deploy',spec)
+          assert docker('service','inspect','--format','{{.ID}}','terminal_web')==sid
+          assert file.read_text()==yaml
+          spec=call('readProject',dict(kind='stack',name='terminal'))
+          assert not spec['importRequired'] and 'TEST=yes' in spec['yaml']
+          call('deploy',spec)
+          call('deploy',dict(kind='stack',name='newstack',yaml=yaml))
+          docker('image','tag','nginx:alpine','portainer/portainer-ce:ivm-test')
+          folder=base/'data'/'compose'/'5'
+          folder.mkdir(parents=True)
+          portfile=folder/'docker-compose.yml'
+          portfile.write_text(yaml)
+          docker('run','-d','--name','portainer-sim','-v',str(base/'data')+':/data','portainer/portainer-ce:ivm-test')
+          docker('stack','deploy','-c',str(portfile),'portainerstack')
+          p=call('readProject',dict(kind='stack',name='portainerstack'))
+          assert str(portfile) in p['sourceCandidates'],p
+          p['sourcePath']=str(portfile)
+          p=call('loadProjectFile',p)
+          p['yaml']+= '    environment:\n      - TEST=portainer\n'
+          call('deploy',p)
+          assert portfile.read_text()==yaml
+          compose=base/'compose.yaml'
+          compose.write_text(yaml)
+          docker('compose','-p','external','-f',str(compose),'up','-d')
+          p=call('readProject',dict(kind='compose',name='external'))
+          assert str(compose) in p['sourceCandidates']
+          p['sourcePath']=str(compose)
+          p=call('loadProjectFile',p)
+          call('deploy',p)
+          print('External stack and Compose tests passed')
+          END
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 74bb011333fea71570e344357eb69e317c00f941
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386
+          npm install -g pnpm@12.29.0
+          pnpm install --frozen-lockfile
+          IVM_BUILD_MODE=wine IVM_OUTPUT_DIR="$RUNNER_TEMP/assets" bash scripts/build-windows-local.sh --local
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IVM-Windows-v0.6.3.25
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
