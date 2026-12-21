@@ -40,3 +40,19 @@
 .docker-form .docker-import { display:grid; gap:10px; padding:12px; border:1px solid #40566b; border-radius:6px; }
 .docker-form .docker-import-note { display:grid; gap:6px; padding:12px; background:#393528; color:#f3dbaa; border:1px solid #716343; border-radius:6px; }
 .docker-form input[hidden] { display:none; }
+
+.docker-table { user-select:none; }
+.docker-table .docker-check { width:36px; min-width:36px; max-width:36px; text-align:center; padding:6px; }
+.docker-table input[type=checkbox] { width:16px; height:16px; accent-color:#62b3f4; cursor:pointer; vertical-align:middle; padding:0; }
+.docker-table tbody tr { cursor:default; outline-offset:-2px; }
+.docker-table tbody tr:hover td { background:#253a4d; }
+.docker-table tbody tr.docker-selected td { background:#244967; color:#edf7ff; }
+.docker-table tbody tr.docker-selected td:first-child { box-shadow:inset 3px 0 #68befd; }
+.docker-table tbody tr:focus-visible { outline:2px solid #80bded; }
+.docker-selection { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 10px; border:1px solid #435c74; border-radius:6px; background:#203144; }
+.docker-selection strong { margin-right:8px; color:#c6e8ff; }
+.docker-panel .docker-danger { color:#ffb7b7; }
+.docker-context-menu { position:fixed; z-index:1000; display:flex; flex-direction:column; width:max-content; min-width:180px; max-width:min(310px,calc(100vw - 8px)); max-height:calc(100vh - 8px); overflow:auto; padding:5px; border:1px solid #52677f; border-radius:7px; background:#192737; box-shadow:0 8px 24px #0009; }
+.docker-context-title { padding:7px 10px; font-size:12px; color:#a9c0d8; border-bottom:1px solid #3a4b5d; overflow-wrap:anywhere; }
+.docker-panel .docker-context-menu button { border:none; background:transparent; text-align:left; padding:8px 10px; border-radius:4px; }
+.docker-panel .docker-context-menu button:hover:enabled,.docker-panel .docker-context-menu button:focus-visible { background:#345773; outline:none; }

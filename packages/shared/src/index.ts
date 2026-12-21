@@ -72,7 +72,9 @@ export interface DockerSpec {
   importRequired?: boolean; sourceCandidates?: string[]; sourcePath?: string; sourceHash?: string;
   image?: string; restart?: string; ports?: string; volumes?: string; env?: string; network?: string;
 }
-export interface DockerRequest { profileId: string; action: DockerList | DockerAction | 'logs' | 'serviceLogs' | 'scale' | DockerManage; spec?: DockerSpec; id?: string; replicas?: number }
+export type DockerResourceAction = 'inspectContainer' | 'inspectService' | 'inspectImage' | 'inspectVolume' | 'inspectNetwork'
+  | 'removeImage' | 'removeVolume' | 'removeNetwork';
+export interface DockerRequest { profileId: string; action: DockerList | DockerAction | 'logs' | 'serviceLogs' | 'scale' | DockerManage | DockerResourceAction; spec?: DockerSpec; id?: string; replicas?: number }
 export interface DockerResult { rows: string[][]; logs: string }
 export interface SshProfileDTO {
   id: string; name: string; host: string; port: number; username: string; authType: 'password' | 'key';

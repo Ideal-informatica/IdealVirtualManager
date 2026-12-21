@@ -404,8 +404,8 @@ export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown,
       client.destroy();
       if (err) { reject(err); return; }
       try {
-        if (input || action === 'logs' || action === 'serviceLogs') resolve({ rows: [], logs: output });
-        else if (action === 'scale' || action === 'start' || action === 'stop' || action === 'restart') resolve({ rows: [], logs: '' });
+        if (input || action === 'logs' || action === 'serviceLogs' || (typeof action === 'string' && action.startsWith('inspect'))) resolve({ rows: [], logs: output });
+        else if (action === 'scale' || action === 'start' || action === 'stop' || action === 'restart' || action === 'removeImage' || action === 'removeVolume' || action === 'removeNetwork') resolve({ rows: [], logs: '' });
         else resolve({ rows: dockerRows(output), logs: '' });
       } catch (error) { reject(error); }
     };

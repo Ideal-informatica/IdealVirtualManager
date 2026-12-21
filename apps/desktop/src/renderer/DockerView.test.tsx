@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DockerRequest, SshProfileDTO } from '@ivm/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DockerView } from './views/DockerView';
@@ -105,4 +105,114 @@ it('edita a stack externa usando o YAML importado, sem implantar ao abrir', asyn
       action: 'deploy', profileId: 'ssh', spec: expect.objectContaining({ name: 'loja', yaml, revision: 'snapshot', sourcePath: path }),
     })));
   } finally { cleanup(); dialog.showModal = open; dialog.close = close; }
+});
+
+it('seleciona linhas com Ctrl e Shift, preserva a seleção no botão direito e confirma ações em lote', async () => {
+  const docker = setup();
+  const other = 'd'.repeat(64);
+  const task = 'c'.repeat(64);
+  docker.mockImplementation(async ({ action }) => ({
+    ok: true, data: { logs: '', rows: action === 'containers' ? [
+      [id,'web','nginx','running','Up','','',''],
+      [other,'db','postgres','running','Up','','',''],
+      [task,'swarm-task','nginx','running','Up','','','web_service'],
+    ] : [] },
+  }));
+  await screen.findAllByRole('option', { name: /admin@host/ });
+  fireEvent.change(screen.getByLabelText('Servidor Docker'), { target: { value: 'ssh' } });
+  const web = (await screen.findByText('web')).closest('tr')!;
+  const db = screen.getByText('db').closest('tr')!;
+  const swarm = screen.getByText('swarm-task').closest('tr')!;
+  fireEvent.click(web);
+  fireEvent.click(db, { ctrlKey: true });
+  expect(web.getAttribute('aria-selected')).toBe('true');
+  expect(db.getAttribute('aria-selected')).toBe('true');
+  expect(swarm.getAttribute('aria-selected')).toBe('false');
+  fireEvent.contextMenu(db, { clientX: 80, clientY: 80 });
+  expect(screen.getByRole('menu').getAttribute('aria-label')).toBe('2 itens selecionados');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Parar selecionados' }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(docker.mock.calls.filter(([r]) => r.action === 'stop')).toHaveLength(0);
+  fireEvent.click(web);
+  fireEvent.click(swarm, { shiftKey: true });
+  expect(swarm.getAttribute('aria-selected')).toBe('true');
+  fireEvent.contextMenu(swarm);
+  expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Parar selecionados' })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todos os itens visíveis' }));
+  expect(web.getAttribute('aria-selected')).toBe('false');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todos os itens visíveis' }));
+  expect(web.getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(web);
+  fireEvent.click(db, { shiftKey: true });
+  confirm.mockReturnValue(true);
+  fireEvent.contextMenu(db);
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Parar selecionados' }));
+  await waitFor(() => expect(docker.mock.calls.filter(([r]) => r.action === 'stop').map(([r]) => r.id)).toEqual([id, other]));
+  expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it('oferece inspeção e exclusão de recursos por ID e protege redes padrão', async () => {
+  const docker = setup();
+  const nid = 'z'.repeat(25);
+  const img = 'sha256:' + id;
+  docker.mockImplementation(async ({ action }) => ({
+    ok: true, data: { logs: action === 'inspectNetwork' ? '{"Driver":"overlay"}' : '', rows:
+      action === 'networks' ? [['public','overlay','swarm',nid], ['bridge','bridge','local',id]]
+      : action === 'images' ? [['nginx','alpine',img,'10 MB','1 day']]
+      : action === 'volumes' ? [['data','local','local']] : [] },
+  }));
+  await screen.findAllByRole('option', { name: /admin@host/ });
+  fireEvent.change(screen.getByLabelText('Servidor Docker'), { target: { value: 'ssh' } });
+  fireEvent.click(screen.getByText('Redes'));
+  const publicRow = (await screen.findByText('public')).closest('tr')!;
+  const bridge = screen.getAllByText('bridge')[0]!.closest('tr')!;
+  fireEvent.contextMenu(bridge);
+  expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Remover' })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  fireEvent.keyDown(publicRow, { key: 'F10', shiftKey: true });
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Inspecionar' }));
+  await screen.findByText(/"Driver": "overlay"/);
+  expect(docker).toHaveBeenCalledWith({ action:'inspectNetwork', profileId:'ssh', id:nid });
+  fireEvent.click(screen.getByText('Imagens'));
+  const imageRow = (await screen.findByText('nginx')).closest('tr')!;
+  fireEvent.contextMenu(imageRow);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Remover' }));
+  await waitFor(() => expect(docker).toHaveBeenCalledWith({ action:'removeImage', profileId:'ssh', id:img }));
+  await waitFor(() => expect((screen.getByRole('button', { name:'Volumes' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByText('Volumes'));
+  fireEvent.contextMenu((await screen.findByText('data')).closest('tr')!);
+  fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name:'Remover' }));
+  await waitFor(() => expect(docker).toHaveBeenCalledWith({ action:'removeVolume', profileId:'ssh', id:'data' }));
+  expect(confirm.mock.calls[1]?.[0]).toContain('permanentemente');
+});
+
+it('remove somente containers individuais parados e limpa seleção ao filtrar', async () => {
+  const docker = setup();
+  const other = 'e'.repeat(64);
+  docker.mockImplementation(async ({ action }) => ({
+    ok: true, data: { logs: '', rows: action === 'containers' ? [
+      [id,'a-web','nginx','exited','Exited','','',''],
+      [other,'b-db','postgres','created','Created','','',''],
+      ['f'.repeat(64),'c-compose','nginx','exited','Exited','','site',''],
+    ] : [] },
+  }));
+  await screen.findAllByRole('option', { name: /admin@host/ });
+  fireEvent.change(screen.getByLabelText('Servidor Docker'), { target: { value: 'ssh' } });
+  const web = (await screen.findByText('a-web')).closest('tr')!;
+  fireEvent.click(screen.getByRole('checkbox', { name:'Selecionar todos os itens visíveis' }));
+  expect(screen.queryByRole('button', { name:'Remover selecionados' })).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a-web' } });
+  expect(web.getAttribute('aria-selected')).toBe('false');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  fireEvent.click(web);
+  fireEvent.click(screen.getByText('b-db').closest('tr')!, { ctrlKey: true });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button', { name:'Remover selecionados' }));
+  await waitFor(() => expect(docker.mock.calls.filter(([r]) => r.action === 'remove').map(([r]) => r)).toEqual([
+    { action:'remove', profileId:'ssh', id, spec:{ name:'a-web' } },
+    { action:'remove', profileId:'ssh', id:other, spec:{ name:'b-db' } },
+  ]));
 });

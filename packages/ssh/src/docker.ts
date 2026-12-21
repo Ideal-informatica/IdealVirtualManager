@@ -7,14 +7,29 @@ const queries = {
     '(.Label "com.docker.compose.project")', '(.Label "com.docker.swarm.service.name")']),
   services: 'service ls' + fields(['.ID', '.Name', '.Image', '.Mode', '.Replicas', '.Ports']),
   stacks: 'stack ls' + fields(['.Name', '.Services']),
-  images: 'image ls' + fields(['.Repository', '.Tag', '.ID', '.Size', '.CreatedSince']),
+  images: 'image ls --no-trunc' + fields(['.Repository', '.Tag', '.ID', '.Size', '.CreatedSince']),
   volumes: 'volume ls' + fields(['.Name', '.Driver', '.Scope']),
-  networks: 'network ls' + fields(['.Name', '.Driver', '.Scope', '.ID']),
+  networks: 'network ls --no-trunc' + fields(['.Name', '.Driver', '.Scope', '.ID']),
 };
 
 export function dockerCommand(action: unknown, id?: unknown, replicas?: unknown) {
   if (typeof action !== 'string') throw new ValidationError('Operação Docker inválida.');
   if (Object.hasOwn(queries, action)) return cli + queries[action as keyof typeof queries];
+  const resources = {
+    inspectContainer: ['container inspect', /^[a-f0-9]{64}$/],
+    inspectService: ['service inspect', /^[a-z0-9]{12}([a-z0-9]{13})?$/],
+    inspectImage: ['image inspect', /^sha256:[a-f0-9]{64}$/],
+    inspectVolume: ['volume inspect', /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/],
+    inspectNetwork: ['network inspect', /^(?:[a-f0-9]{64}|[a-z0-9]{25})$/],
+    removeImage: ['image rm --no-prune', /^sha256:[a-f0-9]{64}$/],
+    removeVolume: ['volume rm', /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/],
+    removeNetwork: ['network rm', /^(?:[a-f0-9]{64}|[a-z0-9]{25})$/],
+  } as const;
+  if (Object.hasOwn(resources, action)) {
+    const [command, pattern] = resources[action as keyof typeof resources];
+    if (typeof id !== 'string' || !pattern.test(id)) throw new ValidationError('Identificador Docker inválido.');
+    return cli + command + ' -- ' + id;
+  }
   if (action === 'scale' || action === 'serviceLogs') {
     if (typeof id !== 'string' || !/^[a-z0-9]{12}([a-z0-9]{13})?$/.test(id)) throw new ValidationError('ID de serviço inválido.');
     if (action === 'serviceLogs') return cli + 'service logs --tail 150 --timestamps ' + id + ' 2>&1';

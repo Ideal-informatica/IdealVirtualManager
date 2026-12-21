@@ -1,6 +1,7 @@
+import { DockerContextMenu, type DockerMenuItem } from './DockerContextMenu';
 import { DockerForm, type DockerFormTarget } from './DockerForm';
-import { useEffect, useRef, useState } from 'react';
-import type { DockerAction, DockerList, DockerRequest, SshProfileDTO } from '@ivm/shared';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react';
+import type { DockerAction, DockerList, DockerRequest, DockerResourceAction, SshProfileDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import './docker.css';
 
@@ -18,7 +19,32 @@ const additions: Partial<Record<Page, [DockerFormTarget['type'], string]>> = {
   containers: ['create', 'Criar container'], compose: ['compose', 'Novo projeto'], stacks: ['stack', 'Nova stack'],
   images: ['pull', 'Baixar imagem'], volumes: ['volume', 'Criar volume'], networks: ['network', 'Criar rede'],
 };
-const verbs = { start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar' };
+const verbs = { start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar', remove: 'Remover' };
+type BatchAction = DockerAction | 'remove' | 'removeImage' | 'removeVolume' | 'removeNetwork';
+const resourceRemoval = { images: 'removeImage', volumes: 'removeVolume', networks: 'removeNetwork' } as const;
+const resourceInspection = {
+  containers: 'inspectContainer', compose: 'inspectContainer', services: 'inspectService',
+  images: 'inspectImage', volumes: 'inspectVolume', networks: 'inspectNetwork',
+} as const;
+function rowKey(page: Page, row: string[]) {
+  // One image can have several repository/tag aliases.
+  return JSON.stringify(page === 'images' ? row.slice(0, 3) : [resourceId(page,row)]);
+}
+function rowName(page: Page, row: string[]) {
+  return page === 'images' ? row[0] + ':' + row[1] : ['containers','compose','services'].includes(page) ? row[1] ?? '' : row[0] ?? '';
+}
+function resourceId(page: Page, row: string[]) {
+  return page === 'images' ? row[2] : page === 'networks' ? row[3] : row[0];
+}
+function canBatch(page: Page, row: string[], action: BatchAction) {
+  if (action === 'removeImage') return page === 'images';
+  if (action === 'removeVolume') return page === 'volumes';
+  if (action === 'removeNetwork') return page === 'networks' && !['bridge','host','none','ingress'].includes(row[0] ?? '');
+  if (page !== 'containers' && page !== 'compose') return false;
+  if (row[7]) return false; // Swarm tasks are managed by the service.
+  if (action === 'remove') return !row[6] && ['created','exited'].includes(row[3] ?? '');
+  return action === 'start' ? ['created','exited'].includes(row[3] ?? '') : row[3] === 'running';
+}
 
 async function request(input: DockerRequest) {
   if (!window.ivm.docker) throw new Error('Atualize o aplicativo para acessar o Docker.');
@@ -38,6 +64,14 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const [group, setGroup] = useState('');
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState(false);
+  const operation = useRef(false);
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set());
+  const anchor = useRef<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; keys: string[] } | null>(null);
+  const menuOrigin = useRef<HTMLElement | null>(null);
+  const closeMenu = useCallback(() => { setMenu(null); menuOrigin.current?.focus({ preventScroll: true }); menuOrigin.current = null; }, []);
+  const clearSelection = useCallback(() => { setChosen(new Set()); anchor.current = null; setMenu(null); menuOrigin.current = null; }, []);
+  const [details, setDetails] = useState<{ name: string; text: string } | null>(null);
   const [error, fail] = useState('');
   const [logs, showLogs] = useState<{ name: string; text: string } | null>(null);
   const [revision, reload] = useState(0);
@@ -59,21 +93,21 @@ export function DockerView({ refresh, onServers, onNotice }: {
   useEffect(() => {
     if (!server || server.hostKeyStatus !== 'trusted' ) return;
     let cancelled = false;
-    setScale(null); setBusy(true); fail(''); setRows([]);
+    clearSelection(); setScale(null); setBusy(true); fail(''); setRows([]);
     void request({ profileId, action: page === 'compose' ? 'containers' : page }).then(result => {
       if (!cancelled) setRows(result.rows);
     }).catch(e => { if (!cancelled) fail(errorMessage(e)); })
       .finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
-  }, [profileId, server, page, refresh, revision]);
+  }, [profileId, server, page, refresh, revision, clearSelection]);
 
   function navigate(next: Page, project = '') {
-    setScale(null); changePage(next); filter(''); setGroup(project); showLogs(null); fail('');
+    clearSelection(); setDetails(null); setScale(null); changePage(next); filter(''); setGroup(project); showLogs(null); fail('');
     if (next !== page) setRows([]);
   }
 
   async function operate(row: string[], action: DockerAction | 'logs' | 'scale') {
-    if (!server || acting || busy) return;
+    if (!server || operation.current || acting || busy) return;
     const [id, name] = row;
     if (!id || !name) return;
     let replicas: number | undefined;
@@ -85,20 +119,153 @@ export function DockerView({ refresh, onServers, onNotice }: {
       replicas = Number(value);
       if (!window.confirm('Alterar ' + target + ' para ' + replicas + ' réplicas?' + (replicas === 0 ? '\nTodas as tarefas serão interrompidas.' : ''))) return;
     } else if (action !== 'logs' && !window.confirm(verbs[action] + ' ' + target + '?')) return;
-    setScale(null); setActing(true); showLogs(null); fail('');
+    operation.current = true; setScale(null); setActing(true); showLogs(null); setDetails(null); fail('');
     try {
       const result = await request({ profileId, id, action: action === 'logs' && service ? 'serviceLogs' : action, replicas });
       if (!alive.current) return;
       if (action === 'logs') showLogs({ name, text: result.logs || 'Sem registros.' });
       else { reload(n => n + 1); onNotice(action === 'scale' ? 'Alteração de réplicas solicitada para ' + target : 'Operação concluída em ' + target); }
     } catch (e) { if (alive.current) fail(errorMessage(e)); }
-    finally { if (alive.current) setActing(false); }
+    finally { operation.current = false; if (alive.current) setActing(false); }
   }
 
   const projects = Array.from(new Set(rows.map(r => r[6]).filter((s): s is string => !!s))).sort();
   const visible = rows.filter(r => (page !== 'compose' || (r[6] && (!group || r[6] === group))) &&
     r.some(field => field.toLowerCase().includes(query.trim().toLowerCase())));
   const locked = busy || acting;
+  const selected = visible.filter(row => chosen.has(rowKey(page, row)));
+  const allSelected = visible.length > 0 && selected.length === visible.length;
+  const someSelected = selected.length > 0 && !allSelected;
+
+  function pick(row: string[], shift = false, toggle = false) {
+    if (locked) return;
+    const key = rowKey(page, row);
+    const keys = visible.map(r => rowKey(page, r));
+    const previous = anchor.current === null ? -1 : keys.indexOf(anchor.current);
+    if (shift && previous >= 0) {
+      const index = keys.indexOf(key);
+      const range = keys.slice(Math.min(previous,index), Math.max(previous,index) + 1);
+      setChosen(current => new Set(toggle ? [...current, ...range] : range));
+      return;
+    }
+    anchor.current = key;
+    setChosen(current => {
+      if (!toggle) return new Set([key]);
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+  function selectAll() {
+    if (locked) return;
+    setChosen(new Set(visible.map(row => rowKey(page,row))));
+    anchor.current = visible[0] ? rowKey(page,visible[0]) : null;
+  }
+  function openContext(row: string[], origin: HTMLElement, x: number, y: number) {
+    if (locked) return;
+    const key = rowKey(page,row);
+    const keys = chosen.has(key) ? selected.map(r => rowKey(page,r)) : [key];
+    if (!chosen.has(key)) pick(row);
+    menuOrigin.current = origin;
+    setMenu({ x, y, keys });
+  }
+  function context(event: MouseEvent<HTMLTableRowElement>, row: string[]) {
+    event.preventDefault();
+    openContext(row,event.currentTarget,event.clientX,event.clientY);
+  }
+  function tableKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement || locked) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); selectAll(); }
+    if (event.key === 'Escape') clearSelection();
+  }
+  function availableBatch(targets: string[][]): { action: BatchAction; label: string }[] {
+    const actions: BatchAction[] = container ? ['start','stop','restart','remove']
+      : page in resourceRemoval ? [resourceRemoval[page as keyof typeof resourceRemoval]] : [];
+    return actions.filter(action => targets.length > 0 && targets.every(row => canBatch(page,row,action))).map(action => ({
+      action, label: action in verbs ? verbs[action as keyof typeof verbs] : 'Remover',
+    }));
+  }
+
+  async function batch(targets: string[][], action: BatchAction, label: string) {
+    if (!server || locked || operation.current || !targets.length || !targets.every(row => canBatch(page,row,action))) return;
+    // Tags sharing an image ID are a single resource for inspect/remove.
+    const unique = Array.from(new Map(targets.map(row => [resourceId(page,row),row])).values());
+    const names = targets.map(row => rowName(page,row));
+    const warning = action === 'removeVolume' ? '\nOs dados dos volumes selecionados serão excluídos permanentemente. O Docker recusará volumes em uso.'
+      : action === 'remove' ? '\nA camada gravável será descartada. Os volumes serão mantidos.'
+        : action === 'removeImage' || action === 'removeNetwork' ? '\nO Docker recusará recursos em uso.' : '';
+    if (!window.confirm(label + ' ' + unique.length + ' recurso(s) em ' + server.name + ' (' + server.host + ')?\n' +
+      names.slice(0,20).join('\n') + (names.length > 20 ? '\n… e mais ' + (names.length - 20) + ' item(ns)' : '') + warning)) return;
+    operation.current = true; setActing(true); setScale(null); showLogs(null); setDetails(null); fail('');
+    const failures: string[] = [];
+    let completed = 0;
+    try {
+      for (const row of unique) {
+        if (!alive.current) break;
+        try {
+          await request({ profileId, id: resourceId(page,row), action, ...(action === 'remove' ? { spec: { name: rowName(page,row) } } : {}) });
+          completed++;
+        } catch (e) { failures.push(rowName(page,row) + ' · ' + errorMessage(e)); }
+      }
+      if (alive.current) {
+        reload(n => n + 1);
+        // Keep the batch report visible across the reload.
+        onNotice(label + ': ' + completed + '/' + unique.length + ' concluído(s).' + (failures.length ? ' Falhas: ' + failures.join(' | ') : ''));
+        if (failures.length) setDetails({ name: 'Resultado da operação', text: failures.join('\n') });
+      }
+    } finally { operation.current = false; if (alive.current) setActing(false); }
+  }
+
+  async function inspect(row: string[]) {
+    if (!server || locked || operation.current || page === 'stacks') return;
+    operation.current = true; setActing(true); showLogs(null); setDetails(null); fail('');
+    try {
+      const result = await request({ profileId, id: resourceId(page,row), action: resourceInspection[page] as DockerResourceAction });
+      if (alive.current) {
+        let content = result.logs;
+        try { content = JSON.stringify(JSON.parse(content), null, 2); } catch { /* Exibe a resposta original. */ }
+        setDetails({ name: rowName(page,row), text: content || 'Sem informações.' });
+      }
+    } catch (e) { if (alive.current) fail(errorMessage(e)); }
+    finally { operation.current = false; if (alive.current) setActing(false); }
+  }
+  async function copy(text: string) {
+    try { await unwrap(window.ivm.writeClipboard(text)); onNotice('Copiado para a área de transferência.'); }
+    catch (e) { fail(errorMessage(e)); }
+  }
+
+  function singleActions(row: string[]): DockerMenuItem[] {
+    const [id, name, , state, status, , project, swarm] = row;
+    const items: DockerMenuItem[] = [];
+    if (container || service) items.push({ label: 'Logs', run: () => void operate(row,'logs') });
+    if (container && !swarm && !project) items.push({ label: 'Editar', run: () => openForm({ type:'edit', id, name }) });
+    if (container && !swarm && project) items.push({ label: 'Editar YAML', run: () => openForm({ type:'compose', name:project }) });
+    if (container && swarm) items.push({ label:'Ver serviço', run: () => { navigate('services'); filter(swarm); } });
+    if (service && state === 'replicated') items.push({ label:'Escalar', run: () => setScale({ row, value:status?.split('/')[1] ?? '' }) });
+    if (page === 'stacks') items.push({ label:'Editar YAML', run: () => openForm({ type:'stack', name:id }) },
+      { label:'Ver serviços', run: () => { navigate('services'); filter(id + '_'); } });
+    if (page === 'images' && id && name && id !== '<none>' && name !== '<none>')
+      items.push({ label:'Baixar novamente', run: () => openForm({ type:'pull', name:id + ':' + name }) });
+    for (const {action,label} of availableBatch([row])) items.push({ label, danger:action.startsWith('remove'),
+      run: () => action === 'remove' ? openForm({type:'remove',id,name}) : action in verbs
+        ? void operate(row,action as DockerAction) : void batch([row],action,label) });
+    return items;
+  }
+  function contextItems(targets: string[][]): DockerMenuItem[] {
+    if (targets.length === 1 && targets[0]) {
+      const row = targets[0];
+      return [...singleActions(row),
+        ...(page !== 'stacks' ? [{ label:'Inspecionar', run: () => void inspect(row) }] : []),
+        { label:'Copiar nome', run: () => void copy(rowName(page,row)) },
+        ...(resourceId(page,row) !== rowName(page,row) ? [{ label:'Copiar ID', run: () => void copy(resourceId(page,row) ?? '') }] : []),
+        { label:'Copiar informações', run: () => void copy(row.join('\t')) },
+      ];
+    }
+    return [...availableBatch(targets).map(({action,label}) => ({
+      label: label + ' selecionados', danger:action.startsWith('remove'), run: () => void batch(targets,action,label),
+    })), { label:'Copiar selecionados', run: () => void copy(targets.map(row => row.join('\t')).join('\n')) }];
+  }
+  const menuRows = menu ? visible.filter(row => menu.keys.includes(rowKey(page,row))) : [];
   return <section className="docker-panel" aria-label="Gerenciador Docker">
     <header><h2>Docker</h2>
       <select aria-label="Servidor Docker" value={profileId} disabled={acting} onChange={e => {
@@ -121,13 +288,22 @@ export function DockerView({ refresh, onServers, onNotice }: {
           close={message => { openForm(null); if (message) { onNotice(message); reload(n => n + 1); } }} />}
         <div className="docker-filter">
           {add && <button className="docker-add" disabled={locked} onClick={() => openForm({ type: add[0] })}>＋ {add[1]}</button>}
-          <input type="search" placeholder="Filtrar por nome, imagem ou ID" aria-label="Filtrar Docker" value={query} onChange={e => filter(e.target.value)} />
-          {page === 'compose' && <select value={group} aria-label="Projeto Compose" onChange={e => setGroup(e.target.value)}>
+          <input type="search" placeholder="Filtrar por nome, imagem ou ID" aria-label="Filtrar Docker" value={query} onChange={e => { clearSelection(); filter(e.target.value); }} />
+          {page === 'compose' && <select value={group} aria-label="Projeto Compose" onChange={e => { clearSelection(); setGroup(e.target.value); }}>
             <option value="">Todos os projetos</option>{projects.map(p => <option key={p}>{p}</option>)}
           </select>}
           <span role="status">{acting ? 'Executando…' : busy ? 'Consultando…' : visible.length + ' de ' + rows.length}</span>
           <button disabled={locked} onClick={() => reload(n => n + 1)}>Recarregar</button>
         </div>
+        {selected.length > 0 && <div className="docker-selection" role="toolbar" aria-label="Ações da seleção">
+          <strong>{selected.length} selecionado(s)</strong>
+          {availableBatch(selected).map(({action,label}) => <button key={action} type="button" disabled={locked}
+            className={action.startsWith('remove') ? 'docker-danger' : undefined} onClick={() => void batch(selected,action,label)}>{label} selecionados</button>)}
+          <button type="button" onClick={() => void copy(selected.map(row => row.join('\t')).join('\n'))}>Copiar selecionados</button>
+          <button type="button" onClick={clearSelection}>Limpar seleção</button>
+        </div>}
+        {details && <div className="docker-logs"><button onClick={() => setDetails(null)}>Fechar informações</button>
+          <strong>{details.name}</strong><pre>{details.text}</pre></div>}
         {scale && <form className="docker-filter" onSubmit={e => { e.preventDefault(); void operate(scale.row, 'scale'); }}>
           <label>Réplicas de {scale.row[1]} <input type="number" required min={0} max={1000} value={scale.value}
             onChange={e => setScale({ ...scale, value: e.target.value })} /></label>
@@ -137,35 +313,49 @@ export function DockerView({ refresh, onServers, onNotice }: {
         {logs && <div className="docker-logs"><button onClick={() => showLogs(null)}>Fechar logs</button>
           <strong>{logs.name} · últimas 150 linhas</strong><pre>{logs.text}</pre></div>}
         {!locked && !error && !visible.length && <p>Nenhum item encontrado.</p>}
-        {!!visible.length && <div className="docker-table"><table>
-          <thead><tr>{sections[page][1].map(h => <th key={h}>{h}</th>)}
-            {(container || service || page === 'stacks') && <th>Ações</th>}</tr></thead>
-          <tbody>{visible.map((r, i) => {
+        {!!visible.length && <div className="docker-table" tabIndex={0} onKeyDown={tableKey} onScroll={() => { if (menu) closeMenu(); }}>
+          <table>
+          <thead><tr><th className="docker-check"><input type="checkbox" aria-label="Selecionar todos os itens visíveis"
+            ref={el => { if (el) el.indeterminate = someSelected; }} disabled={locked} checked={allSelected}
+            onChange={() => allSelected ? clearSelection() : selectAll()} /></th>
+            {sections[page][1].map(h => <th key={h}>{h}</th>)}<th>Ações</th></tr></thead>
+          <tbody>{visible.map(r => {
             const [id, name, image, state, status, ports, project, swarm] = r;
             const cells = page === 'compose' ? [project, name, image, status, ports]
               : container ? [name, image, status, ports, swarm ? 'Swarm · ' + swarm : project || 'Individual']
               : service ? r.slice(1) : r;
-            return <tr key={i}>
+            const key = rowKey(page,r);
+            const checked = chosen.has(key);
+            const actions = singleActions(r);
+            return <tr key={key} tabIndex={0} aria-selected={checked} className={checked ? 'docker-selected' : undefined}
+              onClick={e => {
+                if ((e.target as HTMLElement).closest('button,input')) return;
+                pick(r,e.shiftKey,e.ctrlKey || e.metaKey);
+              }} onContextMenu={e => context(e,r)}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                  e.preventDefault(); const box = e.currentTarget.getBoundingClientRect();
+                  openContext(r,e.currentTarget,box.left + 24,box.top + 20);
+                } else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(r,e.shiftKey,true); }
+              }}>
+              <td className="docker-check"><input type="checkbox" aria-label={'Selecionar ' + rowName(page,r)} checked={checked} disabled={locked}
+                onClick={e => e.stopPropagation()} onChange={() => pick(r,false,true)} /></td>
               {cells.map((cell, j) => <td key={j} title={container && cell === name ? id : cell}>
                 {container && cell === status && <i data-state={state} />}{cell || '—'}</td>)}
-              {container && <td><div className="docker-actions">
-                <button disabled={locked} onClick={() => void operate(r, 'logs')}>Logs</button>
-                {!swarm && !project && <button disabled={locked} onClick={() => openForm({ type: 'edit', id, name })}>Editar</button>}
-                {!swarm && project && <button disabled={locked} onClick={() => openForm({ type: 'compose', name: project })}>Editar YAML</button>}
-                {!swarm && !project && (state === 'created' || state === 'exited') &&
-                  <button disabled={locked} onClick={() => openForm({ type: 'remove', id, name })}>Remover</button>}
-                {swarm ? <button disabled={locked} onClick={() => { navigate('services'); filter(swarm); }}>Ver serviço</button>
-                  : (state === 'running' ? (['stop','restart'] as const) : (['exited','created'].includes(state ?? '') ? ['start'] as const : []))
-                    .map(a => <button key={a} disabled={locked} onClick={() => void operate(r, a)}>{verbs[a]}</button>)}
-              </div></td>}
-              {service && <td><div className="docker-actions">
-                <button disabled={locked} onClick={() => void operate(r, 'logs')}>Logs</button>
-                {state === 'replicated' && <button disabled={locked} onClick={() => setScale({ row: r, value: status?.split('/')[1] ?? '' })}>Escalar</button>}
-              </div></td>}
-              {page === 'stacks' && <td><button disabled={locked} onClick={() => openForm({ type: 'stack', name: id })}>Editar YAML</button> <button disabled={locked} onClick={() => { navigate('services'); filter(id + '_'); }}>Ver serviços</button></td>}
+              <td><div className="docker-actions">
+                {actions.map(item => <button type="button" key={item.label} className={item.danger ? 'docker-danger' : undefined}
+                  disabled={locked} onClick={item.run}>{item.label}</button>)}
+                <button type="button" disabled={locked} title="Mais ações" aria-label={'Mais ações de ' + rowName(page,r)}
+                  onClick={e => { const box = e.currentTarget.getBoundingClientRect();
+                    openContext(r,e.currentTarget,box.left,box.bottom); }}>⋯</button>
+              </div></td>
             </tr>;
           })}</tbody>
         </table></div>}
+        {menu && menuRows.length > 0 && !locked && <DockerContextMenu x={menu.x} y={menu.y}
+          title={menuRows.length === 1 ? rowName(page,menuRows[0]!) : menuRows.length + ' itens selecionados'}
+          close={closeMenu} items={contextItems(menuRows)} />}
       </>}
   </section>;
 }

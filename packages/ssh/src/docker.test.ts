@@ -25,3 +25,17 @@ it('limita a entrada administrativa e mantém as consultas separadas', () => {
   expect(() => managementInput('deploy', undefined, { yaml: 'x'.repeat(524289) })).toThrow();
   expect(JSON.parse(managementInput('create', undefined, { env: 'SITE=loja' })!).spec.env).toBe('SITE=loja');
 });
+
+it('inspeciona e remove recursos por identificadores validados sem remoção forçada', () => {
+  const image = 'sha256:' + 'a'.repeat(64);
+  const overlay = 'z'.repeat(25);
+  expect(dockerCommand('inspectImage', image)).toContain('image inspect -- ' + image);
+  expect(dockerCommand('removeImage', image)).toContain('image rm --no-prune -- ' + image);
+  expect(dockerCommand('inspectNetwork', overlay)).toContain('network inspect -- ' + overlay);
+  expect(dockerCommand('removeNetwork', overlay)).toContain('network rm -- ' + overlay);
+  expect(dockerCommand('removeVolume', 'project_data')).toContain('volume rm -- project_data');
+  for (const action of ['inspectImage','inspectVolume','inspectNetwork','removeImage','removeVolume','removeNetwork']) {
+    expect(() => dockerCommand(action, '--force')).toThrow();
+    expect(() => dockerCommand(action, 'x;echo')).toThrow();
+  }
+});
