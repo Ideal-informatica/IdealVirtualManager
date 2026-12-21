@@ -7,8 +7,8 @@ import { FILE_ICON_CHANNEL } from '@ivm/shared';
 async function lookup(extension: string) {
   const dir = await mkdtemp(join(app.getPath('temp'), 'ivm-icon-'));
   try {
-    const sample = extension === 'folder' ? dir : join(dir, 'sample' + extension);
-    if (sample !== dir) await writeFile(sample, '', { flag: 'wx' });
+    const sample = join(dir, 'sample' + extension);
+    await writeFile(sample, '', { flag: 'wx' });
     const icon = await app.getFileIcon(sample, { size: 'normal' });
     return icon.isEmpty() ? null : icon.toDataURL();
   } finally {
@@ -22,7 +22,7 @@ export function registerFileIcons(win: BrowserWindow) {
   ipcMain.handle(FILE_ICON_CHANNEL, (event, ext: unknown) => {
     if (process.platform !== 'win32' || event.sender !== win.webContents ||
         event.senderFrame !== win.webContents.mainFrame || typeof ext !== 'string' ||
-        !/^(?:folder|\.[a-z0-9]{1,16})$/.test(ext)) return null;
+        !/^\.[a-z0-9]{1,16}$/.test(ext)) return null;
     const hit = cache.get(ext);
     if (hit) return hit;
     if (cache.size >= 512) return null;

@@ -1,3 +1,4 @@
+import { applicationIcon, windowLayout } from './window-layout';
 import { randomUUID } from 'node:crypto';
 import { join, posix } from 'node:path';
 import { BrowserWindow, dialog, ipcMain } from 'electron';
@@ -16,7 +17,7 @@ export class EditorWindow {
   private readonly docs = new Map<string, OpenDocument>();
   private readonly opening = new Set<string>();
 
-  constructor(private readonly hub: SftpHub, private readonly main: BrowserWindow, private readonly devUrl?: string) {
+  constructor(private readonly hub: SftpHub, private readonly main: BrowserWindow, private readonly dataDir: string, private readonly devUrl?: string) {
     ipcMain.on(EDITOR_IPC.ready, e => {
       if (!this.window || e.sender !== this.window.webContents || e.senderFrame !== e.sender.mainFrame) return;
       this.ready = true;
@@ -48,12 +49,17 @@ export class EditorWindow {
   }
 
   private create() {
+    const { restored, track } = windowLayout(this.dataDir, true);
+    const icon = applicationIcon();
     const win = new BrowserWindow({
-      title: 'Editor • Ideal Virtual Manager', width: 1050, height: 720, minWidth: 540, minHeight: 340,
+      ...(icon ? { icon } : {}),
+      x: restored.x, y: restored.y, width: restored.width, height: restored.height,
+      title: 'Editor • Ideal Virtual Manager', minWidth: Math.min(540, restored.width), minHeight: Math.min(340, restored.height),
       show: false, backgroundColor: '#111820', autoHideMenuBar: true,
       webPreferences: { ...buildWebPreferences(join(__dirname, '../preload/index.js')), additionalArguments: ['--ivm-editor'] },
     });
     this.window = win;
+    track(win);
     this.ready = false;
     win.removeMenu();
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -78,7 +84,7 @@ export class EditorWindow {
       if (this.closingMain && !this.main.isDestroyed()) setImmediate(() => { if (!this.main.isDestroyed()) this.main.close(); });
       this.closingMain = false;
     });
-    win.once('ready-to-show', () => this.focus());
+    win.once('ready-to-show', () => { if (restored.isMaximized) win.maximize(); this.focus(); });
     const loading = this.devUrl ? win.loadURL(this.devUrl + '#editor')
       : win.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'editor' });
     void loading.catch(() => { if (!win.isDestroyed()) { dialog.showErrorBox('Editor', 'Não foi possível carregar a janela do editor.'); win.destroy(); } });

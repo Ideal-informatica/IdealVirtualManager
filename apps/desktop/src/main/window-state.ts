@@ -16,7 +16,7 @@ const MAX_SAVED_DIMENSION = 10000;
 const MIN_VISIBLE_WIDTH = 160;
 const MIN_VISIBLE_HEIGHT = 80;
 
-export function parseWindowState(raw: string): PersistedWindowState | null {
+export function parseWindowState(raw: string, minimum = { width: MIN_SAVED_WIDTH, height: MIN_SAVED_HEIGHT }): PersistedWindowState | null {
   try {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== 'object') return null;
@@ -30,7 +30,7 @@ export function parseWindowState(raw: string): PersistedWindowState | null {
     const width = state.width as number;
     const height = state.height as number;
     if (Math.abs(x) > 100000 || Math.abs(y) > 100000) return null;
-    if (width < MIN_SAVED_WIDTH || height < MIN_SAVED_HEIGHT) return null;
+    if (width < minimum.width || height < minimum.height) return null;
     if (width > MAX_SAVED_DIMENSION || height > MAX_SAVED_DIMENSION) return null;
 
     return { x, y, width, height, isMaximized: state.isMaximized };
@@ -39,9 +39,9 @@ export function parseWindowState(raw: string): PersistedWindowState | null {
   }
 }
 
-export function createDefaultWindowState(workArea: WindowWorkArea): PersistedWindowState {
-  const width = Math.min(1280, workArea.width);
-  const height = Math.min(800, workArea.height);
+export function createDefaultWindowState(workArea: WindowWorkArea, size = { width: 1280, height: 800 }): PersistedWindowState {
+  const width = Math.min(size.width, workArea.width);
+  const height = Math.min(size.height, workArea.height);
   return {
     x: workArea.x + Math.round((workArea.width - width) / 2),
     y: workArea.y + Math.round((workArea.height - height) / 2),

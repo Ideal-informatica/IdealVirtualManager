@@ -4,7 +4,7 @@ import type { SftpFileIconKind } from './sftp-file-presentation';
 const icons = new Map<string, Promise<string | null>>();
 
 function useWindowsIcon(kind: SftpFileIconKind, name?: string) {
-  const key = kind === 'folder' ? 'folder' : name?.toLowerCase().match(/\.[a-z0-9]{1,16}$/)?.[0];
+  const key = kind === 'folder' ? undefined : name?.toLowerCase().match(/\.[a-z0-9]{1,16}$/)?.[0];
   const [icon, setIcon] = useState<{ key: string; url: string }>();
   useEffect(() => {
     if (!key || kind === 'link' || !window.ivm?.fileIcon) return;
@@ -71,9 +71,10 @@ export function SftpFileIcon({ name, kind, className, size = 25, title }: Props)
       <svg className={className} width={size} height={size} viewBox="0 0 32 32" fill="none"
         aria-hidden={title ? undefined : true} role={title ? 'img' : undefined}>
         {title && <title>{title}</title>}
-        <path d="M3.8 9a2.2 2.2 0 0 1 2.2-2.2h7l2.3 2.3h10.7A2.2 2.2 0 0 1 28.2 11v11.2a2.2 2.2 0 0 1-2.2 2.2H6a2.2 2.2 0 0 1-2.2-2.2z"
-          fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M4.2 12h23.2l-2.2 9.7H6.5z" fill="currentColor" fillOpacity=".18" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M2 7a2 2 0 0 1 2-2h8l3.6 3.5H28a2 2 0 0 1 2 2V25H2z" fill="#e69924" />
+        <path d="M4 10h24v13H4z" fill="#fff4ce" />
+        <path d="M2 14a2 2 0 0 1 2-2h10l3-2h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="#ffce50" />
+        <path d="M2 22v3a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2v-3z" fill="#f5b538" />
       </svg>
     );
   }

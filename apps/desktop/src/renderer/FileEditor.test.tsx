@@ -55,8 +55,9 @@ it('compartilha o ícone da extensão e não envia nomes ao Windows', async () =
   const previous = window.ivm;
   try {
     window.ivm = { ...previous, fileIcon };
-    const { container } = render(<><SftpFileIcon kind="pdf" name="primeiro.PDF" /><SftpFileIcon kind="pdf" name="outro.pdf" /></>);
+    const { container } = render(<><SftpFileIcon kind="folder" name="docs.pdf" /><SftpFileIcon kind="pdf" name="primeiro.PDF" /><SftpFileIcon kind="pdf" name="outro.pdf" /></>);
     await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(2));
+    expect(container.querySelectorAll("svg")).toHaveLength(1);
     expect(fileIcon).toHaveBeenCalledTimes(1);
     expect(fileIcon).toHaveBeenCalledWith('.pdf');
   } finally { window.ivm = previous; }
