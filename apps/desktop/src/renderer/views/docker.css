@@ -36,3 +36,7 @@
 .docker-form p,.docker-form small { font-size:12px; color:#adc1d8; margin:0; }
 .docker-form footer { display:flex; gap:8px; justify-content:flex-end; }
 .docker-table .docker-actions { flex-wrap:wrap; }
+
+.docker-form .docker-import { display:grid; gap:10px; padding:12px; border:1px solid #40566b; border-radius:6px; }
+.docker-form .docker-import-note { display:grid; gap:6px; padding:12px; background:#393528; color:#f3dbaa; border:1px solid #716343; border-radius:6px; }
+.docker-form input[hidden] { display:none; }

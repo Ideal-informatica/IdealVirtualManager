@@ -72,3 +72,37 @@ it('confirma criação no perfil escolhido e envia a configuração apenas após
     })));
   } finally { cleanup(); dialog.showModal = open; dialog.close = close; }
 });
+
+it('edita a stack externa usando o YAML importado, sem implantar ao abrir', async () => {
+  const dialog = HTMLDialogElement.prototype;
+  const open = dialog.showModal, close = dialog.close;
+  dialog.showModal = function () { this.setAttribute('open', ''); };
+  dialog.close = function () { this.removeAttribute('open'); };
+  try {
+    const docker = setup();
+    const path = '/var/lib/docker/volumes/portainer_data/_data/compose/5/docker-compose.yml';
+    const yaml = 'services:\n  web:\n    image: nginx:alpine\n';
+    const external = { name: 'loja', kind: 'stack', revision: 'snapshot', importRequired: true, sourceCandidates: [path], yaml: '' };
+    docker.mockImplementation(async ({ action }) => ({
+      ok: true, data: { rows: action === 'stacks' ? [['loja','1']] : [], logs:
+        action === 'readProject' ? JSON.stringify(external)
+        : action === 'loadProjectFile' ? JSON.stringify({ ...external, yaml, sourcePath: path, sourceHash: 'hash' }) : '{}' },
+    }));
+    await screen.findAllByRole('option', { name: /admin@host/ });
+    fireEvent.change(screen.getByLabelText('Servidor Docker'), { target: { value: 'ssh' } });
+    fireEvent.click(screen.getByText('Stacks'));
+    fireEvent.click(await screen.findByText('Editar YAML'));
+    const select = await screen.findByLabelText('Arquivos encontrados');
+    expect((screen.getByLabelText('Definição YAML') as HTMLTextAreaElement).value).toBe('');
+    fireEvent.change(select, { target: { value: path } });
+    fireEvent.click(screen.getByText('Abrir do servidor'));
+    await waitFor(() => expect((screen.getByLabelText('Definição YAML') as HTMLTextAreaElement).value).toBe(yaml));
+    expect(docker.mock.calls.some(([req]) => req.action === 'deploy')).toBe(false);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByText('Validar e implantar'));
+    expect(confirm).toHaveBeenCalled();
+    await waitFor(() => expect(docker).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'deploy', profileId: 'ssh', spec: expect.objectContaining({ name: 'loja', yaml, revision: 'snapshot', sourcePath: path }),
+    })));
+  } finally { cleanup(); dialog.showModal = open; dialog.close = close; }
+});

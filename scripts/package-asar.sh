@@ -51,10 +51,13 @@ fi
 node - "$APP/package.json" "$VER" <<'NODE'
 const fs = require('node:fs');
 const [file, version] = process.argv.slice(2);
+const parts = version.split('.');
+const packageVersion = parts.length === 4 && parts.every(p => /^\d+$/.test(p)) ? parts.slice(0,3).join('.') + '-' + parts[3] : version;
 const manifest = {
   name: 'ideal-virtual-manager',
   productName: 'Ideal Virtual Manager',
-  version,
+  version: packageVersion,
+  ivmVersion: version,
   description: 'Ideal Virtual Manager',
   author: 'Ideal Informática',
   main: 'out/main/index.js'

@@ -63,12 +63,14 @@ function createWindow(dataDir: string): BrowserWindow {
 }
 
 async function main(): Promise<void> {
+  // Preserva o perfil existente ao normalizar o nome em execução.
+  const dataDir = app.getPath('userData');
+  app.setName('Ideal Virtual Manager');
+  app.setPath('userData', dataDir);
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   if (process.platform === 'win32') app.setAppUserModelId('com.idealinformatica.idealvirtualmanager');
   await app.whenReady();
 
-  const dataDir = app.getPath('userData');
-  app.setName('Ideal Virtual Manager');
   const logger = createLogger(createFileSink(join(dataDir, 'logs', 'ivm.log')), { base: { app: 'ivm' } });
   const db = openDatabase(join(dataDir, 'ivm.sqlite'));
   const vault = new EncryptedFileVault(join(dataDir, 'secrets.json'), cipher);

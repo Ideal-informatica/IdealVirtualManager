@@ -22,11 +22,14 @@ export function DockerForm({ target, server, profileId, send, close }: {
   });
   const [loading, load] = useState(editing);
   const [busy, wait] = useState(false);
+  const [source, setSource] = useState('');
+  const [reading, read] = useState(false);
+  const localFile = useRef<HTMLInputElement>(null);
   const [error, fail] = useState('');
   const [dirty, mark] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const change = (patch: Partial<DockerSpec>) => { set(prev => ({ ...prev, ...patch })); mark(true); };
-  const dismiss = () => { if (!busy && (!dirty || window.confirm('Descartar as alterações?'))) close(); };
+  const dismiss = () => { if (!busy && !reading && (!dirty || window.confirm('Descartar as alterações?'))) close(); };
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -46,11 +49,33 @@ export function DockerForm({ target, server, profileId, send, close }: {
     return () => { alive = false; };
   }, [editing, id, name, profileId, project, send, type]);
 
+  async function loadRemote() {
+    if (!source.trim() || busy || reading) return;
+    if (dirty && !window.confirm('Substituir o YAML atual pelo arquivo selecionado?')) return;
+    read(true); fail('');
+    try {
+      const response = await send({ profileId, action: 'loadProjectFile', spec: { ...spec, sourcePath: source.trim() } });
+      const next = JSON.parse(response.logs) as DockerSpec;
+      if (!next.yaml || !next.revision) throw new Error('Arquivo vazio ou indisponível.');
+      set(next); mark(true);
+    } catch (e) { fail(errorMessage(e)); } finally { read(false); }
+  }
+
+  async function importLocal(file?: File) {
+    if (!file) return;
+    if (dirty && !window.confirm('Substituir o YAML atual pelo arquivo selecionado?')) return;
+    if (file.size > 262144) { fail('O YAML deve ter até 256 KiB.'); return; }
+    read(true); fail('');
+    try { change({ yaml: await file.text(), sourcePath: undefined, sourceHash: undefined }); }
+    catch { fail('Não foi possível ler o arquivo.'); }
+    finally { read(false); }
+  }
+
   async function submit() {
-    if (busy || loading) return;
+    if (busy || loading || reading) return;
     const action = type === 'compose' || type === 'stack' ? 'deploy' : type;
     const detail = type === 'edit' && spec.managed ? '\nO container será recriado. O anterior ficará parado como backup. Os volumes continuam compartilhados.'
-      : project ? '\nO YAML pode iniciar serviços, alterar dados e publicar portas. Aplique apenas conteúdo confiável.'
+      : project ? '\nO YAML pode iniciar serviços, alterar dados e publicar portas. Aplique apenas conteúdo confiável.' + (spec.importRequired ? '\nConfirme que a definição corresponde à stack ou projeto existente. O arquivo original não será alterado.' : '')
       : type === 'remove' ? '\nO conteúdo da camada gravável será perdido. Volumes serão mantidos.' : '';
     if (!window.confirm(titles[type] + ' “' + spec.name + '” em ' + server + '?' + detail)) return;
     wait(true); fail('');
@@ -67,7 +92,7 @@ export function DockerForm({ target, server, profileId, send, close }: {
       <header><h2>{titles[type]}</h2><small>{server}</small></header>
       {error && <div role="alert">{error}</div>}
       {loading ? !error && <p>Consultando configuração…</p> :
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy || reading}>
           <label>{type === 'pull' ? 'Imagem e tag' : 'Nome'}
             <input required readOnly={type === 'remove' || (project && editing)} value={spec.name}
               placeholder={type === 'pull' ? 'nginx:alpine' : 'minha-aplicacao'} onChange={e => change({ name: e.target.value })} /></label>
@@ -88,12 +113,37 @@ export function DockerForm({ target, server, profileId, send, close }: {
             <label className="docker-wide">Variáveis de ambiente<textarea spellCheck={false} placeholder="TZ=America/Sao_Paulo" value={spec.env} onChange={e => change({ env: e.target.value })} /></label>
             <p>Sem IP, a porta será publicada em todas as interfaces. Os volumes nomeados podem ser criados pelo Docker.</p>
           </>}
+          {project && editing && <>
+            {spec.importRequired && <div className="docker-wide docker-import-note">
+              <strong>Definição externa</strong>
+              <p>Importe o YAML que você usou no deploy, inclusive arquivos do Portainer. A lista de caminhos é uma sugestão. Confirme o arquivo correto antes de aplicar.</p>
+            </div>}
+            <div className="docker-wide docker-import">
+              {!!spec.sourceCandidates?.length && <label>Arquivos encontrados
+                <select value={spec.sourceCandidates.includes(source) ? source : ''} onChange={e => setSource(e.target.value)}>
+                  <option value="">Escolha o arquivo da stack</option>
+                  {spec.sourceCandidates.map(path => <option key={path} value={path}>{path}</option>)}
+                </select></label>}
+              <label>Caminho do YAML no servidor
+                <input value={source} placeholder="/opt/minha-stack/docker-compose.yml" onChange={e => setSource(e.target.value)} />
+              </label>
+              <div className="docker-actions">
+                <button type="button" disabled={!source.trim() || reading} onClick={() => void loadRemote()}>{reading ? 'Lendo…' : 'Abrir do servidor'}</button>
+                <button type="button" onClick={() => localFile.current?.click()}>Importar YAML do PC</button>
+                <input ref={localFile} type="file" accept=".yml,.yaml,.json" hidden onChange={e => {
+                  void importLocal(e.target.files?.[0]); e.target.value = '';
+                }} />
+              </div>
+              {spec.sourcePath && <p>Origem: {spec.sourcePath}</p>}
+              <p>Você também pode colar o YAML abaixo. Use caminhos absolutos para arquivos e volumes locais se colar ou importar do PC.</p>
+            </div>
+          </>}
           {project && <label className="docker-wide">Definição YAML<textarea className="docker-yaml" required spellCheck={false}
-            value={spec.yaml} onChange={e => change({ yaml: e.target.value })} /></label>}
+            value={spec.yaml ?? ''} placeholder="Cole aqui a definição original" onChange={e => change({ yaml: e.target.value })} /></label>}
           {(full || project) && <p>O servidor guarda a configuração em ~/.ivm-docker com acesso privado, incluindo valores em texto simples. Evite inserir segredos.</p>}
         </fieldset>}
-      <footer><button type="button" disabled={busy} onClick={dismiss}>Cancelar</button>
-        <button type="submit" disabled={loading || busy || (editing && !dirty)}>{busy ? 'Aplicando…' : project ? 'Validar e implantar' : editing ? 'Salvar alterações' : titles[type]}</button>
+      <footer><button type="button" disabled={busy || reading} onClick={dismiss}>Cancelar</button>
+        <button type="submit" disabled={loading || busy || reading || (project && !spec.yaml?.trim()) || (editing && !dirty)}>{busy ? 'Aplicando…' : project ? 'Validar e implantar' : editing ? 'Salvar alterações' : titles[type]}</button>
       </footer>
     </form>
   </dialog>;

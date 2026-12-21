@@ -2,7 +2,7 @@ import { ValidationError } from '@ivm/core';
 
 // O comando é fixo. YAML, variáveis e nomes seguem somente pelo stdin do SSH.
 export const dockerManager = String.raw`
-import sys,os,subprocess,json,re,tempfile,fcntl,hashlib
+import sys,os,subprocess,json,re,tempfile,fcntl,hashlib,stat
 from pathlib import Path
 os.umask(0o077)
 root=Path.home()/".ivm-docker"
@@ -46,7 +46,47 @@ def container():
     return c
 def version(c):
     return digest(json.dumps([c["Id"],c["Name"],c["HostConfig"],c["Mounts"],sorted(c["NetworkSettings"]["Networks"])],sort_keys=True))
-if op in ("readProject","deploy"):
+def read_yaml(path):
+    check(path.is_absolute() and path.suffix.lower() in (".yml",".yaml",".json"),77)
+    try:
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NONBLOCK),"r",encoding="utf-8") as f:
+            check(stat.S_ISREG(os.fstat(f.fileno()).st_mode),77)
+            text=f.read(262145)
+        check(0<len(text)<=262144 and len(text.encode())<=262144,77)
+        return text
+    except (OSError,UnicodeError): sys.exit(77)
+def optional(*args):
+    p=subprocess.run(["docker","--host","unix:///var/run/docker.sock",*args],text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    return p.stdout.strip() if p.returncode==0 else ""
+def candidates(name,labels):
+    found=[]
+    def add(p):
+        p=Path(p)
+        try:
+            if len(found)<80 and p.is_absolute() and p.suffix.lower() in (".yaml",".yml",".json") and p.is_file() and str(p) not in found:
+                found.append(str(p))
+        except OSError: pass
+    for label in labels:
+        paths=label.get("com.docker.compose.project.config_files","").split(",")
+        for p in paths: add(p)
+    for base in (Path.home(),Path("/root"),Path("/opt"),Path("/srv"),Path("/etc/docker"),Path("/stacks")):
+        for file in (name+".yaml",name+".yml"): add(base/file)
+        for file in ("compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml","stack.yml","stack.yaml"):
+            add(base/name/file)
+    # O Portainer pode manter arquivos na pasta compose de seu volume /data.
+    for line in optional("ps","--format","{{.ID}} {{.Image}}").splitlines():
+        parts=line.split(maxsplit=1)
+        if len(parts)!=2 or not re.search(r"(?:^|/)portainer(?:-ce|-ee)?(?::|@|$)",parts[1]): continue
+        try:
+            for mount in json.loads(optional("inspect",parts[0]))[0]["Mounts"]:
+                if mount["Destination"]!="/data": continue
+                base=Path(mount["Source"])/"compose"
+                for child in sorted(base.iterdir())[:80]:
+                    for file in ("docker-compose.yml","docker-compose.yaml","compose.yml","compose.yaml"):
+                        add(child/file)
+        except (OSError,ValueError,KeyError,IndexError): pass
+    return found
+if op in ("readProject","loadProjectFile","deploy"):
     check(spec["kind"] in ("compose","stack"))
     check(re.fullmatch("[a-z0-9][a-z0-9_-]{0,62}",name))
     stack=spec["kind"]=="stack"
@@ -54,25 +94,51 @@ if op in ("readProject","deploy"):
     folder.mkdir(mode=0o700,exist_ok=True)
     check(not folder.is_symlink())
     path=folder/"compose.yaml"
+    meta=folder/"source.json"
     old=path.read_text() if path.is_file() else ""
-    if op=="readProject":
-        check(old,65)
-        result(dict(name=name,kind=spec["kind"],yaml=old,revision=digest(old)))
-    check(spec.get("revision","")== (digest(old) if old else ""),66)
-    if not old:
-        if stack: check(name not in run("stack","ls","--format","{{.Name}}").splitlines(),66)
-        else:
-            check(not run("ps","-aq","--filter","label=com.docker.compose.project="+name),66)
+    workdir=json.loads(meta.read_text()).get("workdir",str(folder)) if meta.is_file() else str(folder)
+    label=("com.docker.stack.namespace=" if stack else "com.docker.compose.project=")+name
+    def current():
+        ids=run(*(["service","ls","-q","--filter","label="+label] if stack else ["ps","-aq","--filter","label="+label])).splitlines()
+        if not ids: return [],[]
+        items=json.loads(run(*(["service","inspect"] if stack else ["container","inspect"]),*ids))
+        state=sorted([(v["ID"],v["Spec"]) if stack else (v["Id"],v["Config"],v["HostConfig"]) for v in items],key=lambda v:v[0])
+        labels=[(v["Spec"].get("Labels") if stack else v["Config"].get("Labels")) or {} for v in items]
+        return state,labels
+    state,labels=current()
+    revision=digest(json.dumps([old,state,workdir],sort_keys=True))
+    if op in ("readProject","loadProjectFile"):
+        check(old or state,66)
+        if op=="loadProjectFile":
+            check(spec.get("revision")==revision,66)
+            source=Path(spec.get("sourcePath",""))
+            text=read_yaml(source)
+            result(dict(name=name,kind=spec["kind"],yaml=text,revision=revision,sourcePath=str(source),sourceHash=digest(text),importRequired=not bool(old),sourceCandidates=candidates(name,labels)))
+        result(dict(name=name,kind=spec["kind"],yaml=old,revision=revision,importRequired=not bool(old),sourceCandidates=candidates(name,labels) if not old else []))
+    if old or state:
+        check(spec.get("revision")==revision,66)
+    else:
+        check(not spec.get("revision"),66)
+    if not old and state:
+        check(spec.get("importRequired") is True,66)
     text=spec["yaml"]
-    check(text.strip())
-    os.chdir(folder)
-    compose=["compose","--project-name",name,"-f","-"]
+    check(isinstance(text,str) and text.strip() and len(text.encode())<=262144)
+    source=spec.get("sourcePath")
+    if source:
+        original=Path(source)
+        check(digest(read_yaml(original))==spec.get("sourceHash"),66)
+        workdir=str(original.parent)
+    check(Path(workdir).is_dir(),77)
+    os.chdir(workdir)
+    compose=["compose","--project-name",name,"--project-directory",workdir,"-f","-"]
     if stack: run("stack","config","-c","-",stdin=text,code=67)
     else: run(*compose,"config","--quiet",stdin=text,code=67)
+    check(current()[0]==state,66)
     save(folder/"pending.yaml",text)
     if stack: run("stack","deploy","-c","-",name,stdin=text,code=68)
     else: run(*compose,"up","-d",stdin=text,code=68)
     if old: save(folder/"previous.yaml",old)
+    save(meta,json.dumps(dict(workdir=workdir)))
     os.replace(folder/"pending.yaml",path)
     result({})
 if op=="pull":
@@ -168,7 +234,7 @@ result({"backup":backup})
 `;
 
 export function managementInput(action: unknown, id: unknown, spec: unknown) {
-  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','pull','volume','network'].includes(action)) return null;
+  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','loadProjectFile','pull','volume','network'].includes(action)) return null;
   const input = JSON.stringify({ action, id, spec });
   if (Buffer.byteLength(input) > 524288 || input.includes('\\u0000')) throw new ValidationError('Dados inválidos ou maiores que 512 KiB.');
   return input;
@@ -176,7 +242,7 @@ export function managementInput(action: unknown, id: unknown, spec: unknown) {
 export const managementErrors: Record<number,string> = {
   60:'Confira as permissões de ~/.ivm-docker (0700).', 61:'Outra operação Docker em andamento.',
   62:'Confira o nome, imagem, portas, volumes e variáveis.', 63:'Operação recusada pelo Docker. Confira o acesso e os recursos.',
-  64:'Edite o projeto Compose ou o serviço Swarm responsável.', 65:'O YAML original não está salvo neste perfil do IVM. Edite a definição original pelo SFTP.',
+  64:'Edite o projeto Compose ou o serviço Swarm responsável.', 65:'Definição original indisponível. Importe um YAML válido.',
   66:'Nome já utilizado ou configuração alterada. Atualize a lista e reabra o editor.',
   67:'YAML inválido ou ferramenta indisponível. Confira a configuração e o Docker Compose.',
   68:'Implantação incompleta. Confira os serviços antes de tentar novamente.', 69:'Falha ao baixar a imagem. Confira a tag e o acesso ao registro.',
@@ -184,5 +250,5 @@ export const managementErrors: Record<number,string> = {
   72:'Recriação bloqueada para preservar volumes, redes ou estado especiais.',
   73:'Falha ao criar. Confira imagem, nome, rede e parâmetros.', 74:'Container criado, mas não iniciou. Confira as portas e os logs.',
   75:'Substituição cancelada. O container anterior foi mantido.', 76:'Restauração incompleta. Confira os dois containers antes de continuar.',
+  77:'Arquivo YAML indisponível. Confira o caminho absoluto, permissões e limite de 256 KiB.',
 };
-

@@ -298,7 +298,7 @@ done
 # Os processos auxiliares do Chromium usam os recursos de versão do executável Windows.
 node - "$APP_EXE" <<'NODE'
 const binary = require('node:fs').readFileSync(process.argv[2]);
-for (const key of ['FileDescription', 'ProductName']) {
+for (const key of ['FileDescription', 'ProductName', 'InternalName']) {
   const tag = Buffer.from(key + '\0', 'utf16le');
   const expected = Buffer.from('Ideal Virtual Manager\0', 'utf16le');
   let valid = false;
