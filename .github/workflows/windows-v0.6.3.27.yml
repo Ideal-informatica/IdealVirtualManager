@@ -1,0 +1,90 @@
+name: Publicar Windows v0.6.3.27
+on:
+  push:
+    branches: [release/windows-v0.6.3.27]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 73f3f0c7c346a2a92c59b7b1086b0d0cce30c844
+          persist-credentials: false
+      - name: Confirmar a origem e os testes dos pacotes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "73f3f0c7c346a2a92c59b7b1086b0d0cce30c844" ]]
+          [[ "$(node -p "require('./apps/desktop/package.json').version")" == "0.6.3.27" ]]
+          gh run view 50765875441 -R "Ideal-informatica/IdealVirtualManager" --json conclusion,headSha --jq '.conclusion + " " + .headSha' | grep -Fx 'success 74e8dd19336873f843cbc7ffd0936ea99048df41'
+          gh api "repos/Ideal-informatica/IdealVirtualManager/actions/runs/50765875441/artifacts" --jq '.artifacts[] | select(.id == 17423181494 and .name == "IVM-Windows-v0.6.3.27" and .expired == false) | .id' | grep -Fx 17423181494
+      - uses: actions/download-artifact@v4
+        with:
+          name: IVM-Windows-v0.6.3.27
+          repository: Ideal-informatica/IdealVirtualManager
+          run-id: 50765875441
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/assets
+      - name: Validar e publicar os cinco assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_DIR: ${{ runner.temp }}/assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="Ideal-informatica/IdealVirtualManager"
+          commit="73f3f0c7c346a2a92c59b7b1086b0d0cce30c844"
+          tag=v0.6.3.27
+          cd "$ASSET_DIR"
+          files=("IVM-Instalador-Windows-x64-$tag.exe" "IVM-Windows-x64-$tag.zip" "IVM-atualizacao-app-$tag.zip" "IVM-app.asar.unpacked-$tag.zip")
+          sums="SHA256SUMS-$tag.txt"
+          sha256sum --check --strict "$sums"
+          for f in "${files[@]}"; do
+            [[ -s "$f" ]]
+            sha256sum "$f" | grep -Fx -f - "$sums"
+          done
+          [[ "$(unzip -Z1 "${files[2]}")" == app.asar ]]
+          for f in "${files[@]:1}"; do unzip -tqq "$f"; done
+          [[ "$(head -c 2 "${files[0]}")" == MZ ]]
+          if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            echo "Release já existe. Nenhum arquivo será sobrescrito."
+            exit 1
+          fi
+          gh release create "$tag" "${files[@]}" "$sums" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --draft --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.6.3.27
+
+          ### Docker
+          - Gerenciador Docker via SSH na aba Virtualização, substituindo a opção VMware Workstation. O gerenciamento ESXi foi preservado.
+          - Containers individuais, projetos Compose, serviços e stacks Swarm, imagens, volumes e redes.
+          - Criação e edição de containers, importação de YAML de projetos externos (incluindo stacks criadas pelo terminal e Portainer).
+          - Seleção múltipla por mouse, Ctrl, Shift, Ctrl+A e caixas de seleção; menus contextuais em todas as listas, operações em lote compatíveis e confirmação de ações destrutivas.
+          - Inspeção de recursos, proteção das redes padrão na interface e gerenciamento das tarefas Swarm pelo serviço responsável.
+
+          ### Interface e Windows
+          - Recolhimento das listas laterais com persistência da preferência e notificações temporárias sobre a interface.
+          - Executável com nome e identidade Ideal Virtual Manager nos metadados do Windows, inclusive nos processos auxiliares.
+          - Verificação aprovada em Windows com quatro processos identificados como Ideal Virtual Manager; 270 testes automatizados aprovados.
+
+          ### Downloads (Windows x64)
+          - Instalador completo: recomendado para atualizar também a identidade do executável.
+          - Portátil completo: extraia em uma pasta nova.
+          - ZIP de atualização: somente app.asar, para instalações compatíveis; não altera o executável.
+          - ZIP app.asar.unpacked: módulo nativo separado.
+          - SHA256SUMS: verificação de integridade.
+
+          Feche o aplicativo antes de atualizar. Preserve o perfil do usuário e a pasta app.asar.unpacked ao usar somente o ASAR. Para corrigir o nome no Gerenciador de Tarefas, utilize o instalador ou portátil completo.
+          NOTES
+          printf '%s\n' "${files[@]}" "$sums" | sort > "$RUNNER_TEMP/expected-assets.txt"
+          gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/uploaded-assets.txt"
+          diff -u "$RUNNER_TEMP/expected-assets.txt" "$RUNNER_TEMP/uploaded-assets.txt"
+          gh release edit "$tag" -R "$repo" --draft=false --latest
+          gh release view "$tag" -R "$repo" --json url,isDraft,isPrerelease,assets --jq '.url, .isDraft, .isPrerelease, .assets[].name'
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
