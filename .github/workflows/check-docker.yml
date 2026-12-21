@@ -1,0 +1,56 @@
+name: Docker resource selection and commands
+on:
+  push:
+    branches: [check/docker-0.6.3.26-1]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@12.29.0 && pnpm install --frozen-lockfile
+      - run: pnpm verify && pnpm build
+      - name: Validate inspect and resource removal on disposable Docker engine
+        run: |
+          docker pull nginx:alpine
+          docker volume create ivm-test-volume
+          docker network create ivm-test-network
+          docker swarm init --advertise-addr "$(hostname -I | cut -d' ' -f1)" >/dev/null
+          docker network create --driver overlay ivm-test-overlay
+          docker create --name ivm-test-container --mount source=ivm-test-volume,target=/test --network ivm-test-network nginx:alpine
+          docker service create --name ivm-test-service --replicas 0 --detach=true nginx:alpine
+          cat > packages/ssh/src/docker-live.test.ts <<'TEST'
+          import { execSync } from 'node:child_process';
+          import { expect, it } from 'vitest';
+          import { dockerCommand, dockerRows } from './docker';
+          const run = (action: string, id?: string) => execSync(dockerCommand(action,id), {encoding:'utf8'});
+          const list = (action: string) => dockerRows(run(action));
+          it('inspects by returned IDs and refuses resources in use', () => {
+            const image = list('images').find(r => r[0] === 'nginx' && r[1] === 'alpine')![2]!;
+            const volume = list('volumes').find(r => r[0] === 'ivm-test-volume')![0]!;
+            const network = list('networks').find(r => r[0] === 'ivm-test-network')![3]!;
+            const overlay = list('networks').find(r => r[0] === 'ivm-test-overlay')![3]!;
+            const container = list('containers').find(r => r[1] === 'ivm-test-container')![0]!;
+            const service = list('services').find(r => r[1] === 'ivm-test-service')![0]!;
+            for (const [action,id] of [['inspectContainer',container],['inspectService',service],['inspectImage',image],['inspectVolume',volume],['inspectNetwork',network],['inspectNetwork',overlay]] as const)
+              expect(JSON.parse(run(action,id))).toHaveLength(1);
+            expect(() => run('removeVolume', volume)).toThrow();
+            expect(() => run('removeNetwork', network)).toThrow();
+            expect(() => run('removeImage', image)).toThrow();
+            execSync('docker container rm ivm-test-container && docker service rm ivm-test-service');
+            run('removeVolume', volume);
+            run('removeNetwork', network);
+            run('removeNetwork', overlay);
+            run('removeImage', image);
+            expect(list('volumes').some(r => r[0] === volume)).toBe(false);
+            expect(list('networks').some(r => r[3] === network || r[3] === overlay)).toBe(false);
+          }, 30000);
+          TEST
+          pnpm exec vitest run packages/ssh/src/docker-live.test.ts
