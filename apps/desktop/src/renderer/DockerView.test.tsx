@@ -11,7 +11,7 @@ const profile: SshProfileDTO = { id: 'ssh', name: 'Docker', username: 'admin', h
   authType: 'key', hasSecret: true, hasPassphrase: false, hostKeyStatus: 'trusted', createdAt: '', updatedAt: '' };
 function setup() {
   const docker = vi.fn(async ({ action }: DockerRequest) => ({
-    ok: true as const, data: { logs: 'stdout', rows: action === 'services'
+    ok: true as const, data: { logs: action === 'create' ? '{}' : 'stdout', rows: action === 'services'
       ? [[serviceId,'shop_web','nginx','replicated','1/1','']]
       : [[id,'local','php','running','Up','','site',''], ['c'.repeat(64),'task','nginx','running','Up','','','shop_web']] },
   }));
@@ -48,4 +48,27 @@ it('ajusta réplicas pelo ID do serviço selecionado', async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   fireEvent.click(screen.getByText('Aplicar'));
   await waitFor(() => expect(docker).toHaveBeenCalledWith({ action: 'scale', profileId: 'ssh', id: serviceId, replicas: 3 }));
+});
+it('confirma criação no perfil escolhido e envia a configuração apenas após aprovação', async () => {
+  const dialog = HTMLDialogElement.prototype;
+  const open = dialog.showModal, close = dialog.close;
+  dialog.showModal = function () { this.setAttribute('open', ''); };
+  dialog.close = function () { this.removeAttribute('open'); };
+  try {
+    const docker = setup();
+    await screen.findAllByRole('option', { name: /admin@host/ });
+    fireEvent.change(screen.getByLabelText('Servidor Docker'), { target: { value: 'ssh' } });
+    await screen.findByText('local');
+    fireEvent.click(screen.getByText('＋ Criar container'));
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'web' } });
+    fireEvent.change(screen.getByLabelText('Imagem'), { target: { value: 'nginx:alpine' } });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Criar container' }));
+    expect(docker).toHaveBeenCalledTimes(1);
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Criar container' }));
+    await waitFor(() => expect(docker).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'create', profileId: 'ssh', spec: expect.objectContaining({ name: 'web', image: 'nginx:alpine' }),
+    })));
+  } finally { cleanup(); dialog.showModal = open; dialog.close = close; }
 });

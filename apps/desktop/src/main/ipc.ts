@@ -56,7 +56,7 @@ export function registerIpcHandlers(
       const req = payload as Record<string, unknown>;
       if (!req || typeof req.profileId !== "string") throw new IvmError("VALIDATION", "Perfil SSH inválido.");
       const plan = await need(extras).ssh.prepareSystemInfo({ profileId: req.profileId });
-      return runDocker(plan, req.action, req.id, req.replicas);
+      return runDocker(plan, req.action, req.id, req.replicas, req.spec);
     },
     [IPC_CHANNELS.sshProfilesList]: () => need(extras).ssh.list(),
     [IPC_CHANNELS.sshProfileCreate]: (p) => need(extras).ssh.create(p),

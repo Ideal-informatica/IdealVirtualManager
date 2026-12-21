@@ -1,3 +1,4 @@
+import { DockerForm, type DockerFormTarget } from './DockerForm';
 import { useEffect, useRef, useState } from 'react';
 import type { DockerAction, DockerList, DockerRequest, SshProfileDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
@@ -13,6 +14,10 @@ const sections: Record<Page, [string, string[]]> = {
   volumes: ['Volumes', ['Volume', 'Driver', 'Escopo']],
   networks: ['Redes', ['Rede', 'Driver', 'Escopo', 'ID']],
 };
+const additions: Partial<Record<Page, [DockerFormTarget['type'], string]>> = {
+  containers: ['create', 'Criar container'], compose: ['compose', 'Novo projeto'], stacks: ['stack', 'Nova stack'],
+  images: ['pull', 'Baixar imagem'], volumes: ['volume', 'Criar volume'], networks: ['network', 'Criar rede'],
+};
 const verbs = { start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar' };
 
 async function request(input: DockerRequest) {
@@ -26,6 +31,8 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const [profiles, setProfiles] = useState<SshProfileDTO[]>([]);
   const [profileId, select] = useState('');
   const [page, changePage] = useState<Page>('containers');
+  const [form, openForm] = useState<DockerFormTarget | null>(null);
+  const add = additions[page];
   const [rows, setRows] = useState<string[][]>([]);
   const [query, filter] = useState('');
   const [group, setGroup] = useState('');
@@ -110,7 +117,10 @@ export function DockerView({ refresh, onServers, onNotice }: {
     {!server ? <p>Escolha um perfil SSH para consultar o Docker. Para cadastrar um servidor, use “Gerenciar servidores”.</p>
       : server.hostKeyStatus !== 'trusted' ? <p>Confirme a chave SSH em Servidores antes de conectar.</p>
       : <>
+        {form && <DockerForm target={form} server={server.name + ' · ' + server.host} profileId={profileId} send={request}
+          close={message => { openForm(null); if (message) { onNotice(message); reload(n => n + 1); } }} />}
         <div className="docker-filter">
+          {add && <button className="docker-add" disabled={locked} onClick={() => openForm({ type: add[0] })}>＋ {add[1]}</button>}
           <input type="search" placeholder="Filtrar por nome, imagem ou ID" aria-label="Filtrar Docker" value={query} onChange={e => filter(e.target.value)} />
           {page === 'compose' && <select value={group} aria-label="Projeto Compose" onChange={e => setGroup(e.target.value)}>
             <option value="">Todos os projetos</option>{projects.map(p => <option key={p}>{p}</option>)}
@@ -140,6 +150,10 @@ export function DockerView({ refresh, onServers, onNotice }: {
                 {container && cell === status && <i data-state={state} />}{cell || '—'}</td>)}
               {container && <td><div className="docker-actions">
                 <button disabled={locked} onClick={() => void operate(r, 'logs')}>Logs</button>
+                {!swarm && !project && <button disabled={locked} onClick={() => openForm({ type: 'edit', id, name })}>Editar</button>}
+                {!swarm && project && <button disabled={locked} onClick={() => openForm({ type: 'compose', name: project })}>Editar YAML</button>}
+                {!swarm && !project && (state === 'created' || state === 'exited') &&
+                  <button disabled={locked} onClick={() => openForm({ type: 'remove', id, name })}>Remover</button>}
                 {swarm ? <button disabled={locked} onClick={() => { navigate('services'); filter(swarm); }}>Ver serviço</button>
                   : (state === 'running' ? (['stop','restart'] as const) : (['exited','created'].includes(state ?? '') ? ['start'] as const : []))
                     .map(a => <button key={a} disabled={locked} onClick={() => void operate(r, a)}>{verbs[a]}</button>)}
@@ -148,7 +162,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
                 <button disabled={locked} onClick={() => void operate(r, 'logs')}>Logs</button>
                 {state === 'replicated' && <button disabled={locked} onClick={() => setScale({ row: r, value: status?.split('/')[1] ?? '' })}>Escalar</button>}
               </div></td>}
-              {page === 'stacks' && <td><button disabled={locked} onClick={() => { navigate('services'); filter(id + '_'); }}>Ver serviços</button></td>}
+              {page === 'stacks' && <td><button disabled={locked} onClick={() => openForm({ type: 'stack', name: id })}>Editar YAML</button> <button disabled={locked} onClick={() => { navigate('services'); filter(id + '_'); }}>Ver serviços</button></td>}
             </tr>;
           })}</tbody>
         </table></div>}

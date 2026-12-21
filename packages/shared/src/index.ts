@@ -66,7 +66,12 @@ export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id
 export type SshAvailability = 'online' | 'offline' | 'unknown';
 export type DockerList = 'containers' | 'images' | 'volumes' | 'networks' | 'services' | 'stacks';
 export type DockerAction = 'start' | 'stop' | 'restart';
-export interface DockerRequest { profileId: string; action: DockerList | DockerAction | 'logs' | 'serviceLogs' | 'scale'; id?: string; replicas?: number }
+export type DockerManage = 'create' | 'edit' | 'remove' | 'readContainer' | 'deploy' | 'readProject' | 'pull' | 'volume' | 'network';
+export interface DockerSpec {
+  name: string; kind?: 'compose' | 'stack'; yaml?: string; revision?: string; managed?: boolean;
+  image?: string; restart?: string; ports?: string; volumes?: string; env?: string; network?: string;
+}
+export interface DockerRequest { profileId: string; action: DockerList | DockerAction | 'logs' | 'serviceLogs' | 'scale' | DockerManage; spec?: DockerSpec; id?: string; replicas?: number }
 export interface DockerResult { rows: string[][]; logs: string }
 export interface SshProfileDTO {
   id: string; name: string; host: string; port: number; username: string; authType: 'password' | 'key';

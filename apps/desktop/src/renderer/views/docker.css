@@ -21,3 +21,18 @@
 .docker-logs { background:#0c121a; padding:12px; border-radius:7px; }
 .docker-logs button { float:right; }
 .docker-logs pre { clear:both; max-height:30vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+.docker-panel .docker-add,.docker-form footer button[type=submit] { color:#102d29; background:#75deba; border-color:#75deba; font-weight:600; }
+.docker-panel .docker-add:hover:enabled,.docker-form footer button[type=submit]:hover:enabled { background:#a4f5d5; }
+.docker-form { width:min(760px,95vw); max-height:90vh; background:#192431; color:#dce7f4; border:1px solid #485d75; border-radius:12px; padding:0; }
+.docker-form::backdrop { background:#050a12b8; }
+.docker-form form { display:grid; gap:16px; padding:20px; }
+.docker-form header { justify-content:space-between; }
+.docker-form fieldset { border:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr)); gap:14px; min-width:0; }
+.docker-form label { display:grid; gap:6px; font-size:13px; }
+.docker-form :is(input,select,textarea) { width:100%; min-width:0; background:#101923; color:#eaf3ff; border:1px solid #425970; border-radius:5px; padding:9px; }
+.docker-form textarea { font:13px/1.5 Consolas,monospace; resize:vertical; }
+.docker-form .docker-yaml { height:38vh; white-space:pre; }
+.docker-form .docker-wide,.docker-form p { grid-column:1/-1; }
+.docker-form p,.docker-form small { font-size:12px; color:#adc1d8; margin:0; }
+.docker-form footer { display:flex; gap:8px; justify-content:flex-end; }
+.docker-table .docker-actions { flex-wrap:wrap; }

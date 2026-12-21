@@ -1,3 +1,4 @@
+import { dockerManager, managementErrors, managementInput } from './docker-manage';
 import { dockerCommand, dockerRows } from './docker';
 import { openText, type EditorTransport, type TextDocument } from './editor';
 import { createHash, randomUUID } from 'node:crypto';
@@ -390,8 +391,9 @@ export function readSystemInfo(o: SshSystemInfoOptions): Promise<RemoteSystemInf
   });
 }
 
-export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown, replicas?: unknown) {
-  const command = dockerCommand(action, id, replicas);
+export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown, replicas?: unknown, spec?: unknown) {
+  const input = managementInput(action, id, spec);
+  const command = input ? "python3 -I -c '" + dockerManager.replaceAll("'", "'\"'\"'") + "'" : dockerCommand(action, id, replicas);
   return new Promise<{ rows: string[][]; logs: string }>((resolve, reject) => {
     const client = new Client();
     let done = false;
@@ -402,12 +404,12 @@ export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown,
       client.destroy();
       if (err) { reject(err); return; }
       try {
-        if (action === 'logs' || action === 'serviceLogs') resolve({ rows: [], logs: output });
+        if (input || action === 'logs' || action === 'serviceLogs') resolve({ rows: [], logs: output });
         else if (action === 'scale' || action === 'start' || action === 'stop' || action === 'restart') resolve({ rows: [], logs: '' });
         else resolve({ rows: dockerRows(output), logs: '' });
       } catch (error) { reject(error); }
     };
-    const timer = setTimeout(() => finish(new TimeoutError('Tempo esgotado. Atualize a lista antes de repetir a operação.')), 45000);
+    const timer = setTimeout(() => finish(new TimeoutError('Tempo esgotado. Atualize a lista antes de repetir a operação.')), input ? 300000 : 45000);
     client.on('error', (e: Error) => finish(mapError(e, o.host, o.port)));
     client.on('close', () => finish(new ProviderUnavailableError('Conexão Docker encerrada. Atualize a lista.')));
     client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, callback) => callback(prompts.map(() => o.password ?? '')));
@@ -425,6 +427,8 @@ export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown,
       stream.on('error', () => finish(new ProviderUnavailableError('Falha no canal SSH do Docker.')));
       stream.on('close', (code: number | null) => {
         if (code === 0) return finish(undefined, Buffer.concat(chunks).toString('utf8'));
+        if (input) return finish(new ProviderUnavailableError(code === 127 ? 'Instale Python 3 no servidor.' :
+          managementErrors[code ?? -1] ?? 'Não foi possível concluir. Confira Python 3.8+, Docker e permissões no servidor.'));
         const message = code === 42 ? 'Tarefa do Swarm. Gerencie o serviço responsável.'
           : code === 127 ? 'Docker CLI não encontrado no servidor.'
           : /permission denied/i.test(stderr) ? 'O usuário SSH não tem acesso ao Docker.'
@@ -432,6 +436,7 @@ export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown,
           : 'Falha no Docker. Confira o serviço, as permissões e o estado do container.';
         finish(new ProviderUnavailableError(message));
       });
+      if (input) stream.end(input);
     }));
     client.connect({
       host: o.host, port: o.port, username: o.username, readyTimeout: 12000,

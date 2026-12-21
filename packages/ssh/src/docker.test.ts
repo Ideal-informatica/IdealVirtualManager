@@ -17,3 +17,11 @@ it('lê listas do Docker e rejeita resposta incompleta', () => {
   expect(dockerRows('')).toEqual([]);
   expect(() => dockerRows('["web"')).toThrow();
 });
+
+import { managementInput } from './docker-manage';
+it('limita a entrada administrativa e mantém as consultas separadas', () => {
+  expect(managementInput('containers', undefined, {})).toBeNull();
+  expect(managementInput('arbitrary', undefined, {})).toBeNull();
+  expect(() => managementInput('deploy', undefined, { yaml: 'x'.repeat(524289) })).toThrow();
+  expect(JSON.parse(managementInput('create', undefined, { env: 'SITE=loja' })!).spec.env).toBe('SITE=loja');
+});
