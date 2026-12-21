@@ -1,0 +1,69 @@
+name: Validate Windows process identity
+on:
+  push:
+    branches: [check/windows-identity-0.6.3.27-1]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386
+          npm install -g pnpm@12.29.0
+          pnpm install --frozen-lockfile
+          IVM_BUILD_MODE=wine IVM_OUTPUT_DIR="$RUNNER_TEMP/assets" bash scripts/build-windows-local.sh --local
+      - name: Collect compatible executable for diagnostics
+        run: |
+          cd "$RUNNER_TEMP/assets"
+          unzip -j IVM-Windows-x64-v0.6.3.27.zip 'Ideal Virtual Manager.exe'
+          sha256sum 'Ideal Virtual Manager.exe'
+          zip -q IVM-executavel-Windows-x64-v0.6.3.27.zip 'Ideal Virtual Manager.exe'
+          rm 'Ideal Virtual Manager.exe'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IVM-Windows-v0.6.3.27
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
+  runtime:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: IVM-Windows-v0.6.3.27
+          path: assets
+      - name: Validate actual Windows process names
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath assets/IVM-Windows-x64-v0.6.3.27.zip -DestinationPath portable
+          $exe = (Get-Item -LiteralPath 'portable/Ideal Virtual Manager.exe').FullName
+          .\scripts\verify-windows-identity.ps1 -Executable $exe
+          $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "IVM exited: $($app.ExitCode)" }
+              $processes = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe })
+              if ($processes.Count -ge 3) { $ready = $true; break }
+            }
+            if (!$ready) { throw "IVM did not launch three processes" }
+            .\scripts\verify-windows-identity.ps1 -Executable $exe -CheckRunning -MinimumProcesses 3
+          } finally {
+            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          }
