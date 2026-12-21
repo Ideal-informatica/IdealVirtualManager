@@ -5,12 +5,13 @@ import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, Empty, StatusBadge } from '../components';
 
 interface Props {
+  onDocker: () => void;
   connections: ConnectionDTO[];
   onChanged: () => Promise<void> | void;
   onError: (message: string | null) => void;
 }
 
-export function ConnectionsView({ connections, onChanged, onError }: Props) {
+export function ConnectionsView({ onDocker, connections, onChanged, onError }: Props) {
   const [name, setName] = useState('');
   const [platform, setPlatform] = useState<PlatformType>('esxi');
   const [host, setHost] = useState('');
@@ -54,8 +55,8 @@ export function ConnectionsView({ connections, onChanged, onError }: Props) {
       <form className="form" onSubmit={submit} aria-label="Nova conexão">
         <label>Nome<input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Plataforma
-          <select value={platform} onChange={(e) => { const p = e.target.value as PlatformType; setPlatform(p); setPort(String(DEFAULT_PORTS[p])); }}>
-            {PLATFORMS.map((p) => <option key={p} value={p}>{PLATFORM_LABELS[p]}</option>)}
+          <select value={platform} onChange={(e) => { if (e.target.value === 'docker') { onDocker(); return; } const p = e.target.value as PlatformType; setPlatform(p); setPort(String(DEFAULT_PORTS[p])); }}>
+            {PLATFORMS.map((p) => p === 'workstation' ? <option key="docker" value="docker">Docker via SSH</option> : <option key={p} value={p}>{PLATFORM_LABELS[p]}</option>)}
           </select>
         </label>
         <label>Host (nome ou IP)<input required value={host} onChange={(e) => setHost(e.target.value)} autoComplete="off" /></label>

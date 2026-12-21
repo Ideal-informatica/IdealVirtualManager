@@ -1,3 +1,4 @@
+import { runDocker } from '@ivm/ssh';
 import type { EditorWindow } from './editor-window';
 import { createAvailabilityCheck } from './ssh-availability';
 import { IvmError } from '@ivm/core';
@@ -51,6 +52,12 @@ export function registerIpcHandlers(
     [IPC_CHANNELS.certificateTrust]: (p) => service.trustCertificate(p),
     [IPC_CHANNELS.consoleOpen]: (p, e) => need(extras).hub.openSession(need(e.sender), p),
     [IPC_CHANNELS.sshAvailability]: (id) => checkAvailability(need(extras).ssh.list(), id),
+    [IPC_CHANNELS.docker]: async payload => {
+      const req = payload as Record<string, unknown>;
+      if (!req || typeof req.profileId !== "string") throw new IvmError("VALIDATION", "Perfil SSH inválido.");
+      const plan = await need(extras).ssh.prepareSystemInfo({ profileId: req.profileId });
+      return runDocker(plan, req.action, req.id, req.replicas);
+    },
     [IPC_CHANNELS.sshProfilesList]: () => need(extras).ssh.list(),
     [IPC_CHANNELS.sshProfileCreate]: (p) => need(extras).ssh.create(p),
     [IPC_CHANNELS.sshProfileUpdate]: (p) => need(extras).ssh.update(p),

@@ -1,0 +1,23 @@
+.docker-panel { display:flex; flex-direction:column; min-width:0; height:100%; gap:14px; color:#dbe7f2; }
+.docker-panel header,.docker-pages,.docker-filter,.docker-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.docker-panel h2 { margin:0 16px 0 0; color:#7ebfff; }
+.docker-panel header select { flex:1; min-width:180px; }
+.docker-panel :is(select,input) { background:#111a25; color:#e4eef9; border:1px solid #41526a; padding:8px; border-radius:5px; }
+.docker-panel button { background:#243448; color:#deecfa; border:1px solid #394e64; border-radius:5px; padding:7px 11px; cursor:pointer; }
+.docker-panel button:hover:enabled { background:#354d68; }
+.docker-panel button:disabled { opacity:.55; cursor:wait; }
+.docker-pages { border-bottom:1px solid #364556; padding-bottom:10px; }
+.docker-pages button[aria-pressed=true] { background:#124d80; border-color:#4faaff; color:#fff; }
+.docker-filter input[type=search] { flex:1; min-width:180px; }
+.docker-panel [role=alert] { color:#ffb8b8; padding:10px; background:#462832; }
+.docker-table { overflow:auto; min-height:130px; border-radius:7px; }
+.docker-table table { width:100%; margin:0; font-size:13px; }
+.docker-table th { position:sticky; top:0; background:#243141; text-align:left; }
+.docker-table td { max-width:270px; overflow-wrap:anywhere; }
+.docker-actions { flex-wrap:nowrap; }
+.docker-actions button { font-size:12px; padding:5px 8px; white-space:nowrap; }
+.docker-table i { display:inline-block; width:8px; height:8px; border-radius:50%; background:#ff8887; margin-right:6px; }
+.docker-table i[data-state=running] { background:#59dcaa; }
+.docker-logs { background:#0c121a; padding:12px; border-radius:7px; }
+.docker-logs button { float:right; }
+.docker-logs pre { clear:both; max-height:30vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }

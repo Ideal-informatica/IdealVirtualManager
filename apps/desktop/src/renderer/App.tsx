@@ -5,6 +5,7 @@ import { errorMessage, unwrap } from './api';
 import { ContextMenu, Empty, ErrorBanner, type MenuItem } from './components';
 import { Sidebar, type ContextTarget, type View } from './Sidebar';
 import { useVmActions } from './vmActions';
+import { DockerView } from './views/DockerView';
 import { ConnectionsView } from './views/ConnectionsView';
 import { DashboardView } from './views/DashboardView';
 import { InventoryView } from './views/InventoryView';
@@ -14,6 +15,7 @@ import { VmPage } from './views/VmDetailPanel';
 
 export function App() {
   const [view, setView] = useState<View>('dashboard');
+  const [dockerRefresh, refreshDocker] = useState(0);
   const [sshMode, setSshMode] = useState<'servers' | 'workspace' | 'sftp'>('servers');
   const [sel, setSel] = useState<{ connectionId: string | null; vmId: string | null; tab?: 'console' }>({ connectionId: null, vmId: null });
   const [connections, setConnections] = useState<ConnectionDTO[]>([]);
@@ -100,11 +102,11 @@ export function App() {
         </nav>
         {inventory?.simulated && (
           <span className="sim-banner" role="note">
-            Há conexões simuladas (Workstation/Proxmox ainda sem adaptador): os dados delas são fictícios.
+            Há conexões simuladas (ambientes de demonstração): os dados delas são fictícios.
           </span>
         )}
         <span className="spacer" />
-        <button onClick={() => void refresh()}>Atualizar</button>
+        <button onClick={() => view === 'docker' ? refreshDocker(n => n + 1) : void refresh()}>Atualizar</button>
       </header>
       {view !== 'ssh' && view !== 'about' && <Sidebar view={view} inventory={inventory} selectedConnectionId={sel.connectionId} selectedVmId={sel.vmId}
         onNavigate={(v) => setView(v)} onSelectServer={openServer} onSelectVm={openVm} onContext={contextOf} />}
@@ -117,9 +119,10 @@ export function App() {
       </div>
       <main className="content">
         {loading && view !== 'about' && <p>Carregando…</p>}
+        {view === 'docker' && <DockerView refresh={dockerRefresh} onServers={() => { setSshMode('servers'); setView('ssh'); }} onNotice={setNotice} />}
         {view === 'about' && <AboutView />}
         {!loading && view === 'dashboard' && <DashboardView data={dashboard} onGoToConnections={() => setView('connections')} />}
-        {!loading && view === 'connections' && <ConnectionsView connections={connections} onChanged={refresh} onError={setError} />}
+        {!loading && view === 'connections' && <ConnectionsView onDocker={() => setView('docker')} connections={connections} onChanged={refresh} onError={setError} />}
         {!loading && view === 'inventory' && <InventoryView data={inventory} connectionId={null} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
         {!loading && view === 'server' && <InventoryView data={inventory} connectionId={sel.connectionId} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
         {!loading && view === 'vm' && (pageEntry && pageVm

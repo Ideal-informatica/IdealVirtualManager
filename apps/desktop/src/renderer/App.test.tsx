@@ -632,7 +632,7 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText('Nenhuma conexão cadastrada')).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Painel', 'Inventário', 'Conexões']);
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Painel', 'Inventário', 'Docker', 'Conexões']);
     expect(screen.queryByRole('note')).toBeNull(); // sem conexões simuladas, sem aviso de demonstração
   });
 
