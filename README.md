@@ -68,10 +68,10 @@ As operações SSH/SFTP e os caminhos locais permanecem no processo principal do
 
 ### Clonar a branch de desenvolvimento
 
-A branch de desenvolvimento colaborativo atual é `feat/sftp-pointer-drag-0.6.3.15`:
+A branch de desenvolvimento colaborativo atual é `feat/ssh-monitor-0.6.3.16`:
 
 ```bash
-git clone --branch feat/sftp-pointer-drag-0.6.3.15 --single-branch \
+git clone --branch feat/ssh-monitor-0.6.3.16 --single-branch \
   https://github.com/Ideal-informatica/IdealVirtualManager.git
 
 cd IdealVirtualManager
@@ -81,8 +81,8 @@ pnpm install
 Para atualizar uma cópia existente:
 
 ```bash
-git switch feat/sftp-pointer-drag-0.6.3.15
-git pull --ff-only origin feat/sftp-pointer-drag-0.6.3.15
+git switch feat/ssh-monitor-0.6.3.16
+git pull --ff-only origin feat/ssh-monitor-0.6.3.16
 pnpm install
 ```
 
@@ -131,6 +131,13 @@ Não publique artefatos de build ou arquivos de dados locais como parte de commi
 Os instaladores, pacotes portáteis e arquivos de atualização publicados ficam na página de [Releases do GitHub](https://github.com/Ideal-informatica/IdealVirtualManager/releases).
 
 Para atualizar uma instalação existente, utilize o ZIP de atualização correspondente à versão publicada. Esse ZIP contém somente `app.asar`; feche o aplicativo, faça backup do arquivo atual, substitua `resources/app.asar` e preserve `resources/app.asar.unpacked`.
+
+
+### Identidade dos processos no Windows
+
+O ZIP de atualização contém somente `app.asar` e não altera os recursos de versão do executável Windows. Se o Gerenciador de Tarefas ainda mostrar Electron, feche todos os processos do IVM e use o instalador ou portátil completo gerado por `bash scripts/build-windows-local.sh --local`. O empacotador define o nome, a descrição e o ícone do executável. O perfil do usuário é preservado pela instalação normal.
+
+Para conferir os metadados do executável no Windows, use `.\scripts\verify-windows-identity.ps1 -Executable "C:\caminho\Ideal Virtual Manager.exe"`. Acrescente `-CheckRunning` com o aplicativo aberto para verificar os processos que utilizam esse executável.
 
 ---
 
