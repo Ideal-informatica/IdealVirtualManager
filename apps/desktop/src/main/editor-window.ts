@@ -29,6 +29,7 @@ export class EditorWindow {
       if (!doc || doc.saving) return 'Documento indisponível ou salvamento em andamento.';
       if (action === 'close') { this.docs.delete(id); return null; }
       if (action !== 'save' || typeof text !== 'string') return 'Solicitação inválida.';
+      if (doc.dto.readOnly) return 'Arquivo em somente leitura.';
       doc.saving = true;
       try {
         await doc.save(text);
@@ -120,9 +121,9 @@ export class EditorWindow {
       if (this.docs.size + this.opening.size >= 32) throw new ValidationError('Feche uma aba do editor para abrir outro arquivo.');
       this.opening.add(key);
       try {
-        const { server, document } = await this.hub.editDocument(owner, sessionId, target);
+        const { server, document, readOnly } = await this.hub.editDocument(owner, sessionId, target);
         const dto: EditorDocument = { id: randomUUID(), sessionId, server, path: target, fileName,
-          text: document.text, eol: document.eol, bom: document.bom };
+          text: document.text, eol: document.eol, bom: document.bom, ...(readOnly?{readOnly:true}:{}) };
         if (!this.window) this.create();
         this.docs.set(dto.id, { dto, save: document.save, saving: false });
         if (this.ready) { this.window?.webContents.send(EDITOR_IPC.open, dto); this.focus(); }

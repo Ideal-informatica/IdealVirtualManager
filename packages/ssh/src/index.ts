@@ -94,6 +94,7 @@ export interface SftpFileInfo {
 export interface SftpChannel {
   editText?(path: string): Promise<TextDocument>;
   readonly home: string;
+  readonly readOnly?: boolean;
   list(path: string): Promise<SftpFileInfo[]>;
   mkdir(path: string): Promise<void>;
   rename(path: string, target: string): Promise<void>;
@@ -448,3 +449,4 @@ export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown,
 }
 
 export { openDockerFiles } from './docker-files';
+export { validateDockerStorage } from './docker-storage';

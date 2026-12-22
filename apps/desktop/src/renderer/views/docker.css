@@ -150,3 +150,10 @@
 .docker-server-catalog .docker-catalog-register { margin-right:auto; }
 .docker-server-catalog footer { flex-wrap:wrap; }
 .docker-server-empty { padding:22px 8px; color:#a9bdd0; }
+.docker-storage-selector { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; padding:10px; background:#172635; border-bottom:1px solid #41566b; }
+.docker-storage-selector label:first-child { flex:1 1 260px; min-width:0; }
+.docker-storage-selector select { max-width:100%; }
+.docker-storage-selector .docker-storage-write { display:flex; align-items:center; gap:7px; padding:7px 0; }
+.docker-storage-selector .docker-storage-write input { width:16px; height:16px; accent-color:#62b3f4; }
+.docker-storage-mode { font-size:12px; color:#b5d1e5; padding:8px; }
+.docker-files-dialog > p { padding:8px 12px; }
