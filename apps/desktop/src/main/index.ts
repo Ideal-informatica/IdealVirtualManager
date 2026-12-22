@@ -8,6 +8,7 @@ import { IvmService, SshService } from '@ivm/service';
 import { buildCsp } from './csp';
 import { ConsoleHub } from './console-hub';
 import { SshHub } from './ssh-hub';
+import { DockerFilesWindow } from './docker-files-window';
 import { EditorWindow } from './editor-window';
 import { SftpHub } from './sftp-hub';
 import { registerIpcHandlers, registerIpcSendHandlers } from './ipc';
@@ -88,15 +89,17 @@ async function main(): Promise<void> {
   const dragIconPath = join(app.getPath('temp'), 'ideal-vm-sftp-drag-icon.png');
   await writeFile(dragIconPath, Buffer.from(SFTP_DRAG_ICON_PNG, 'base64'));
   const ipcLike = {
-    handle: (channel: string, listener: (e: never, p?: unknown) => unknown) => ipcMain.handle(channel, (e: IpcMainInvokeEvent, payload) => (listener as (e: unknown, p?: unknown) => unknown)(e, payload)),
-    on: (channel: string, listener: (e: never, ...a: unknown[]) => void) => ipcMain.on(channel, (e, ...args) => (listener as (e: unknown, ...a: unknown[]) => void)(e, ...args)),
+    handle: (channel: string, listener: (e: never, p?: unknown) => unknown) => ipcMain.handle(channel, (e: IpcMainInvokeEvent, payload) => (e.senderFrame === e.sender.mainFrame && (e.sender === win.webContents || dockerFiles.isOwner(e.sender))) ? (listener as (e: unknown, p?: unknown) => unknown)(e, payload) : { ok: false, error: { code: 'PERMISSION', message: 'Origem não autorizada.' } }),
+    on: (channel: string, listener: (e: never, ...a: unknown[]) => void) => ipcMain.on(channel, (e, ...args) => { if (e.senderFrame === e.sender.mainFrame && (e.sender === win.webContents || (dockerFiles.isOwner(e.sender) && channel === 'ivm:sftp:dragOut'))) (listener as (e: unknown, ...a: unknown[]) => void)(e, ...args); }),
   };
   const trusted = (url: string | undefined) => isTrustedSender(url, devServerUrl);
   const win = createWindow(dataDir);
-  registerFileIcons(win);
-  const editor = new EditorWindow(sftpHub, win, dataDir, devServerUrl);
-  win.on('close', event => { if (!editor.closeBeforeExit()) event.preventDefault(); });
-  const extras = { hub, ssh, sshHub, sftpHub, editor, dialogs: {
+  const editor = new EditorWindow(sftpHub, win, dataDir, devServerUrl, sender => dockerFiles.isOwner(sender));
+  const dockerFiles: DockerFilesWindow = new DockerFilesWindow(sftpHub, win, dataDir, () => ssh.list(), sender => editor.checkOwner(sender), devServerUrl);
+  registerFileIcons(win, sender => dockerFiles.isOwner(sender));
+  win.on('closed', () => dockerFiles.destroy());
+  win.on('close', event => { if (!editor.closeBeforeExit() || !dockerFiles.closeBeforeExit()) event.preventDefault(); });
+  const extras = { hub, ssh, sshHub, sftpHub, editor, dockerFiles, dialogs: {
     chooseUploadFiles: () => dialog.showOpenDialog({ title: 'Selecionar arquivos para enviar', properties: ['openFile', 'multiSelections'] }),
     chooseDownloadPath: async (defaultName: string) => { const result = await dialog.showSaveDialog({ title: 'Salvar arquivo remoto', defaultPath: defaultName }); return { canceled: result.canceled, filePath: result.filePath }; },
     chooseDownloadDirectory: () => dialog.showOpenDialog({ title: 'Selecionar pasta para os downloads', properties: ['openDirectory', 'createDirectory'] }),
@@ -131,7 +134,7 @@ async function main(): Promise<void> {
     });
   }
 
-  app.on('before-quit', event => { if (!editor.closeBeforeExit()) { event.preventDefault(); return; } hub.closeAll(); sshHub.closeAll(); sftpHub.closeAll(); void service.dispose(); });
+  app.on('before-quit', event => { if (!editor.closeBeforeExit() || !dockerFiles.closeBeforeExit()) { event.preventDefault(); return; } hub.closeAll(); sshHub.closeAll(); sftpHub.closeAll(); void service.dispose(); });
   app.on('window-all-closed', () => { db.close(); app.quit(); });
 }
 

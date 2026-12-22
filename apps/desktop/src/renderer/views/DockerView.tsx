@@ -3,7 +3,7 @@ import { readDockerServerCatalog, writeDockerServerCatalog } from './docker-serv
 import { machineInventory, machineKey, isMachineKey, replicasOf, readMachinePreferences, writeMachinePreferences, withPinnedMachines, type MachinePreferences } from './docker-machine-model';
 import { DockerNetworks, type NetworkTarget } from './DockerNetworks';
 import { DockerBackup, type BackupTarget } from './DockerBackup';
-import { DockerFilesWorkspace, type DockerFilesTarget } from './DockerFilesWorkspace';
+import type { DockerFilesTarget } from '@ivm/shared';
 import { DockerContextMenu, type DockerMenuItem } from './DockerContextMenu';
 import { DockerForm, type DockerFormTarget } from './DockerForm';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react';
@@ -110,7 +110,6 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const [form, openForm] = useState<DockerFormTarget | null>(null);
   const [networkTarget, setNetworkTarget] = useState<NetworkTarget | null>(null);
   const [backupTarget, setBackupTarget] = useState<BackupTarget | null>(null);
-  const [fileTarget, setFileTarget] = useState<DockerFilesTarget | null>(null);
   const [prefs,setPrefs]=useState<MachinePreferences>(readMachinePreferences);
   const prefsRef=useRef(prefs);
   const [showAllMachines,setShowAllMachines]=useState(false);
@@ -218,7 +217,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   }, [profileId, server, page, refresh, revision, clearSelection]);
 
   useEffect(()=>{
-    if(page!=='machines'||!server||server.hostKeyStatus!=='trusted'||busy||acting||form||networkTarget||backupTarget||fileTarget||taskTarget||menu||scale||catalogOpen)return;
+    if(page!=='machines'||!server||server.hostKeyStatus!=='trusted'||busy||acting||form||networkTarget||backupTarget||taskTarget||menu||scale||catalogOpen)return;
     let cancelled=false,inFlight=false;
     const timer=setInterval(()=>{
       if(cancelled||inFlight||operation.current)return;
@@ -230,7 +229,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
       }).catch(()=>{if(!cancelled)fail(current=>current||staleInventoryError);}).finally(()=>{inFlight=false;});
     },6000);
     return()=>{cancelled=true;clearInterval(timer);};
-  },[page,server,profileId,busy,acting,form,networkTarget,backupTarget,fileTarget,taskTarget,menu,scale,catalogOpen,revision,refresh]);
+  },[page,server,profileId,busy,acting,form,networkTarget,backupTarget,taskTarget,menu,scale,catalogOpen,revision,refresh]);
 
   function navigate(next: Page, project = '') {
     if (connected.current && connected.current === profileId) rememberWorkspace(profileId, next, machineRef.current);
@@ -241,7 +240,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   function switchServer(next: string) {
     if (operation.current || acting || (next && !dockerProfiles.some(p => p.id === next))) return;
     connected.current = ''; machineRef.current = ''; setMachine(''); setMachineTabs([]);
-    setTaskTarget(null); setFileTarget(null); setBackupTarget(null); setNetworkTarget(null); openForm(null);
+    setTaskTarget(null); setBackupTarget(null); setNetworkTarget(null); openForm(null);
     select(next); setRows([]); setLocalTasks([]); setBusy(false); navigate(page);
     if (!next) rememberWorkspace('', page);
   }
@@ -412,11 +411,15 @@ export function DockerView({ refresh, onServers, onNotice }: {
     }catch(e){if(alive.current)fail(errorMessage(e));}
     finally{operation.current=false;if(alive.current)setActing(false);}
   }
+  function openFiles(target: DockerFilesTarget) {
+    if (!server || !window.ivm.openDockerFilesWindow) { fail('Atualize o aplicativo para abrir os arquivos Docker em uma janela independente.'); return; }
+    void unwrap(window.ivm.openDockerFilesWindow({ profileId: server.id, target })).catch(e => fail(errorMessage(e)));
+  }
   function openServiceFiles(row:string[]) {
     const tasks=localTasks.filter(t=>t[7]===row[7]&&t[3]==='running');
-    if(tasks.length===1&&tasks[0]?.[0])setFileTarget({id:tasks[0][0],name:tasks[0][1]??row[1]??'',kind:'container',running:true});
+    if(tasks.length===1&&tasks[0]?.[0])openFiles({id:tasks[0][0],name:tasks[0][1]??row[1]??'',kind:'container',running:true});
     else if(tasks.length>1)setTaskTarget({name:row[1]??'',tasks,...(row[10]==='service'&&row[9]?{serviceId:row[9]}:{})});
-    else if(row[10]==='service'&&row[9])setFileTarget({id:row[9],name:row[1]??'',kind:'service'});
+    else if(row[10]==='service'&&row[9])openFiles({id:row[9],name:row[1]??'',kind:'service'});
   }
 
   function singleActions(row: string[]): DockerMenuItem[] {
@@ -447,15 +450,15 @@ export function DockerView({ refresh, onServers, onNotice }: {
     }
     if (container && id && name) {
       if(page!=='machines')items.push({label:'Abrir máquina',run:()=>openMachine(machineKey(row))});
-      items.push({label:'Arquivos',run:()=>setFileTarget({id,name,kind:'container',running:state==='running'})});
+      items.push({label:'Arquivos',run:()=>openFiles({id,name,kind:'container',running:state==='running'})});
       if(!swarm) {
         items.push({label:'Gerenciar redes',run:()=>setNetworkTarget({id,name,kind:'container'})});
         items.push({label:'Backup',run:()=>setBackupTarget({id,name,host:false})});
       }
     }
-    if(service && id && name) items.push({label:'Abrir máquina',run:()=>openMachine('swarm:'+name)},{label:'Arquivos',run:()=>setFileTarget({id,name,kind:'service'})},{label:'Gerenciar redes',run:()=>setNetworkTarget({id,name,kind:'service'})});
-    if(page==='volumes'&&id)items.push({label:'Arquivos',run:()=>setFileTarget({id,name:id,kind:'volume'})});
-    if(page==='images'&&id&&name)items.push({label:'Arquivos',run:()=>setFileTarget({id,name:rowName(page,row),kind:'image'})});
+    if(service && id && name) items.push({label:'Abrir máquina',run:()=>openMachine('swarm:'+name)},{label:'Arquivos',run:()=>openFiles({id,name,kind:'service'})},{label:'Gerenciar redes',run:()=>setNetworkTarget({id,name,kind:'service'})});
+    if(page==='volumes'&&id)items.push({label:'Arquivos',run:()=>openFiles({id,name:id,kind:'volume'})});
+    if(page==='images'&&id&&name)items.push({label:'Arquivos',run:()=>openFiles({id,name:rowName(page,row),kind:'image'})});
     if (container || service) items.push({ label: 'Logs', run: () => void operate(row,'logs') });
     if (container && !swarm && !project) items.push({ label: 'Editar', run: () => openForm({ type:'edit', id, name }) });
     if (container && !swarm && project) items.push({ label: 'Editar YAML', run: () => openForm({ type:'compose', name:project }) });
@@ -515,11 +518,10 @@ export function DockerView({ refresh, onServers, onNotice }: {
           close={()=>setNetworkTarget(null)} onChanged={()=>{reload(n=>n+1);onNotice('Redes atualizadas.');}}/>}
         {taskTarget && <div className="docker-task-chooser" role="dialog" aria-modal="false" aria-label={'Selecionar tarefa de '+taskTarget.name}>
           <strong>Arquivos de {taskTarget.name}</strong><p>Escolha a réplica em execução neste servidor.</p>
-          {taskTarget.tasks.map(t=><button key={t[0]} disabled={locked} onClick={()=>{setFileTarget({id:t[0]!,name:t[1]??taskTarget.name,kind:'container',running:true});setTaskTarget(null);}}>{t[1]}</button>)}
-          {taskTarget.serviceId&&<button onClick={()=>{setFileTarget({id:taskTarget.serviceId!,name:taskTarget.name,kind:'service'});setTaskTarget(null);}}>Volumes do serviço</button>}
+          {taskTarget.tasks.map(t=><button key={t[0]} disabled={locked} onClick={()=>{openFiles({id:t[0]!,name:t[1]??taskTarget.name,kind:'container',running:true});setTaskTarget(null);}}>{t[1]}</button>)}
+          {taskTarget.serviceId&&<button onClick={()=>{openFiles({id:taskTarget.serviceId!,name:taskTarget.name,kind:'service'});setTaskTarget(null);}}>Volumes do serviço</button>}
           <button onClick={()=>setTaskTarget(null)}>Cancelar</button>
         </div>}
-        {fileTarget && <DockerFilesWorkspace server={server} target={fileTarget} close={()=>setFileTarget(null)} onNotice={onNotice}/>}
         {backupTarget && <DockerBackup target={backupTarget} server={server.name} profileId={profileId} send={request} close={()=>setBackupTarget(null)}/>}
         {form && <DockerForm target={form} server={server.name + ' · ' + server.host} profileId={profileId} send={request}
           close={message => { openForm(null); if (message) { onNotice(message); reload(n => n + 1); } }} />}

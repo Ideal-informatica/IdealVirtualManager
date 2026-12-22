@@ -62,11 +62,6 @@
 .docker-network-row span:first-child { display:grid; gap:4px; overflow-wrap:anywhere; }
 .docker-network-connected { color:#75deba; font-weight:600; }
 .docker-backup-result { display:grid; gap:5px; overflow-wrap:anywhere; background:#123a32; padding:12px; border-radius:5px; }
-.docker-files-dialog { width:min(1250px,96vw); height:min(850px,92vh); max-height:92vh; overflow:hidden; }
-.docker-files-dialog[open] { display:flex; flex-direction:column; gap:8px; }
-.docker-files-dialog > header { display:flex; align-items:center; gap:12px; padding:10px; border-bottom:1px solid #41526a; }
-.docker-files-dialog > header small { flex:1; }
-.docker-files-dialog > .sftp-manager,.docker-files-dialog > .sftp-file-manager { flex:1; min-height:0; overflow:hidden; }
 /* A vista de máquinas é um inventário dedicado, não a tabela de containers. */
 .docker-machine-tabs { display:flex; gap:5px; overflow:auto; align-items:center; padding-bottom:4px; min-height:34px; }
 .docker-machine-tab { display:flex; align-items:center; flex:none; }
@@ -117,7 +112,6 @@
 .docker-machine-empty strong { color:#deedf8; font-size:16px; }
 .docker-machine-empty p { margin:0; font-size:13px; }
 .docker-machine-empty > .docker-machine-icon { margin-bottom:8px; transform:scale(1.35); }
-.docker-files-dialog .sftp-manager { margin:0; min-width:0; width:100%; }
 @media (max-width: 820px) {
   .docker-machine-workspace { grid-template-columns:minmax(150px, 36%) minmax(0,1fr); }
   .docker-machine-content { padding:15px; }
@@ -156,4 +150,48 @@
 .docker-storage-selector .docker-storage-write { display:flex; align-items:center; gap:7px; padding:7px 0; }
 .docker-storage-selector .docker-storage-write input { width:16px; height:16px; accent-color:#62b3f4; }
 .docker-storage-mode { font-size:12px; color:#b5d1e5; padding:8px; }
-.docker-files-dialog > p { padding:8px 12px; }
+
+/* Gerenciador Docker independente: as abas ocultas continuam montadas. */
+.docker-files-window.ssh-workspace { position:fixed; inset:0; height:100vh; width:100vw; overflow:hidden; padding:0; gap:0; }
+.docker-files-tabbar { display:flex; align-items:stretch; min-height:42px; gap:3px; padding:4px 5px 0; background:#111821; border-bottom:1px solid #354250; }
+.docker-files-tabbar [role=tablist] { display:flex; min-width:0; flex:1; overflow-x:auto; gap:3px; align-items:stretch; }
+.docker-files-tab { display:flex; align-items:stretch; background:#202832; border:1px solid #354250; border-radius:5px 5px 0 0; min-width:140px; max-width:260px; flex-shrink:0; }
+.docker-files-tab.active { border-bottom-color:#4fa6df; background:#2a3c4d; box-shadow:inset 0 -2px #4fa6df; }
+.docker-files-window button { cursor:pointer; }
+.docker-files-tab button { color:#dce5ef; background:transparent; border:0; border-radius:3px; }
+.docker-files-tab [role=tab] { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; padding:4px 8px; font-size:12px; }
+.docker-files-tab small { display:block; color:#a9bacb; overflow:hidden; text-overflow:ellipsis; font-size:10px; line-height:1.15; }
+.docker-files-tab button:last-child { padding:0 8px; font-size:18px; }
+.docker-files-tab button:hover { background:#3a4e62; }
+.docker-files-tabbar > button { align-self:center; color:#e8edf4; background:#273748; border:1px solid #465568; border-radius:4px; padding:4px 10px; }
+.docker-files-panel { flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden; }
+.docker-files-panel[hidden] { display:none !important; }
+.docker-files-pane { display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
+.docker-files-pane .docker-storage-selector { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 12px; background:#202a36; border-bottom:1px solid #354250; }
+.docker-files-pane .docker-storage-selector label { display:flex; align-items:center; gap:7px; font-size:12px; }
+.docker-files-pane .docker-storage-selector select, .docker-files-pane .docker-storage-selector button { color:#e8edf4; background:#263344; border:1px solid #465568; border-radius:4px; padding:6px 8px; max-width:400px; }
+.docker-files-pane .docker-storage-mode { font-size:11px; color:#abc8b3; }
+.docker-files-pane > p { margin:6px 12px; flex:none; font-size:12px; }
+.docker-files-pane > p[role=alert] { color:#ffb9b9; }
+.docker-files-pane > p button { margin-left:8px; }
+.docker-files-notice { position:absolute; z-index:35; right:14px; top:49px; max-width:400px; background:#264c3c; color:#e5f6e7; border:1px solid #508361; border-radius:5px; box-shadow:0 6px 18px #0005; padding:10px 14px; }
+.docker-files-empty { display:grid; place-items:center; flex:1; font-size:14px; color:#adbac8; }
+.docker-file-browser { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; }
+.docker-file-tree { display:flex; flex-direction:column; min-width:0; flex:none; background:#1b232d; border-right:1px solid #354250; }
+.docker-tree-head { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:6px 9px; background:#222e3b; border-bottom:1px solid #354250; font-size:12px; }
+.docker-tree-head button, .docker-tree-restore { border:0; color:#afc3d4; background:transparent; font-size:12px; padding:5px; }
+.docker-tree-scroll { overflow:auto; flex:1; min-height:0; padding:4px; }
+.docker-tree-row { display:flex; align-items:center; min-width:0; min-height:26px; border-radius:3px; }
+.docker-tree-row:hover { background:#27394c; }
+.docker-tree-row.selected { background:#254967; }
+.docker-tree-caret { flex:0 0 17px; width:17px; text-align:center; padding:2px 0; border:0; background:transparent; color:#bed0df; }
+.docker-tree-name { display:flex; flex:1; align-items:center; min-width:0; gap:5px; border:0; background:transparent; color:#dee8ef; font-size:12px; text-align:left; padding:3px 4px; }
+.docker-tree-name span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.docker-tree-name .sftp-file-icon { flex:none; width:16px; height:16px; }
+.docker-tree-empty { color:#97a8b9; font-size:11px; padding:4px; }
+.docker-tree-resizer { flex:0 0 5px; cursor:col-resize; touch-action:none; background:#283341; }
+.docker-tree-resizer:hover,.docker-tree-resizer:focus-visible { background:#4b85b2; }
+.docker-tree-restore { flex:none; background:#222e3b; align-self:stretch; }
+.docker-file-browser .sftp-manager { height:auto !important; min-height:0; flex:1; min-width:0; padding:0; }
+.docker-file-browser .sftp-toolbar { flex-wrap:wrap; }
+.docker-file-browser .sftp-table-wrap { overflow:auto; min-height:0; flex:1; }

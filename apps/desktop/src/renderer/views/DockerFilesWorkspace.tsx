@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import type { DockerStorageTarget, SftpEntryDTO, SftpOpenDTO, SftpOpenRequest, SshProfileDTO } from '@ivm/shared';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { DockerFilesTarget, DockerStorageTarget, SftpEntryDTO, SftpOpenDTO, SftpOpenRequest, SshProfileDTO } from '@ivm/shared';
 import { unwrap, errorMessage } from '../api';
-import { SftpFileManager } from './SftpFileManager';
+import { DockerFileBrowser } from './DockerFileBrowser';
 
-export interface DockerFilesTarget {id:string;name:string;kind:'container'|'image'|'service'|'volume';running?:boolean}
+export type { DockerFilesTarget } from '@ivm/shared';
+export interface DockerFilesPaneHandle { close(): Promise<boolean> }
 type Choice={key:string;label:string;storage?:DockerStorageTarget;live?:boolean;canWrite?:boolean};
 interface Mount { Type?:string; Name?:string; Source?:string; Destination?:string; Target?:string; RW?:boolean; ReadOnly?:boolean; VolumeOptions?:{Subpath?:string} }
 
@@ -30,10 +31,9 @@ function mountChoices(target:DockerFilesTarget, value:unknown):Choice[]{
   });
 }
 
-export function DockerFilesWorkspace({ server, target, close, onNotice }: {
-  server:SshProfileDTO; target:DockerFilesTarget; close:()=>void; onNotice:(message:string)=>void;
-}) {
-  const dialog=useRef<HTMLDialogElement>(null);
+export const DockerFilesWorkspace = forwardRef<DockerFilesPaneHandle, {
+  server:SshProfileDTO; target:DockerFilesTarget; close:()=>void; onNotice:(message:string)=>void; onSourceChange?:(label:string)=>void;
+}>(function DockerFilesWorkspace({server,target,close,onNotice,onSourceChange}, ref) {
   const [choices,setChoices]=useState(()=>baseChoices(target));
   const [selected,setSelected]=useState(()=>baseChoices(target)[0]?.key??'');
   const [writable,setWritable]=useState(false);
@@ -41,17 +41,27 @@ export function DockerFilesWorkspace({ server, target, close, onNotice }: {
   const [openedLabel,setOpenedLabel]=useState('');
   const [error,fail]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
+  const [fileBusy,setFileBusy]=useState(false);
+  const [closing,setClosing]=useState(false);
   const [loadingMounts,setLoadingMounts]=useState(target.kind==='container'||target.kind==='service');
   const [mountError,setMountError]=useState('');
   const active=useRef(true),sessionRef=useRef<SftpOpenDTO|undefined>(undefined);
   const choice=choices.find(c=>c.key===selected);
+  const sourceLabel = openedLabel || choice?.label || '';
+  useEffect(()=>{onSourceChange?.(sourceLabel);},[sourceLabel,onSourceChange]);
+  useEffect(()=>{
+    if(!busy&&!fileBusy&&!closing)return;
+    const prevent=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',prevent);
+    return()=>window.removeEventListener('beforeunload',prevent);
+  },[busy,fileBusy,closing]);
 
   async function connect(req:SftpOpenRequest,label:string){
     setBusy(true);fail(null);
     try{
       if(sessionRef.current){
         await unwrap(window.ivm.closeSftp(sessionRef.current.id));
-        sessionRef.current=undefined;setSession(undefined);
+        sessionRef.current=undefined;setSession(undefined);setOpenedLabel('');
       }
       const next=await unwrap(window.ivm.openSftp(req));
       if(!active.current){void unwrap(window.ivm.closeSftp(next.id)).catch(()=>undefined);return;}
@@ -61,8 +71,8 @@ export function DockerFilesWorkspace({ server, target, close, onNotice }: {
   }
 
   useEffect(()=>{
-    const el=dialog.current!;el.showModal();active.current=true;
-    return()=>{active.current=false;el.close();if(sessionRef.current)void unwrap(window.ivm.closeSftp(sessionRef.current.id)).catch(()=>undefined);};
+    active.current=true;
+    return()=>{active.current=false;if(sessionRef.current)void unwrap(window.ivm.closeSftp(sessionRef.current.id)).catch(()=>undefined);};
   },[]);
   useEffect(()=>{
     if(target.kind!=='container'&&target.kind!=='service')return;
@@ -89,7 +99,7 @@ export function DockerFilesWorkspace({ server, target, close, onNotice }: {
   },[server.id,target.id,target.kind,target.running]);
 
   function access(){
-    if(!choice||busy)return;
+    if(!choice||busy||fileBusy||closing)return;
     if(choice.live){void connect({profileId:server.id,containerId:target.id},choice.label);return;}
     if(!choice.storage)return;
     const storage=choice.storage;
@@ -100,10 +110,17 @@ export function DockerFilesWorkspace({ server, target, close, onNotice }: {
       void connect({profileId:server.id,dockerStorage:{...storage,writable:write,allowPull:true}},choice.label);
     }else void connect({profileId:server.id,dockerStorage:storage},choice.label);
   }
-  async function dismiss(){
-    try{if(sessionRef.current)await unwrap(window.ivm.closeSftp(sessionRef.current.id));sessionRef.current=undefined;close();}
-    catch(e){fail(errorMessage(e));}
-  }
+  useImperativeHandle(ref, () => ({
+    async close() {
+      if(busy||fileBusy||closing){fail('Aguarde o término da operação antes de fechar a aba.');return false;}
+      setClosing(true);
+      try {
+        if(sessionRef.current)await unwrap(window.ivm.closeSftp(sessionRef.current.id));
+        sessionRef.current=undefined;setSession(undefined);return true;
+      } catch(e){fail(errorMessage(e));return false;}
+      finally{setClosing(false);}
+    }
+  }), [busy,fileBusy,closing]);
   async function open(entry:SftpEntryDTO){
     if(!session)return;
     try {
@@ -111,17 +128,15 @@ export function DockerFilesWorkspace({ server, target, close, onNotice }: {
       if(result.opened&&!result.editor)onNotice('Arquivo aberto em uma cópia local.');
     } catch(e){fail(errorMessage(e));}
   }
-  return <dialog ref={dialog} className="docker-form docker-files-dialog" aria-label={'Arquivos de '+target.name}
-    onCancel={e=>{e.preventDefault();void dismiss();}}>
-    <header><h2>{target.name} · Arquivos</h2><small>{server.name}</small><button onClick={()=>void dismiss()}>Fechar janela</button></header>
+  return <section className="docker-files-pane" aria-label={'Arquivos de '+target.name}>
     <div className="docker-storage-selector">
-      <label>Origem dos arquivos<select aria-label="Origem dos arquivos" value={selected} disabled={busy||!choices.length}
+      <label>Origem dos arquivos<select aria-label="Origem dos arquivos" value={selected} disabled={busy||fileBusy||closing||!choices.length}
         onChange={e=>{setSelected(e.target.value);setWritable(false);}}>
         {!choices.length&&<option value="">Nenhuma montagem disponível</option>}
         {choices.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>
-      {choice?.canWrite&&<label className="docker-storage-write"><input type="checkbox" checked={writable} disabled={busy}
+      {choice?.canWrite&&<label className="docker-storage-write"><input type="checkbox" checked={writable} disabled={busy||fileBusy||closing}
         onChange={e=>setWritable(e.target.checked)}/> Permitir alterações no volume/pasta</label>}
-      <button type="button" disabled={busy||!choice} onClick={access}>Abrir arquivos</button>
+      <button type="button" disabled={busy||fileBusy||closing||!choice} onClick={access}>Abrir arquivos</button>
       {session&&<span className="docker-storage-mode">Aberto: {openedLabel} · {session.readOnly?'Somente leitura':'Leitura e gravação'}</span>}
     </div>
     {loadingMounts&&<p role="status">Consultando montagens…</p>}
@@ -129,8 +144,7 @@ export function DockerFilesWorkspace({ server, target, close, onNotice }: {
     {!choices.length&&!loadingMounts&&!mountError&&<p>Não há volumes ou pastas persistentes configurados neste serviço. Em Swarm, use o nó que contém os dados.</p>}
     {busy&&<p role="status">Abrindo arquivos no Docker… A primeira leitura ou download da imagem auxiliar pode demorar.</p>}
     {error&&<p role="alert">{error}<button onClick={()=>fail(null)}>Fechar aviso</button></p>}
-    {session&&<SftpFileManager key={session.id} profile={{...server,name:target.name}} sessionId={session.id} initialPath={session.currentPath}
-      readOnly={session.readOnly} onClose={()=>void dismiss()} onError={fail} onNotice={onNotice}
-      onOpenFile={entry=>void open(entry)} onChanged={()=>undefined} onPathChange={()=>undefined}/>}
-  </dialog>;
-}
+    {session&&<DockerFileBrowser key={session.id} profile={{...server,name:target.name}} session={session}
+      onClose={close} onError={fail} onNotice={onNotice} onOpenFile={entry=>void open(entry)} onBusyChange={setFileBusy}/>}
+  </section>;
+});

@@ -19,6 +19,9 @@ interface Props {
   onChanged: () => void;
   onPathChange: (path: string) => void;
   readOnly?: boolean;
+  closeLabel?: string;
+  onDirectoryLoaded?: (path: string, entries: SftpEntryDTO[]) => void;
+  onBusyChange?: (busy: boolean) => void;
   navigationRequest?: { path: string; sequence: number } | null;
 }
 type FileAction = 'mkdir' | 'rename' | null;
@@ -54,7 +57,7 @@ const typeLabel = (item: SftpEntryDTO) => item.kind === 'directory' ? 'Pasta' : 
 const compare = (a: string | number, b: string | number) => typeof a === 'number' && typeof b === 'number'
   ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 
-export function SftpFileManager({ profile, sessionId, initialPath, onClose, onError, onNotice, onOpenFile, onChanged, onPathChange, navigationRequest = null, readOnly = false }: Props) {
+export function SftpFileManager({ profile, sessionId, initialPath, onClose, onError, onNotice, onOpenFile, onChanged, onPathChange, navigationRequest = null, readOnly = false, closeLabel = 'Terminal SSH', onDirectoryLoaded, onBusyChange }: Props) {
   const [path, setPath] = useState(initialPath);
   const [pathDraft, setPathDraft] = useState(initialPath);
   const [items, setItems] = useState<SftpEntryDTO[]>([]);
@@ -84,19 +87,26 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
   const lastNavigationSequence = useRef(0);
   const onPathChangeRef = useRef(onPathChange);
   onPathChangeRef.current = onPathChange;
+  const onDirectoryLoadedRef = useRef(onDirectoryLoaded);
+  onDirectoryLoadedRef.current = onDirectoryLoaded;
+  useEffect(() => { onBusyChange?.(busy || loading); }, [busy, loading, onBusyChange]);
+  const loadSequence = useRef(0);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
   const reload = useCallback(async (target: string) => {
+    const sequence = ++loadSequence.current;
     setLoading(true); onErrorRef.current(null);
     try {
       const rows = await unwrap(window.ivm.listSftp({ sessionId, path: target }));
+      if (sequence !== loadSequence.current) return;
       setItems(rows); setPath(target); setPathDraft(target); setSelectedPaths([]); setAnchorPath(null);
-      setImagePreviews({}); previewRequestedRef.current.clear(); onPathChangeRef.current(target);
+      setImagePreviews({}); previewRequestedRef.current.clear(); onPathChangeRef.current(target); onDirectoryLoadedRef.current?.(target, rows);
       setStatus(`${rows.length} itens nesta pasta`);
     } catch (e) {
+      if (sequence !== loadSequence.current) return;
       const message = errorMessage(e); setStatus('Falha ao listar diretório'); onErrorRef.current(message);
-    } finally { setLoading(false); }
+    } finally { if (sequence === loadSequence.current) setLoading(false); }
   }, [sessionId]);
 
   useEffect(() => window.ivm.onEditorSaved?.((id, file) => {
@@ -404,7 +414,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
         <button onClick={() => { if (selectedItems.length === 1) { setAction('rename'); setActionName(selectedItems[0]!.name); } }} disabled={readOnly || selectedItems.length !== 1 || busy}>✎ Renomear</button>
         <button className="danger" onClick={() => setDeleteTargets(selectedItems)} disabled={readOnly || selectedItems.length === 0 || busy}>⌫ Excluir{selectedItems.length > 1 ? ` (${selectedItems.length})` : ''}</button>
         <button onClick={copySelectedPaths} disabled={selectedItems.length === 0 || busy} title="Copiar caminho remoto">⧉ Caminho</button>
-        <button onClick={onClose} title="Voltar ao terminal SSH">↩ Terminal SSH</button>
+        <button onClick={onClose} disabled={busy || loading} title={closeLabel === 'Terminal SSH' ? 'Voltar ao terminal SSH' : closeLabel}>↩ {closeLabel}</button>
         <span className="sftp-toolbar-spacer" />
         <div className="sftp-view-switch" role="group" aria-label="Modo de exibição">
           <button type="button" className={viewMode === 'list' ? 'active' : ''} onClick={() => setViewMode('list')} aria-pressed={viewMode === 'list'} title="Exibição em lista">☷</button>
