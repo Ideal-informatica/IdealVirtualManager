@@ -228,3 +228,20 @@ describe('SftpHub', () => {
     hub.close(owner, session.id);
   });
 });
+
+it('protege sessões de armazenamento somente leitura no processo principal',async()=>{
+  const mkdir=vi.fn(async()=>undefined), save=vi.fn(async()=>undefined);
+  const {hub,owner}=setup({readOnly:true,mkdir,editText:async()=>({text:'original',eol:'LF',bom:false,save})});
+  const session=await hub.openSession(owner,{profileId:'p1'});
+  expect(session.readOnly).toBe(true);
+  await expect(hub.mkdir(owner,session.id,'/','test')).rejects.toThrow(/somente leitura/);
+  await expect(hub.rename(owner,session.id,'/a','b')).rejects.toThrow(/somente leitura/);
+  await expect(hub.remove(owner,session.id,'/a','file')).rejects.toThrow(/somente leitura/);
+  await expect(hub.upload(owner,session.id,'/',[])).rejects.toThrow(/somente leitura/);
+  await expect(hub.move(owner,session.id,['/a'],'/b')).rejects.toThrow(/somente leitura/);
+  const doc=await hub.editDocument(owner,session.id,'/a');
+  expect(doc.readOnly).toBe(true);
+  await expect(doc.document.save('novo')).rejects.toThrow(/somente leitura/);
+  expect(mkdir).not.toHaveBeenCalled();expect(save).not.toHaveBeenCalled();
+  hub.close(owner,session.id);
+});

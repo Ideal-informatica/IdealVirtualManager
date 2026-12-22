@@ -62,3 +62,19 @@ it('consulta serviços somente em um manager e encaminha energia e backup Swarm 
   expect(JSON.parse(managementInput('servicePower',sid,{name:'web',power:'stop',expectedReplicas:2,desiredReplicas:0})!).id).toBe(sid);
   expect(JSON.parse(managementInput('backupService',sid,{backupMode:'configuration',destinationType:'remote',destination:'/backup'})!).spec.backupMode).toBe('configuration');
 });
+
+import { validateDockerStorage, storageReadOnly } from './docker-storage';
+import { dockerStorageFileCommand } from './docker-files';
+it('valida identificadores de origem, impede gravação em imagens e não aceita caminhos de host arbitrários',()=>{
+  const cid='a'.repeat(64);
+  expect(storageReadOnly(validateDockerStorage({kind:'image',id:'sha256:'+cid,writable:true}))).toBe(true);
+  expect(storageReadOnly(validateDockerStorage({kind:'volume',id:'dbdata'}))).toBe(true);
+  expect(storageReadOnly(validateDockerStorage({kind:'volume',id:'dbdata',writable:true}))).toBe(false);
+  expect(()=>validateDockerStorage({kind:'volume',id:'/root'})).toThrow();
+  expect(()=>validateDockerStorage({kind:'containerMount',id:cid,destination:'relative'})).toThrow();
+  expect(()=>validateDockerStorage({kind:'serviceMount',id:'b'.repeat(12),destination:'/data'})).toThrow();
+  const command=dockerStorageFileCommand({kind:'containerMount',id:cid,destination:"/dir's"} ,'list',['/']);
+  expect(command).toContain('python3 -I -c');
+  expect(command).toContain('volume-nocopy');
+  expect(command).toContain('io.ivm.files=mount');
+});

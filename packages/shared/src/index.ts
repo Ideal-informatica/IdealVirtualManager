@@ -103,8 +103,12 @@ export interface SshSystemInfoDTO {
   cpuCores: number | null; memoryTotalBytes: number | null; memoryAvailableBytes: number | null;
   rootTotalBytes: number | null; rootAvailableBytes: number | null; uptimeSeconds: number | null;
 }
-export interface SftpOpenRequest { profileId: string; containerId?: string }
-export interface SftpOpenDTO { id: string; currentPath: string; server: string }
+export type DockerStorageTarget =
+  | { kind: 'container' | 'image'; id: string }
+  | { kind: 'volume'; id: string; writable?: boolean; allowPull?: boolean }
+  | { kind: 'containerMount' | 'serviceMount'; id: string; destination: string; writable?: boolean; allowPull?: boolean };
+export interface SftpOpenRequest { profileId: string; containerId?: string; dockerStorage?: DockerStorageTarget }
+export interface SftpOpenDTO { id: string; currentPath: string; server: string; readOnly?: boolean }
 export interface SftpListRequest { sessionId: string; path: string }
 export interface SftpEntryDTO { name: string; path: string; kind: 'directory' | 'file' | 'symlink' | 'other'; size: number; modifiedAt: string | null; permissions: string }
 export interface SftpMkdirRequest { sessionId: string; path: string; name: string }
@@ -122,7 +126,7 @@ export const EDITOR_IPC = {
 } as const;
 export interface EditorDocument {
   id: string; server: string; sessionId: string; fileName: string; path: string;
-  text: string; eol: 'LF' | 'CRLF'; bom: boolean;
+  text: string; eol: 'LF' | 'CRLF'; bom: boolean; readOnly?: boolean;
 }
 export interface EditorApi {
   subscribe(cb: (document: EditorDocument) => void): () => void;

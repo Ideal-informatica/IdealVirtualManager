@@ -40,8 +40,9 @@ function BufferPane({ doc, active, change, editors, wrap, spaces }: {
   useLayoutEffect(() => {
     const el = host.current!;
     const editor = createEditor(el, mode, doc.text);
+    editor.setReadOnly(doc.readOnly===true);
     editors.set(doc.id, editor);
-    editor.textInput.getElement().setAttribute('aria-label', 'Editar ' + doc.path);
+    editor.textInput.getElement().setAttribute('aria-label', (doc.readOnly?'Visualizar ':'Editar ') + doc.path);
     let queued = false;
     editor.on('change', () => {
       if (queued) return;
@@ -66,7 +67,7 @@ function BufferPane({ doc, active, change, editors, wrap, spaces }: {
   return <section className="ed-pane" hidden={!active} role="tabpanel" aria-label={locationOf(doc)}>
     <div ref={host} className="ed-code" />
     {doc.error && <div className="ed-error" role="alert">{doc.error}</div>}
-    <footer><strong>{doc.busy ? 'Salvando…' : dirty(doc) ? 'Alterações não salvas' : 'Sincronizado'}</strong>
+    <footer><strong>{doc.readOnly ? 'Somente leitura' : doc.busy ? 'Salvando…' : dirty(doc) ? 'Alterações não salvas' : 'Sincronizado'}</strong>
       <span>Ln {position[0]} · Col {position[1]}</span><span>{mode.toUpperCase()}</span>
       <span>UTF-8{doc.bom ? ' BOM' : ''}</span><span>{doc.eol}</span></footer>
   </section>;
@@ -110,7 +111,7 @@ export function FileEditor({ api }: { api: EditorApi }) {
   }, [tab?.id]);
 
   async function save(doc: Tab) {
-    if (locks.current.has(doc.id) || !dirty(doc)) return;
+    if (doc.readOnly || locks.current.has(doc.id) || !dirty(doc)) return;
     locks.current.add(doc.id);
     patch(doc.id, { busy: true, error: '' });
     try {
@@ -141,7 +142,7 @@ export function FileEditor({ api }: { api: EditorApi }) {
   }
   function substitute(all: boolean) {
     const current = activeEditor();
-    if (!current || !query) return;
+    if (!current || !query || tab?.readOnly) return;
     if (all) {
       const count = replaceAll(current, query, replacement, matchCase);
       report(count + (count === 1 ? ' substituição' : ' substituições'));
@@ -156,7 +157,7 @@ export function FileEditor({ api }: { api: EditorApi }) {
   const showSearch = (withReplace: boolean) => {
     const selected = activeEditor()?.getSelectedText();
     if (selected && !selected.includes("\n")) setQuery(selected);
-    report(''); setSearch(true); setReplace(withReplace);
+    report(''); setSearch(true); setReplace(withReplace&&!tab?.readOnly);
     requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); });
   };
   const hideSearch = () => { setSearch(false); activeEditor()?.focus(); };
@@ -180,12 +181,12 @@ export function FileEditor({ api }: { api: EditorApi }) {
 
   return <main className="ivm-editor">
     <header>
-      <Tool icon="save" label="Salvar (Ctrl+S)" disabled={!tab || !dirty(tab) || tab.busy} click={() => tab && void save(tab)} />
-      <Tool icon="undo" label="Desfazer (Ctrl+Z)" disabled={!tab} click={() => { activeEditor()?.undo(); activeEditor()?.focus(); }} />
-      <Tool icon="redo" label="Refazer (Ctrl+Y)" disabled={!tab} click={() => { activeEditor()?.redo(); activeEditor()?.focus(); }} />
+      <Tool icon="save" label="Salvar (Ctrl+S)" disabled={!tab || tab.readOnly || !dirty(tab) || tab.busy} click={() => tab && void save(tab)} />
+      <Tool icon="undo" label="Desfazer (Ctrl+Z)" disabled={!tab||tab.readOnly} click={() => { activeEditor()?.undo(); activeEditor()?.focus(); }} />
+      <Tool icon="redo" label="Refazer (Ctrl+Y)" disabled={!tab||tab.readOnly} click={() => { activeEditor()?.redo(); activeEditor()?.focus(); }} />
       <i />
       <Tool icon="find" label="Localizar (Ctrl+F)" disabled={!tab} click={() => showSearch(false)} />
-      <Tool icon="replace" label="Substituir (Ctrl+H)" disabled={!tab} click={() => showSearch(true)} />
+      <Tool icon="replace" label="Substituir (Ctrl+H)" disabled={!tab||tab.readOnly} click={() => showSearch(true)} />
       <i />
       <Tool icon="wrap" label="Quebra automática de linha (Alt+Z)" pressed={wrap} click={toggleWrap} />
       <Tool icon="spaces" label="Mostrar espaços e tabulações" pressed={spaces} click={() => setSpaces(!spaces)} />
@@ -208,7 +209,7 @@ export function FileEditor({ api }: { api: EditorApi }) {
       <Tool icon="match" label="Diferenciar maiúsculas e minúsculas" pressed={matchCase} click={() => setMatchCase(!matchCase)} />
       <Tool icon="previous" label="Anterior (Shift+F3)" disabled={!query} click={() => find(true)} />
       <Tool icon="next" label="Próximo (F3)" disabled={!query} click={() => find()} />
-      {replace && <>
+      {replace && !tab.readOnly && <>
         <input aria-label="Substituir por" placeholder="Substituir por" value={replacement} onChange={e => setReplacement(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); substitute(false); } }} />
         <Tool icon="replace" label="Substituir seleção e localizar próxima" disabled={!query} click={() => substitute(false)} />
@@ -217,6 +218,6 @@ export function FileEditor({ api }: { api: EditorApi }) {
       <span role="status">{message}</span>
       <Tool icon="close" label="Fechar busca (Esc)" click={hideSearch} />
     </form>}
-    {tabs.map(doc => <BufferPane editors={editors} wrap={wrap} spaces={spaces} key={doc.id} doc={doc} active={tab === doc} change={text => patch(doc.id, { text })} />)}
+    {tabs.map(doc => <BufferPane editors={editors} wrap={wrap} spaces={spaces} key={doc.id} doc={doc} active={tab === doc} change={text => {if(!doc.readOnly)patch(doc.id, { text });}} />)}
   </main>;
 }

@@ -3,7 +3,7 @@ import { access, mkdir as mkdirLocal, mkdtemp, readFile, rm, stat } from 'node:f
 import { ValidationError } from '@ivm/core';
 import { basename, join, posix, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { openDockerFiles, openSftp, type SftpChannel } from '@ivm/ssh';
+import { openDockerFiles, openSftp, validateDockerStorage, type SftpChannel } from '@ivm/ssh';
 import type { Logger } from '@ivm/security';
 import type { SftpEntryDTO, SftpImagePreviewDTO, SftpOpenDTO, SftpProgressDTO, SftpTransferResultDTO } from '@ivm/shared';
 import type { SenderLike } from './console-hub';
@@ -58,11 +58,15 @@ export class SftpHub {
       ...(plan.passphrase !== undefined ? { passphrase: plan.passphrase } : {}) };
     const containerId = (input as { containerId?: unknown } | null)?.containerId;
     if (containerId !== undefined && (typeof containerId !== 'string' || !/^[a-f0-9]{64}$/.test(containerId))) throw new ValidationError('ID de container inválido.');
-    const channel = containerId === undefined ? await this.open(options) : await openDockerFiles(options, containerId);
-    const title = typeof containerId === 'string' ? plan.title + ' · container ' + containerId.slice(0,12) : plan.title;
+    const rawStorage = (input as { dockerStorage?: unknown } | null)?.dockerStorage;
+    if (containerId !== undefined && rawStorage !== undefined) throw new ValidationError('Escolha apenas uma origem Docker.');
+    const storage = rawStorage === undefined ? undefined : validateDockerStorage(rawStorage);
+    const channel = storage ? await openDockerFiles(options, storage) : containerId === undefined ? await this.open(options) : await openDockerFiles(options, containerId);
+    const title = storage ? plan.title + ' · ' + storage.kind + ' ' + storage.id.slice(0,32)
+      : typeof containerId === 'string' ? plan.title + ' · container ' + containerId.slice(0,12) : plan.title;
     this.sessions.set(id, { channel, owner, title });
     this.logger.info('sessão SFTP aberta', { sessionId: id, host: plan.host, user: plan.username });
-    return { id, currentPath: channel.home, server: title };
+    return { id, currentPath: channel.home, server: title, ...(channel.readOnly?{readOnly:true}:{}) };
   }
 
   private own(owner: SenderLike, value: unknown): Session {
@@ -92,12 +96,14 @@ export class SftpHub {
   }
   async mkdir(owner: SenderLike, id: unknown, path: unknown, name: unknown): Promise<null> {
     const session = this.own(owner, id);
+    if (session.channel.readOnly) throw new ValidationError('Armazenamento aberto em somente leitura.');
     await session.channel.mkdir(posix.join(remote(path), safeName(name)));
     this.invalidatePreparedDrags(id as string);
     return null;
   }
   async rename(owner: SenderLike, id: unknown, path: unknown, newName: unknown): Promise<null> {
     const session = this.own(owner, id);
+    if (session.channel.readOnly) throw new ValidationError('Armazenamento aberto em somente leitura.');
     const source = remote(path);
     await session.channel.rename(source, posix.join(posix.dirname(source), safeName(newName)));
     this.invalidatePreparedDrags(id as string);
@@ -105,6 +111,7 @@ export class SftpHub {
   }
   async move(owner: SenderLike, id: unknown, paths: unknown, destinationPath: unknown): Promise<SftpTransferResultDTO> {
     const session = this.own(owner, id);
+    if (session.channel.readOnly) throw new ValidationError('Armazenamento aberto em somente leitura.');
     if (!Array.isArray(paths) || paths.length < 1 || paths.length > 100 || paths.some((value) => typeof value !== 'string')) {
       throw new ValidationError('Selecione de 1 a 100 arquivos ou pastas remotos para mover.');
     }
@@ -164,6 +171,7 @@ export class SftpHub {
 
   async remove(owner: SenderLike, id: unknown, path: unknown, kind: unknown): Promise<null> {
     const session = this.own(owner, id);
+    if (session.channel.readOnly) throw new ValidationError('Armazenamento aberto em somente leitura.');
     if (kind !== 'file' && kind !== 'directory') throw new ValidationError('Tipo de item inválido para exclusão.');
     await session.channel.remove(remote(path), kind);
     this.invalidatePreparedDrags(id as string);
@@ -171,6 +179,7 @@ export class SftpHub {
   }
   async upload(owner: SenderLike, id: unknown, path: unknown, localPaths: string[], overwrite = false, progress?: TransferProgress): Promise<SftpTransferResultDTO> {
     const session = this.own(owner, id);
+    if (session.channel.readOnly) throw new ValidationError('Armazenamento aberto em somente leitura.');
     if (!Array.isArray(localPaths) || localPaths.length < 1 || localPaths.length > 100) throw new ValidationError('Seleção de arquivos inválida.');
     const dir = remote(path);
     const entries = await Promise.all(localPaths.map(async (value) => {
@@ -397,8 +406,9 @@ export class SftpHub {
     if (!channel.editText) throw new ValidationError('Editor indisponível nesta sessão.');
     const doc = await channel.editText(remote(path));
     this.own(owner, id);
-    return { server: session.title, document: { ...doc, save: async (value: string) => {
+    return { server: session.title, readOnly:channel.readOnly===true, document: { ...doc, save: async (value: string) => {
       this.own(owner, id);
+      if (channel.readOnly) throw new ValidationError('Armazenamento aberto em somente leitura.');
       await doc.save(value);
       this.invalidatePreparedDrags(id);
     } } };

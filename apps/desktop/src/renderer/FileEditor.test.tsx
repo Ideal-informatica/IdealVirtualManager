@@ -62,3 +62,16 @@ it('compartilha o ícone da extensão e não envia nomes ao Windows', async () =
     expect(fileIcon).toHaveBeenCalledWith('.pdf');
   } finally { window.ivm = previous; }
 });
+
+it('exibe texto de imagem ou volume protegido sem permitir alteração',async()=>{
+  let open!:(doc:EditorDocument)=>void;
+  const api:EditorApi={subscribe:cb=>{open=cb;return()=>undefined;},save:vi.fn(async()=>null),close:vi.fn(async()=>null)};
+  render(<FileEditor api={api}/>);
+  act(()=>open({id:'ro',sessionId:'s',server:'imagem',path:'/etc/test',fileName:'test',text:'conteúdo',bom:false,eol:'LF',readOnly:true}));
+  const editor=ace.edit(document.querySelector<HTMLElement>('.ed-code')!);
+  expect(editor.getReadOnly()).toBe(true);
+  expect(screen.getByText('Somente leitura')).toBeTruthy();
+  expect((screen.getByLabelText('Salvar (Ctrl+S)') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.keyDown(window,{key:'s',ctrlKey:true});
+  expect(api.save).not.toHaveBeenCalled();
+});

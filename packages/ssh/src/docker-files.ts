@@ -7,6 +7,7 @@ import { Client, type ClientChannel } from 'ssh2';
 import { ProviderUnavailableError, ValidationError } from '@ivm/core';
 import type { SftpChannel, SftpFileInfo, SftpOptions } from './index';
 import type { TextDocument } from './editor';
+import { dockerStorageCommand, storageReadOnly, validateDockerStorage, type DockerStorageTarget } from './docker-storage';
 
 // Comandos fixos; os caminhos são argumentos do shell, jamais código.
 const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
@@ -39,12 +40,18 @@ const scripts = {
   edit: 'set -eu; p=$1; t=$2; test -f "$p"; test ! -L "$p"; test "$(stat -c "%a %u %g" "$p")" = "$5"; test "$(sha256sum "$p" | cut -d " " -f 1)" = "$3"; umask 077; trap \'rm -f "$t"\' EXIT HUP INT TERM; set -C; : > "$t"; cp -p "$p" "$t"; set +C; cat > "$t"; test "$(stat -c %s "$t")" = "$4"; test "$(stat -c "%a %u %g" "$t")" = "$5"; test ! -L "$p"; test "$(stat -c "%a %u %g" "$p")" = "$5"; test "$(sha256sum "$p" | cut -d " " -f 1)" = "$3"; mv -fT "$t" "$p"',
 } as const;
 type Script = keyof typeof scripts;
+export function dockerStorageFileCommand(target:DockerStorageTarget, script:Script, args:string[]){
+  return dockerStorageCommand(validateDockerStorage(target),script,scripts[script],args);
+}
 const fingerprint = (key: Buffer | string) => 'SHA256:' + createHash('sha256').update(Buffer.from(key)).digest('base64').replace(/=+$/, '');
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const maxText = 2 * 1024 * 1024;
 
-export async function openDockerFiles(o: SftpOptions, id: string): Promise<SftpChannel> {
-  if (!/^[a-f0-9]{64}$/.test(id)) throw new ValidationError('ID de container inválido.');
+export async function openDockerFiles(o: SftpOptions, id: string | DockerStorageTarget): Promise<SftpChannel> {
+  const target=typeof id==='string'?null:validateDockerStorage(id);
+  if (typeof id==='string'&&!/^[a-f0-9]{64}$/.test(id)) throw new ValidationError('ID de container inválido.');
+  const readOnly=target!==null&&storageReadOnly(target);
+  const writable=()=>{if(readOnly)throw new ValidationError('Armazenamento aberto em somente leitura.');};
   const client = new Client();
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => { client.destroy(); reject(new ProviderUnavailableError('Tempo esgotado na conexão Docker.')); }, o.timeoutMs ?? 15000);
@@ -60,12 +67,17 @@ export async function openDockerFiles(o: SftpOptions, id: string): Promise<SftpC
   });
   function start(script: Script, args: string[]) {
     return new Promise<{ stream: ClientChannel; completed: Promise<void> }>((resolve,reject) => {
-      client.exec(containerFileCommand(id,scripts[script],args), (err,stream) => {
+      const command=target?dockerStorageFileCommand(target,script,args):containerFileCommand(id as string,scripts[script],args);
+      client.exec(command, (err,stream) => {
         if (err) { reject(new ProviderUnavailableError('Canal do container indisponível.')); return; }
         stream.stderr.resume();
         const completed = new Promise<void>((ok,fail) => {
           stream.once('error', () => fail(new ProviderUnavailableError('Transferência interrompida.')));
-          stream.once('close', (code: number | null) => code === 0 ? ok() : fail(new ValidationError('Operação recusada pelo container. Confira se está em execução, possui /bin/sh e utilitários básicos, e se o caminho é acessível.')));
+          stream.once('close', (code: number | null) => code === 0 ? ok() : fail(new ValidationError(target
+            ? (code===72?'Montagem indisponível ou não suportada neste nó. Se for Swarm, acesse o nó que contém os dados.'
+              : code===73?'Montagem protegida contra gravação.' : code===75?'Não foi possível obter a imagem auxiliar Alpine. Confira acesso ao registry.'
+              : 'Não foi possível acessar os arquivos. Confira se o recurso existe, o Docker, Python 3, as permissões e se o caminho é uma pasta ou arquivo regular.')
+            : 'Operação recusada pelo container. Confira se está em execução, possui /bin/sh e utilitários básicos, e se o caminho é acessível.')));
         });
         // O consumidor pode falhar antes do fechamento do canal.
         void completed.catch(() => undefined);
@@ -93,10 +105,12 @@ export async function openDockerFiles(o: SftpOptions, id: string): Promise<SftpC
     if (!Number.isSafeInteger(size) || size < 0 || !/^[0-7]{1,4} \d+ \d+$/.test(attrs)) throw new ValidationError('Atributos inválidos.');
     return {size,attrs};
   }
+  let initialList: SftpFileInfo[]|undefined;
   const channel: SftpChannel = {
-    home:'/',
+    home:'/', ...(readOnly?{readOnly:true}:{}),
     async list(path) {
       const dir = absolutePath(path);
+      if(dir==='/'&&initialList){const cached=initialList;initialList=undefined;return cached;}
       const parts = (await collect('list',[dir])).toString('utf8').split('\0');
       if (parts.pop() !== '' || parts.length % 3 !== 0) throw new ValidationError('Listagem inválida.');
       const files: SftpFileInfo[] = [];
@@ -109,10 +123,11 @@ export async function openDockerFiles(o: SftpOptions, id: string): Promise<SftpC
       return files.sort((a,b)=> Number(b.kind==='directory')-Number(a.kind==='directory') || a.name.localeCompare(b.name));
     },
     async exists(path) { return (await collect('exists',[absolutePath(path)],16)).toString() === '1'; },
-    async mkdir(path) { await collect('mkdir',[filePath(path)]); },
-    async rename(path,target) { await collect('rename',[filePath(path),filePath(target)]); },
-    async remove(path,kind) { await collect(kind==='file'?'removeFile':'removeDirectory',[filePath(path)]); },
+    async mkdir(path) { writable(); await collect('mkdir',[filePath(path)]); },
+    async rename(path,target) { writable(); await collect('rename',[filePath(path),filePath(target)]); },
+    async remove(path,kind) { writable(); await collect(kind==='file'?'removeFile':'removeDirectory',[filePath(path)]); },
     async upload(localPath,remotePath,overwrite=false,onProgress) {
+      writable();
       const remote=filePath(remotePath), local=await stat(localPath);
       if (!local.isFile()) throw new ValidationError('Selecione um arquivo comum.');
       if (!overwrite && await channel.exists(remote)) throw new ValidationError('O arquivo já existe no container.');
@@ -156,6 +171,7 @@ export async function openDockerFiles(o: SftpOptions, id: string): Promise<SftpC
       const crlf=text.includes('\r\n');
       if(text.includes('\0') || /\r(?!\n)/.test(text) || (crlf && /(^|[^\r])\n/.test(text))) throw new ValidationError('Arquivo binário ou com quebras de linha mistas.');
       return {text:text.replace(/\r\n/g,'\n'),bom,eol:crlf?'CRLF':'LF',async save(value) {
+        writable();
         if (typeof value!=='string'||value.includes('\0')||value.length>maxText) throw new ValidationError('Texto inválido.');
         const normalized=value.replace(/\r\n?/g,'\n');
         const bytes=Buffer.from((bom?'\uFEFF':'')+(crlf?normalized.replace(/\n/g,'\r\n'):normalized));
@@ -168,6 +184,6 @@ export async function openDockerFiles(o: SftpOptions, id: string): Promise<SftpC
     },
     close(){client.end();},
   };
-  try { await channel.list('/'); return channel; }
+  try { const listed=await channel.list('/'); if(target)initialList=listed; return channel; }
   catch(e){channel.close();throw e;}
 }
