@@ -10,7 +10,7 @@ import './docker.css';
 
 type Page = DockerList | 'compose' | 'machines';
 const sections: Record<Page, [string, string[]]> = {
-  machines: ['Máquinas virtuais', ['Nome', 'Imagem', 'Estado', 'Portas', 'Origem', 'Redes']],
+  machines: ['Máquinas virtuais', []],
   containers: ['Containers', ['Nome', 'Imagem', 'Estado', 'Portas', 'Origem', 'Redes']],
   compose: ['Compose', ['Projeto', 'Container', 'Imagem', 'Estado', 'Portas', 'Redes']],
   services: ['Serviços Swarm', ['Serviço', 'Imagem', 'Modo', 'Réplicas', 'Portas']],
@@ -35,7 +35,7 @@ function rememberWorkspace(profileId: string, page: Page, machineId?: string) {
   catch { /* Preferência de interface; não interfere na conexão. */ }
 }
 const additions: Partial<Record<Page, [DockerFormTarget['type'], string]>> = {
-  machines: ['create', 'Criar container'], containers: ['create', 'Criar container'], compose: ['compose', 'Novo projeto'], stacks: ['stack', 'Nova stack'],
+  machines: ['create', 'Nova máquina'], containers: ['create', 'Criar container'], compose: ['compose', 'Novo projeto'], stacks: ['stack', 'Nova stack'],
   images: ['pull', 'Baixar imagem'], volumes: ['volume', 'Criar volume'], networks: ['network', 'Criar rede'],
 };
 const verbs = { start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar', remove: 'Remover' };
@@ -54,6 +54,20 @@ function rowName(page: Page, row: string[]) {
 }
 function resourceId(page: Page, row: string[]) {
   return page === 'images' ? row[2] : page === 'networks' ? row[3] : row[0];
+}
+function machineState(state: string | undefined) {
+  switch (state) {
+    case 'running': return { label:'Em execução', tone:'online' };
+    case 'created': case 'exited': return { label:'Desligada', tone:'offline' };
+    case 'paused': return { label:'Pausada', tone:'attention' };
+    case 'restarting': return { label:'Reiniciando', tone:'attention' };
+    case 'removing': return { label:'Removendo', tone:'attention' };
+    case 'dead': return { label:'Falha', tone:'error' };
+    default: return { label:'Desconhecido', tone:'unknown' };
+  }
+}
+function MachineIcon({ state }: { state?: string }) {
+  return <span className="docker-machine-icon" data-tone={machineState(state).tone} aria-hidden="true"><span /></span>;
 }
 function canBatch(page: Page, row: string[], action: BatchAction) {
   if (action === 'removeImage') return page === 'images';
@@ -85,11 +99,13 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const [machine,setMachine] = useState(()=>readWorkspace().machineId ?? '');
   const machineRef = useRef(machine);
   const selectMachine = (id:string) => {
-    machineRef.current=id; setMachine(id); clearSelection(); filter('');
+    machineRef.current=id; setMachine(id); clearSelection(); setDetails(null); showLogs(null); setScale(null); fail('');
+    if(id) { const key=JSON.stringify([id]); setChosen(new Set([key])); anchor.current=key; }
     if(connected.current===profileId) rememberWorkspace(profileId,'machines',id);
   };
   const openMachine = (id:string) => {
-    setMachineTabs(t=>t.includes(id)?t:[...t,id]); selectMachine(id); navigate('machines');
+    if (page!=='machines') navigate('machines');
+    setMachineTabs(t=>t.includes(id)?t:[...t,id]); selectMachine(id);
   };
 
   const add = additions[page];
@@ -173,10 +189,14 @@ export function DockerView({ refresh, onServers, onNotice }: {
   }
 
   const projects = Array.from(new Set(rows.map(r => r[6]).filter((s): s is string => !!s))).sort();
-  const visible = rows.filter(r => (page !== 'machines' || !machine || r[0]===machine) && (page !== 'compose' || (r[6] && (!group || r[6] === group))) &&
-    r.some(field => field.toLowerCase().includes(query.trim().toLowerCase())));
+  const visible = rows.filter(r => (page !== 'compose' || (r[6] && (!group || r[6] === group))) &&
+    (page !== 'machines' || !group || (r[8] ?? '').split(',').map(net => net.trim()).includes(group)) &&
+    (page === 'machines' ? (r[1] ?? '').toLowerCase().includes(query.trim().toLowerCase()) : r.some(field => field.toLowerCase().includes(query.trim().toLowerCase()))));
+  if (page === 'machines') visible.sort((a,b)=>(a[1]??'').localeCompare(b[1]??'', 'pt-BR', {numeric:true,sensitivity:'base'}));
   const locked = busy || acting;
   const selected = visible.filter(row => chosen.has(rowKey(page, row)));
+  const activeMachine = page === 'machines' ? rows.find(r=>r[0]===machine) : undefined;
+  const machineMultiple = page==='machines' && (selected.length>1 || (selected.length===1 && selected[0]?.[0]!==machine));
   const allSelected = visible.length > 0 && selected.length === visible.length;
   const someSelected = selected.length > 0 && !allSelected;
 
@@ -184,7 +204,9 @@ export function DockerView({ refresh, onServers, onNotice }: {
     if (locked) return;
     const key = rowKey(page, row);
     const keys = visible.map(r => rowKey(page, r));
-    const previous = anchor.current === null ? -1 : keys.indexOf(anchor.current);
+    const activeKey = page==='machines' && machine ? JSON.stringify([machine]) : null;
+    const lastKey = anchor.current ?? activeKey;
+    const previous = lastKey === null ? -1 : keys.indexOf(lastKey);
     if (shift && previous >= 0) {
       const index = keys.indexOf(key);
       const range = keys.slice(Math.min(previous,index), Math.max(previous,index) + 1);
@@ -194,7 +216,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
     anchor.current = key;
     setChosen(current => {
       if (!toggle) return new Set([key]);
-      const next = new Set(current);
+      const next = new Set(current.size===0 && activeKey && keys.includes(activeKey) ? [activeKey] : current);
       if (next.has(key)) next.delete(key); else next.add(key);
       return next;
     });
@@ -296,7 +318,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
     if (service && state === 'replicated') items.push({ label:'Escalar', run: () => setScale({ row, value:status?.split('/')[1] ?? '' }) });
     if (page === 'stacks') items.push({ label:'Editar YAML', run: () => openForm({ type:'stack', name:id }) },
       { label:'Ver serviços', run: () => { navigate('services'); filter(id + '_'); } });
-    if(page === 'networks' && row[0]) items.push({label:'Ver máquinas',run:()=>{selectMachine(''); navigate('machines'); filter(row[0]!);}});
+    if(page === 'networks' && row[0]) items.push({label:'Ver máquinas',run:()=>{selectMachine(''); navigate('machines',row[0]!);}});
     if (page === 'images' && id && name && id !== '<none>' && name !== '<none>')
       items.push({ label:'Baixar novamente', run: () => openForm({ type:'pull', name:id + ':' + name }) });
     for (const {action,label} of availableBatch([row])) items.push({ label, danger:action.startsWith('remove'),
@@ -307,7 +329,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   function contextItems(targets: string[][]): DockerMenuItem[] {
     if (targets.length === 1 && targets[0]) {
       const row = targets[0];
-      return [...singleActions(row),
+      return [...singleActions(row).filter(item=>!(page==='machines'&&row[0]===machine&&item.label==='Abrir máquina')),
         ...(page !== 'stacks' ? [{ label:'Inspecionar', run: () => void inspect(row) }] : []),
         { label:'Copiar nome', run: () => void copy(rowName(page,row)) },
         ...(resourceId(page,row) !== rowName(page,row) ? [{ label:'Copiar ID', run: () => void copy(resourceId(page,row) ?? '') }] : []),
@@ -318,7 +340,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
       label: label + ' selecionados', danger:action.startsWith('remove'), run: () => void batch(targets,action,label),
     })), { label:'Copiar selecionados', run: () => void copy(targets.map(row => row.join('\t')).join('\n')) }];
   }
-  const menuRows = menu ? visible.filter(row => menu.keys.includes(rowKey(page,row))) : [];
+  const menuRows = menu ? (page==='machines'?rows:visible).filter(row => menu.keys.includes(rowKey(page,row))) : [];
   return <section className="docker-panel" aria-label="Gerenciador Docker">
     <header><h2>Docker</h2>
       <select aria-label="Servidor Docker" value={profileId} disabled={acting} onChange={e => {
@@ -352,12 +374,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
             <button aria-label={'Fechar máquina '+row[1]} disabled={acting} onClick={()=>{setMachineTabs(t=>t.filter(x=>x!==id));if(machine===id)selectMachine('');}}>×</button>
           </span>;})}
         </div>}
-        {page==='machines' && machine && rows.find(r=>r[0]===machine) && (()=>{const row=rows.find(r=>r[0]===machine)!;return <section className="docker-machine-detail">
-          <header><h2>{row[1]}</h2><span>{row[4]}</span></header>
-          <dl><dt>Imagem</dt><dd>{row[2]}</dd><dt>Portas</dt><dd>{row[5]||'—'}</dd><dt>Redes</dt><dd>{row[8]||'—'}</dd><dt>Origem</dt><dd>{row[7]?'Swarm · '+row[7]:row[6]||'Individual'}</dd></dl>
-          <div className="docker-actions">{singleActions(row).filter(item=>item.label!=='Abrir máquina').map(item=><button key={item.label} disabled={locked} className={item.danger?'docker-danger':undefined} onClick={item.run}>{item.label}</button>)}</div>
-        </section>;})()}
-        <div className="docker-filter">
+        {page!=='machines' && <div className="docker-filter">
           {add && <button className="docker-add" disabled={locked} onClick={() => openForm({ type: add[0] })}>＋ {add[1]}</button>}
           <input type="search" placeholder="Filtrar por nome, imagem ou ID" aria-label="Filtrar Docker" value={query} onChange={e => { clearSelection(); filter(e.target.value); }} />
           {page === 'compose' && <select value={group} aria-label="Projeto Compose" onChange={e => { clearSelection(); setGroup(e.target.value); }}>
@@ -365,8 +382,8 @@ export function DockerView({ refresh, onServers, onNotice }: {
           </select>}
           <span role="status">{acting ? 'Executando…' : busy ? 'Consultando…' : visible.length + ' de ' + rows.length}</span>
           <button disabled={locked} onClick={() => reload(n => n + 1)}>Recarregar</button>
-        </div>
-        {selected.length > 0 && <div className="docker-selection" role="toolbar" aria-label="Ações da seleção">
+        </div>}
+        {selected.length > 0 && (page!=='machines' || machineMultiple || selected[0]?.[0]!==machine) && <div className="docker-selection" role="toolbar" aria-label="Ações da seleção">
           <strong>{selected.length} selecionado(s)</strong>
           {availableBatch(selected).map(({action,label}) => <button key={action} type="button" disabled={locked}
             className={action.startsWith('remove') ? 'docker-danger' : undefined} onClick={() => void batch(selected,action,label)}>{label} selecionados</button>)}
@@ -383,8 +400,76 @@ export function DockerView({ refresh, onServers, onNotice }: {
         </form>}
         {logs && <div className="docker-logs"><button onClick={() => showLogs(null)}>Fechar logs</button>
           <strong>{logs.name} · últimas 150 linhas</strong><pre>{logs.text}</pre></div>}
-        {!locked && !error && !visible.length && <p>Nenhum item encontrado.</p>}
-        {!!visible.length && !(page==='machines'&&machine) && <div className="docker-table" tabIndex={0} onKeyDown={tableKey} onScroll={() => { if (menu) closeMenu(); }}>
+        {page==='machines' && <div className="docker-machine-workspace">
+          <aside className="docker-machine-inventory" aria-label="Inventário de máquinas">
+            <div className="docker-machine-inventory-tools">
+              <div className="docker-machine-inventory-heading"><strong>Máquinas</strong><span>{rows.length}</span>
+                <button type="button" disabled={locked} aria-label="Atualizar máquinas" title="Atualizar máquinas" onClick={()=>reload(n=>n+1)}>↻</button></div>
+              <input type="search" aria-label="Buscar máquina" placeholder="Buscar máquina" value={query} onChange={e=>{clearSelection();filter(e.target.value);}} />
+              {group && <button type="button" className="docker-machine-network-filter" onClick={()=>{clearSelection();setGroup('');}}>Rede: {group} ×</button>}
+            </div>
+            <div className="docker-machine-list" aria-label="Lista de máquinas" tabIndex={0} onScroll={()=>{if(menu)closeMenu();}} onKeyDown={e=>{
+              if (locked) return;
+              // Ctrl+A também funciona com foco em uma das máquinas.
+              if ((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a') {e.preventDefault();selectAll();}
+              if(e.key==='Escape')clearSelection();
+            }}>
+              {busy ? <p role="status">Consultando…</p> : !visible.length ? <p>{rows.length?'Nenhuma máquina encontrada.':'Nenhuma máquina disponível.'}</p> :
+                visible.map(row=>{
+                  const id=row[0]!, name=row[1]??id, state=machineState(row[3]);
+                  const checked=chosen.has(rowKey(page,row)) || (chosen.size===0&&machine===id);
+                  return <button key={id} type="button" className="docker-machine-item" aria-label={'Máquina '+name+' — '+state.label}
+                    aria-pressed={checked} data-active={machine===id} disabled={locked}
+                    onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)pick(row,e.shiftKey,e.ctrlKey||e.metaKey);else openMachine(id);}}
+                    onContextMenu={e=>{e.preventDefault();openContext(row,e.currentTarget,e.clientX,e.clientY);}}
+                    onKeyDown={e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const box=e.currentTarget.getBoundingClientRect();openContext(row,e.currentTarget,box.left+20,box.bottom);}}}>
+                    <MachineIcon state={row[3]} />
+                    <span className="docker-machine-item-name"><strong title={name}>{name}</strong><small data-tone={state.tone}>{state.label}</small></span>
+                  </button>;
+                })}
+            </div>
+            <div className="docker-machine-inventory-footer">
+              <button type="button" className="docker-add" disabled={locked} onClick={()=>openForm({type:'create'})}>＋ Nova máquina</button>
+              <small>{rows.filter(r=>r[3]==='running').length} em execução · {rows.length} no total</small>
+            </div>
+          </aside>
+          <section className="docker-machine-content" aria-label="Visão da máquina">
+            {machineMultiple ? <div className="docker-machine-empty"><strong>{selected.length} {selected.length===1?'máquina selecionada':'máquinas selecionadas'}</strong>
+              <p>Use as ações da seleção ou o menu do botão direito.</p></div>
+              : activeMachine ? (()=>{
+                const row=activeMachine, name=row[1]??'', state=machineState(row[3]);
+                const actions=singleActions(row).filter(item=>['Iniciar','Parar','Reiniciar','Arquivos','Gerenciar redes','Backup','Ver serviço'].includes(item.label));
+                const primary=actions.filter(item=>['Iniciar','Parar','Reiniciar'].includes(item.label));
+                const secondary=actions.filter(item=>!primary.includes(item));
+                return <div className="docker-machine-detail">
+                  <header className="docker-machine-hero"><MachineIcon state={row[3]} />
+                    <div><h2>{name}</h2><span className="docker-machine-state" data-tone={state.tone}>{state.label}</span></div></header>
+                  <div className="docker-machine-toolbar" role="toolbar" aria-label={'Ações de '+name}>
+                    {primary.map(item=><button key={item.label} type="button" disabled={locked} className={item.label==='Iniciar'?'docker-machine-power':undefined}
+                      onClick={item.run}>{item.label}</button>)}
+                    {secondary.map(item=><button key={item.label} type="button" disabled={locked} onClick={item.run}>{item.label==='Gerenciar redes'?'Redes':item.label}</button>)}
+                    <button type="button" disabled={locked} aria-label={'Mais ações de '+name} onClick={e=>{
+                      const box=e.currentTarget.getBoundingClientRect();
+                      // O menu da máquina ativa é sempre individual, mesmo que exista uma seleção na lista.
+                      clearSelection();pick(row);menuOrigin.current=e.currentTarget;setMenu({x:box.left,y:box.bottom,keys:[rowKey(page,row)]});
+                    }}>⋯ Mais ações</button>
+                  </div>
+                  <dl className="docker-machine-info">
+                    <dt>Imagem</dt><dd>{row[2]||'—'}</dd>
+                    <dt>Redes</dt><dd>{row[8]||'—'}</dd>
+                    <dt>Portas</dt><dd>{row[5]||'—'}</dd>
+                    <dt>Origem</dt><dd>{row[7]?'Swarm · '+row[7]:row[6]||'Individual'}</dd>
+                  </dl>
+                </div>;
+              })() : <div className="docker-machine-empty">
+                <MachineIcon />
+                <strong>{rows.length?'Selecione uma máquina':'Inventário de máquinas'}</strong>
+                <p>{busy?'Aguarde a consulta ao servidor.':rows.length?'Escolha uma máquina na lista para gerenciá-la.':'Crie uma máquina ou atualize o inventário.'}</p>
+              </div>}
+          </section>
+        </div>}
+        {page!=='machines' && !locked && !error && !visible.length && <p>Nenhum item encontrado.</p>}
+        {page!=='machines' && !!visible.length && <div className="docker-table" tabIndex={0} onKeyDown={tableKey} onScroll={() => { if (menu) closeMenu(); }}>
           <table>
           <thead><tr><th className="docker-check"><input type="checkbox" aria-label="Selecionar todos os itens visíveis"
             ref={el => { if (el) el.indeterminate = someSelected; }} disabled={locked} checked={allSelected}
@@ -399,7 +484,6 @@ export function DockerView({ refresh, onServers, onNotice }: {
             const checked = chosen.has(key);
             const actions = singleActions(r);
             return <tr key={key} tabIndex={0} aria-selected={checked} className={checked ? 'docker-selected' : undefined}
-              onDoubleClick={event=>{if(page==='machines'&&id&&!(event.target as HTMLElement).closest('button,input'))openMachine(id);}}
               onClick={e => {
                 if ((e.target as HTMLElement).closest('button,input')) return;
                 pick(r,e.shiftKey,e.ctrlKey || e.metaKey);

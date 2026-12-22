@@ -1,6 +1,6 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.6.3.28  
+**Versão de desenvolvimento:** 0.6.3.29  
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 
@@ -23,7 +23,7 @@ A disponibilidade de cada operação depende da plataforma, versão, permissões
 ### Docker
 
 - Inventário de containers, serviços Swarm, stacks, imagens, volumes e redes; criação e gerenciamento conforme as permissões do servidor.
-- Aba **Máquinas virtuais**: cada máquina representa um container Docker, não um hipervisor. Abas por nome, seleção, menu de contexto e ações individuais. O último servidor conectado e a aba ativa são lembrados; a reconexão exige chave SSH confiável.
+- Aba **Máquinas virtuais**: cada máquina representa um container Docker, não um hipervisor. Inventário simplificado com nomes e estados, painel da máquina selecionada, abas por nome, seleção múltipla, menu de contexto e ações individuais; a tabela técnica permanece na aba Containers. O último servidor conectado e a aba ativa são lembrados; a reconexão exige chave SSH confiável.
 - Arquivos internos: navegação, upload, download, edição de texto, criação de diretórios e movimentação em containers em execução que disponham de `/bin/sh` e utilitários básicos (incluindo `stat`, `ln`, `mv` e `sha256sum`). Acesso usa o Docker local do servidor SSH, sem publicar sua API.
 - Gestão de redes: visualizar, conectar e desconectar containers e serviços Swarm de redes compatíveis. Alterações manuais de projetos Compose podem ser substituídas pela próxima implantação; tarefas Swarm devem ser gerenciadas pelo serviço.
 - Backup de container parado: arquivo `.tar.gz` com imagem Docker (incluindo a camada gravável), configuração, redes, manifesto e arquivos de volumes locais e bind mounts suportados. Containers que compartilham esses dados devem estar parados. Volumes de plugins/remotos, tmpfs e tarefas Swarm não são suportados por essa operação.

@@ -242,8 +242,12 @@ it('abre uma máquina identificada pelo nome e restaura a aba individual', async
   fireEvent.change(screen.getByLabelText('Servidor Docker'), { target: { value: 'ssh' } });
   await screen.findByText('local');
   fireEvent.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
-  const row=(await screen.findByText('local')).closest('tr')!;
-  fireEvent.click(within(row).getByRole('button',{name:'Abrir máquina'}));
+  const machine=await screen.findByRole('button',{name:'Máquina local — Em execução'});
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('columnheader',{name:'Imagem'})).toBeNull();
+  fireEvent.click(machine);
+  expect(screen.getByRole('button',{name:'Máquina task — Em execução'})).toBeTruthy();
+  expect(within(screen.getByRole('toolbar',{name:'Ações de local'})).getByRole('button',{name:'Arquivos'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'local'}).getAttribute('aria-pressed')).toBe('true');
   expect(JSON.parse(localStorage.getItem('ivm.docker.workspace')!)).toEqual({profileId:'ssh',page:'machines',machineId:id});
   expect(docker).toHaveBeenCalledWith({profileId:'ssh',action:'containers'});
@@ -299,4 +303,54 @@ it('solicita confirmação e destino explícito antes do backup',async()=>{
     await screen.findByText('Backup verificado');
     expect(docker).toHaveBeenCalledWith({profileId:'ssh',id,action:'backupContainer',spec:{name:'machine',destinationType:'remote',destination:'/backup'}});
   } finally {cleanup();dialog.showModal=open;dialog.close=close;}
+});
+
+it('separa o inventário de máquinas da tabela técnica e memoriza a máquina ativa', async()=>{
+  localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'machines',machineId:id}));
+  const docker=setup();
+  const running=await screen.findByRole('button',{name:'Máquina local — Em execução'});
+  const task=screen.getByRole('button',{name:'Máquina task — Em execução'});
+  expect(running.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.queryByRole('table')).toBeNull();
+  const inventory=screen.getByRole('complementary',{name:'Inventário de máquinas'});
+  expect(within(inventory).queryByText('php')).toBeNull();
+  expect(within(inventory).queryByRole('button',{name:'Parar'})).toBeNull();
+  fireEvent.click(task);
+  expect(screen.getByRole('button',{name:'task'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(screen.getByRole('toolbar',{name:'Ações de task'})).queryByRole('button',{name:'Parar'})).toBeNull();
+  expect(screen.getByRole('button',{name:'local'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'local'}));
+  expect(screen.getByRole('toolbar',{name:'Ações de local'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Containers'}));
+  await screen.findByRole('table');
+  expect(screen.getByRole('columnheader',{name:'Imagem'})).toBeTruthy();
+  expect(docker.mock.calls.every(([req])=>req.action==='containers')).toBe(true);
+});
+
+it('mostra estados traduzidos, filtra por nome e permite menu contextual e seleção múltipla no inventário',async()=>{
+  localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'machines'}));
+  const docker=setup();
+  const other='e'.repeat(64);
+  docker.mockImplementation(async ({action})=>({ok:true,data:{logs:'',rows:action==='containers'?[
+    [id,'web','nginx','running','Up','','','','bridge'],
+    [other,'db','postgres','exited','Exited','','','','bridge'],
+    ['f'.repeat(64),'tarefa','nginx','paused','Paused','','','service','overlay'],
+  ]:[]}}));
+  const db=await screen.findByRole('button',{name:'Máquina db — Desligada'});
+  const web=screen.getByRole('button',{name:'Máquina web — Em execução'});
+  expect(screen.getByRole('button',{name:'Máquina tarefa — Pausada'})).toBeTruthy();
+  fireEvent.click(db);
+  expect(within(screen.getByRole('toolbar',{name:'Ações de db'})).getByRole('button',{name:'Iniciar'})).toBeTruthy();
+  expect(within(screen.getByRole('toolbar',{name:'Ações de db'})).queryByRole('button',{name:'Arquivos'})).toBeNull();
+  fireEvent.contextMenu(db);
+  expect(within(screen.getByRole('menu',{name:'db'})).getByRole('menuitem',{name:'Editar'})).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('menu'),{key:'Escape'});
+  fireEvent.click(web,{ctrlKey:true});
+  expect(screen.getByText('2 máquinas selecionadas')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Parar selecionados'})).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox',{name:'Buscar máquina'}),{target:{value:'nginx'}});
+  expect(screen.getByText('Nenhuma máquina encontrada.')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox',{name:'Buscar máquina'}),{target:{value:'web'}});
+  expect(screen.getByRole('button',{name:'Máquina web — Em execução'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Máquina db — Desligada'})).toBeNull();
 });

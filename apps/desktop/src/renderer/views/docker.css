@@ -67,13 +67,61 @@
 .docker-files-dialog > header { display:flex; align-items:center; gap:12px; padding:10px; border-bottom:1px solid #41526a; }
 .docker-files-dialog > header small { flex:1; }
 .docker-files-dialog > .sftp-manager,.docker-files-dialog > .sftp-file-manager { flex:1; min-height:0; overflow:hidden; }
-.docker-machine-tabs { display:flex; gap:6px; overflow:auto; align-items:center; padding-bottom:4px; }
+/* A vista de máquinas é um inventário dedicado, não a tabela de containers. */
+.docker-machine-tabs { display:flex; gap:5px; overflow:auto; align-items:center; padding-bottom:4px; min-height:34px; }
 .docker-machine-tab { display:flex; align-items:center; flex:none; }
-.docker-machine-tab button:first-child { border-top-right-radius:0; border-bottom-right-radius:0; }
+.docker-machine-tab button:first-child { border-top-right-radius:0; border-bottom-right-radius:0; max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .docker-machine-tab button:last-child { border-top-left-radius:0; border-bottom-left-radius:0; padding-inline:8px; }
-.docker-machine-detail { padding:14px; display:grid; gap:14px; border:1px solid #435c74; border-radius:6px; }
-.docker-machine-detail header { flex-wrap:wrap; }
-.docker-machine-detail dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:6px 16px; margin:0; }
-.docker-machine-detail dd { margin:0; overflow-wrap:anywhere; }
-.docker-files-dialog .sftp-manager { margin:0; min-width:0; width:100%; }
 .docker-machine-tabs button[aria-pressed=true] { background:#124d80; border-color:#4faaff; color:#fff; }
+.docker-machine-workspace { display:grid; grid-template-columns:minmax(190px, min(30%, 310px)) minmax(0,1fr); flex:1; min-height:260px; overflow:hidden; border:1px solid #3a4d61; border-radius:7px; background:#17222e; }
+.docker-machine-inventory { display:flex; flex-direction:column; min-width:0; min-height:0; background:#141f2a; border-right:1px solid #3a4d61; }
+.docker-machine-inventory-tools { display:grid; gap:9px; padding:12px; border-bottom:1px solid #304154; }
+.docker-machine-inventory-heading { display:flex; align-items:center; gap:8px; font-size:13px; }
+.docker-machine-inventory-heading strong { color:#e0edf9; font-weight:600; }
+.docker-machine-inventory-heading span { color:#9cb1c6; font-variant-numeric:tabular-nums; }
+.docker-machine-inventory-heading button { margin-left:auto; font-size:17px; line-height:1; padding:4px 8px; }
+.docker-machine-inventory-tools input { min-width:0; width:100%; padding:7px 9px; font-size:12px; }
+.docker-machine-inventory-tools .docker-machine-network-filter { font-size:12px; white-space:normal; overflow-wrap:anywhere; text-align:left; }
+.docker-machine-list { flex:1; display:flex; flex-direction:column; gap:2px; overflow:auto; padding:6px; min-height:80px; }
+.docker-machine-list p { color:#a9bdd0; padding:8px; margin:0; font-size:13px; }
+.docker-panel .docker-machine-item { display:flex; align-items:center; gap:11px; text-align:left; flex:none; width:100%; min-width:0; padding:9px 10px; border:1px solid transparent; border-radius:4px; background:transparent; }
+.docker-panel .docker-machine-item:hover:enabled { background:#23384a; }
+.docker-panel .docker-machine-item[aria-pressed=true] { background:#24445f; border-color:#416987; box-shadow:inset 2px 0 #75bdf0; }
+.docker-panel .docker-machine-item:focus-visible { outline:2px solid #8bcbff; outline-offset:-2px; }
+.docker-machine-item-name { display:grid; gap:4px; min-width:0; }
+.docker-machine-item-name strong { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
+.docker-machine-item-name small { font-size:11px; line-height:1.15; color:#a7bacb; }
+.docker-machine-icon { position:relative; display:inline-flex; flex:none; width:30px; height:26px; color:#8299ad; align-items:flex-start; justify-content:center; }
+.docker-machine-icon > span { position:relative; display:block; width:26px; height:19px; border:2px solid currentColor; border-radius:3px; background:#0f1c29; }
+.docker-machine-icon > span::before { content:""; position:absolute; width:2px; height:5px; bottom:-6px; left:calc(50% - 1px); background:currentColor; }
+.docker-machine-icon > span::after { content:""; position:absolute; width:13px; height:2px; bottom:-7px; left:calc(50% - 6.5px); background:currentColor; border-radius:1px; }
+.docker-machine-icon::after { content:""; position:absolute; right:0; top:11px; width:9px; height:9px; border:2px solid #17222e; background:currentColor; border-radius:50%; }
+.docker-machine-icon[data-tone=online], .docker-machine-item-name small[data-tone=online], .docker-machine-state[data-tone=online] { color:#75deba; }
+.docker-machine-icon[data-tone=attention], .docker-machine-item-name small[data-tone=attention], .docker-machine-state[data-tone=attention] { color:#f1cc78; }
+.docker-machine-icon[data-tone=error], .docker-machine-item-name small[data-tone=error], .docker-machine-state[data-tone=error] { color:#ff9e9d; }
+.docker-machine-inventory-footer { display:grid; gap:8px; border-top:1px solid #304154; padding:11px 12px; }
+.docker-machine-inventory-footer small { color:#9cb1c6; font-size:11px; }
+.docker-machine-content { min-width:0; min-height:0; overflow:auto; padding:24px; }
+.docker-machine-detail { display:grid; align-content:start; gap:22px; max-width:850px; margin:0; }
+.docker-panel .docker-machine-hero { display:flex; gap:16px; align-items:center; flex-wrap:nowrap; }
+.docker-machine-hero > div { display:grid; gap:7px; min-width:0; }
+.docker-panel .docker-machine-hero h2 { color:#e7f0f9; margin:0; font-size:24px; line-height:1.15; overflow-wrap:anywhere; }
+.docker-machine-hero > .docker-machine-icon { transform:scale(1.65); transform-origin:left center; width:48px; margin-right:4px; }
+.docker-machine-state { font-size:13px; font-weight:600; color:#a7bacb; }
+.docker-machine-toolbar { display:flex; align-items:center; gap:7px; flex-wrap:wrap; padding-bottom:18px; border-bottom:1px solid #34495e; }
+.docker-panel .docker-machine-power { background:#164a3d; border-color:#3e936d; color:#aff1d8; }
+.docker-machine-info { display:grid; grid-template-columns:minmax(90px, 120px) minmax(0,1fr); gap:15px 18px; padding:0; margin:0; font-size:13px; align-items:baseline; }
+.docker-machine-info dt { color:#9db2c8; }
+.docker-machine-info dd { color:#e2edf6; margin:0; overflow-wrap:anywhere; }
+.docker-machine-empty { display:grid; place-content:center; justify-items:center; gap:11px; min-height:220px; height:100%; padding:16px; text-align:center; color:#abc2d5; }
+.docker-machine-empty strong { color:#deedf8; font-size:16px; }
+.docker-machine-empty p { margin:0; font-size:13px; }
+.docker-machine-empty > .docker-machine-icon { margin-bottom:8px; transform:scale(1.35); }
+.docker-files-dialog .sftp-manager { margin:0; min-width:0; width:100%; }
+@media (max-width: 820px) {
+  .docker-machine-workspace { grid-template-columns:minmax(150px, 36%) minmax(0,1fr); }
+  .docker-machine-content { padding:15px; }
+  .docker-machine-info { grid-template-columns: minmax(68px,auto) minmax(0,1fr); gap:12px; }
+  .docker-panel .docker-machine-hero h2 { font-size:19px; }
+  .docker-machine-hero > .docker-machine-icon { transform:none; width:30px; }
+}
