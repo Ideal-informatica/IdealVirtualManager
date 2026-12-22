@@ -1,0 +1,63 @@
+name: Verify Docker 0.6.3.35
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
+      - name: Live Swarm and network integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker swarm init --advertise-addr "$(hostname -I | awk '{print $1}')"
+          trap 'docker swarm leave --force >/dev/null 2>&1 || true' EXIT
+          docker network create --driver overlay --attachable ivm35-test-net
+          docker service create --detach=true --no-resolve-image --name ivm35_web --replicas 0 --label com.docker.stack.namespace=ivm35 alpine:3.22 sleep 300
+          docker service create --detach=true --no-resolve-image --name ivm35_other --replicas 0 --label com.docker.stack.namespace=other alpine:3.22 sleep 300
+          cat > packages/ssh/src/docker-network-swarm-live.test.ts <<'EOF'
+          import { expect, it } from 'vitest';
+          import { execFileSync, execSync } from 'node:child_process';
+          import { mkdtempSync, rmSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
+          import { dockerCommand, dockerRows } from './docker';
+          import { dockerManager } from './docker-manage';
+          it('lists real full service IDs, controls replicas, and updates a real overlay network',()=>{
+            const home=mkdtempSync(join(tmpdir(),'ivm35-'));
+            const command=(action:string,id?:string)=>dockerRows(execSync(dockerCommand(action,id),{encoding:'utf8',timeout:20000}));
+            const manage=(action:string,id:string,spec:object={})=>JSON.parse(execFileSync('python3',['-I','-c',dockerManager],{input:JSON.stringify({action,id,spec}),encoding:'utf8',timeout:20000,env:{...process.env,HOME:home}}));
+            try{
+              const rows=command('stackServices','ivm35');
+              expect(rows).toHaveLength(1);
+              expect(rows[0]![1]).toBe('ivm35_web');
+              const id=rows[0]![0]!;
+              expect(id).toMatch(/^[a-z0-9]{25}$/);
+              expect(command('services')).toContainEqual(rows[0]);
+              expect(command('machineServices')).toContainEqual(rows[0]);
+              const net=execFileSync('docker',['network','inspect','--format','{{.Id}}','ivm35-test-net'],{encoding:'utf8'}).trim();
+              let member=manage('readNetworkMembers',net).members.find((m:{id:string})=>m.id===id);
+              expect(member).toMatchObject({attached:false,allowed:true});
+              manage('connectNetwork',id,{name:'ivm35_web',networkTarget:'service',networkId:net,revision:member.revision});
+              member=manage('readNetworkMembers',net).members.find((m:{id:string})=>m.id===id);
+              expect(member.attached).toBe(true);
+              manage('disconnectNetwork',id,{name:'ivm35_web',networkTarget:'service',networkId:net,revision:member.revision});
+              expect(manage('readNetworkMembers',net).members.find((m:{id:string})=>m.id===id).attached).toBe(false);
+              manage('servicePower',id,{name:'ivm35_web',power:'start',expectedReplicas:0,desiredReplicas:1});
+              expect(command('stackServices','ivm35')[0]![4]).toMatch(/\/1$/);
+              manage('servicePower',id,{name:'ivm35_web',power:'stop',expectedReplicas:1,desiredReplicas:0});
+              expect(command('stackServices','ivm35')[0]![4]).toMatch(/\/0$/);
+            }finally{rmSync(home,{recursive:true,force:true});}
+          },90000);
+          EOF
+          pnpm exec vitest run --project node packages/ssh/src/docker-network-swarm-live.test.ts
