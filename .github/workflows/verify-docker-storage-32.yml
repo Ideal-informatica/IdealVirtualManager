@@ -43,7 +43,7 @@ jobs:
             const vol={kind:'volume',id:'ivm-files-data'} as const;
             const writable={...vol,writable:true};
             const mount={kind:'containerMount',id:cid,destination:'/data'} as const;
-            const rootArchive = execFileSync('docker',['cp',cid+':/.','-']);
+            const rootArchive = execFileSync('docker',['cp',cid+':/.','-'],{maxBuffer:32*1024*1024});
             console.log('Root archive sample',execFileSync('tar',['tf','-'],{input:rootArchive,encoding:'utf8'}).split('\n').slice(0,10));
             expect(op(root,'list',['/'])).toContain('root-proof\0file\0');
             expect(op(root,'read',['/root-proof'])).toBe('root-content');
