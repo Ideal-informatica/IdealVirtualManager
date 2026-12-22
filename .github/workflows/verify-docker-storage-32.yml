@@ -1,0 +1,91 @@
+name: Verify Docker persistent files
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
+      - name: Verify live Docker volumes, stopped filesystem and image archive
+        shell: bash
+        run: |
+          cat > packages/ssh/src/docker-storage-live.test.ts <<'TS'
+          import { execFileSync,spawnSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { mkdtempSync,writeFileSync,rmSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { expect,it } from 'vitest';
+          import { dockerStorageFileCommand } from './docker-files';
+          import { storageImage, type DockerStorageTarget } from './docker-storage';
+          const d=(...args:string[])=>execFileSync('docker',args,{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+          const op=(target:DockerStorageTarget,action:Parameters<typeof dockerStorageFileCommand>[1],args:string[],input?:string,expected=0)=>{
+            const p=spawnSync('/bin/sh',['-c',dockerStorageFileCommand(target,action,args)],{encoding:'utf8',input,timeout:120000,maxBuffer:8*1024*1024});
+            expect(p.status,action+' '+target.kind+' '+p.stderr).toBe(expected);
+            return p.stdout;
+          };
+          it('reads and edits persistent data without starting the stopped machine, and reads images without executing them',()=>{
+            d('pull',storageImage);
+            const image=d('image','inspect','-f','{{.Id}}',storageImage);
+            d('volume','create','ivm-files-data');
+            const cid=d('create','--mount','type=volume,source=ivm-files-data,target=/data',storageImage,'sh','-c','printf root-content > /root-proof; printf volume-content > /data/proof; ln -s /etc /data/escape');
+            d('start','-a',cid);
+            expect(d('inspect','-f','{{.State.Running}}',cid)).toBe('false');
+            const root={kind:'container',id:cid} as const;
+            const vol={kind:'volume',id:'ivm-files-data'} as const;
+            const writable={...vol,writable:true};
+            const mount={kind:'containerMount',id:cid,destination:'/data'} as const;
+            const rootArchive = execFileSync('docker',['cp',cid+':/.','-']);
+            console.log('Root archive sample',execFileSync('tar',['tf','-'],{input:rootArchive,encoding:'utf8'}).split('\n').slice(0,10));
+            expect(op(root,'list',['/'])).toContain('root-proof\0file\0');
+            expect(op(root,'read',['/root-proof'])).toBe('root-content');
+            expect(op(root,'mkdir',['/unexpected'],undefined,73)).toBe('');
+            expect(op(vol,'list',['/'])).toContain('proof\0file\0');
+            expect(op(mount,'read',['/proof'])).toBe('volume-content');
+            op(vol,'mkdir',['/blocked'],undefined,73);
+            op(writable,'mkdir',['/dir']);
+            op(writable,'upload',['/dir/new','/dir/.ivm-temp','3','no'],'abc');
+            expect(op(vol,'read',['/dir/new'])).toBe('abc');
+            const attrs=op(vol,'info',['/dir/new']).trim().split(' ').slice(1).join(' ');
+            op(writable,'edit',['/dir/new','/dir/.ivm-edit',createHash('sha256').update('abc').digest('hex'),'3',attrs],'xyz');
+            expect(op(vol,'read',['/dir/new'])).toBe('xyz');
+            op(writable,'rename',['/dir/new','/dir/renamed']);
+            op(writable,'removeFile',['/dir/renamed']);
+            op(writable,'removeDirectory',['/dir']);
+            op(vol,'list',['/escape'],undefined,1);
+            op({kind:'volume',id:'ivm-files-missing'},'list',['/'],undefined,71);
+            expect(d('volume','ls','--format','{{.Name}}')).not.toContain('ivm-files-missing');
+            const im={kind:'image',id:image} as const;
+            expect(op(im,'list',['/etc'])).toContain('alpine-release\0file\0');
+            expect(op(im,'read',['/etc/alpine-release'])).toMatch(/^3\.22/);
+            expect(d('ps','-aq','--filter','label=io.ivm.files=archive')).toBe('');
+            expect(d('ps','-aq','--filter','label=io.ivm.files=mount')).toBe('');
+            expect(d('inspect','-f','{{.State.Running}}',cid)).toBe('false');
+            const bind=mkdtempSync(tmpdir()+'/ivm-files-bind-');
+            writeFileSync(bind+'/bind.txt','bind-content');
+            const bound=d('create','--mount','type=bind,source='+bind+',target=/bind',storageImage,'true');
+            const bindTarget={kind:'containerMount',id:bound,destination:'/bind'} as const;
+            expect(op(bindTarget,'read',['/bind.txt'])).toBe('bind-content');
+            op({...bindTarget,writable:true},'mkdir',['/new']);
+            expect(op(bindTarget,'list',['/'])).toContain('new\0directory\0');
+            d('rm','-v',bound);
+            rmSync(bind,{recursive:true,force:true});
+            d('swarm','init');
+            const sid=d('service','create','--detach=true','--replicas=0','--name','ivm-files-service','--mount','type=volume,source=ivm-files-data,target=/data',storageImage,'sleep','600');
+            const full=d('service','inspect','-f','{{.ID}}',sid);
+            expect(op({kind:'serviceMount',id:full,destination:'/data'},'read',['/proof'])).toBe('volume-content');
+            expect(d('service','inspect','-f','{{.Spec.Mode.Replicated.Replicas}}',full)).toBe('0');
+            d('service','rm',full);
+            d('rm','-v',cid);
+            d('volume','rm','ivm-files-data');
+          },180000);
+          TS
+          pnpm exec vitest run packages/ssh/src/docker-storage-live.test.ts
