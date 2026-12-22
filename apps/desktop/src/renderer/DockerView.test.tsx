@@ -2,20 +2,24 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { DockerRequest, SshProfileDTO } from '@ivm/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DockerView } from './views/DockerView';
+import { dockerServerCatalogKey } from './views/docker-server-catalog';
 
 const original = window.ivm;
-afterEach(() => { cleanup(); localStorage.removeItem('ivm.docker.workspace'); localStorage.removeItem('ivm.docker.machines.v1'); vi.restoreAllMocks(); window.ivm = original; });
+afterEach(() => { cleanup(); localStorage.removeItem('ivm.docker.workspace'); localStorage.removeItem('ivm.docker.machines.v1'); localStorage.removeItem(dockerServerCatalogKey); vi.restoreAllMocks(); window.ivm = original; });
 const id = 'a'.repeat(64);
 const serviceId = 'b'.repeat(25);
 const profile: SshProfileDTO = { id: 'ssh', name: 'Docker', username: 'admin', host: 'host', port: 22,
   authType: 'key', hasSecret: true, hasPassphrase: false, hostKeyStatus: 'trusted', createdAt: '', updatedAt: '' };
-function setup() {
+const pendingProfile: SshProfileDTO = { ...profile, id: 'pending', hostKeyStatus: 'pending' };
+function setup(profiles: SshProfileDTO[] = [profile, pendingProfile], seedCatalog = true) {
+  if (seedCatalog && localStorage.getItem(dockerServerCatalogKey) === null)
+    localStorage.setItem(dockerServerCatalogKey, JSON.stringify(profiles.map(p=>p.id)));
   const docker = vi.fn(async ({ action }: DockerRequest) => ({
     ok: true as const, data: { logs: action === 'create' ? '{}' : 'stdout', rows: action === 'services' || action==='machineServices'
       ? [[serviceId,'shop_web','nginx','replicated','1/1','']]
       : [[id,'local','php','running','Up','','site',''], ['c'.repeat(64),'task','nginx','running','Up','','','shop_web']] },
   }));
-  window.ivm = { ...original, docker, listSshProfiles: async () => ({ ok: true, data: [profile, { ...profile, id: 'pending', hostKeyStatus: 'pending' }] }) };
+  window.ivm = { ...original, docker, listSshProfiles: async () => ({ ok: true, data: profiles }) };
   render(<DockerView onNotice={vi.fn()} onServers={vi.fn()} refresh={0} />);
   return docker;
 }
@@ -437,4 +441,83 @@ it('encaminha redes e backup ao ID do serviço Swarm, nunca ao ID da tarefa',asy
     await screen.findByText('Backup verificado');
     expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:serviceId,action:'backupService',spec:{name:'shop_web',backupMode:'configuration',destinationType:'remote',destination:'/backup'}});
   }finally{cleanup();dlg.showModal=open;dlg.close=close;}
+});
+
+it('mantém apenas os servidores escolhidos no Docker sem consultar os outros perfis SSH', async () => {
+  const dialog = HTMLDialogElement.prototype, open = dialog.showModal, close = dialog.close;
+  dialog.showModal = function () { this.setAttribute('open', ''); };
+  dialog.close = function () { this.removeAttribute('open'); };
+  try {
+    const other = { ...profile, id:'docker2', name:'Produção', host:'192.168.1.19' };
+    const all = [profile, other, ...Array.from({length:10}, (_, i) => ({ ...profile, id:'ssh'+i, name:'SSH '+i, host:'192.168.1.'+(30+i) }))];
+    const docker = setup(all, false);
+    const add = await screen.findByRole('button', {name:'＋ Adicionar servidor Docker'});
+    const selector = screen.getByLabelText('Servidor Docker') as HTMLSelectElement;
+    await waitFor(() => expect(add.hasAttribute('disabled')).toBe(false));
+    expect(selector.disabled).toBe(true);
+    expect(within(selector).getAllByRole('option')).toHaveLength(1);
+    expect(docker).not.toHaveBeenCalled();
+    fireEvent.click(add);
+    const modal = screen.getByRole('dialog', { name:'Servidores Docker' });
+    expect(within(modal).getAllByRole('checkbox')).toHaveLength(12);
+    fireEvent.click(within(modal).getByRole('checkbox',{name:'Incluir Docker (host) no Docker'}));
+    fireEvent.change(within(modal).getByRole('searchbox'), {target:{value:'192.168.1.19'}});
+    expect(within(modal).getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click(within(modal).getByRole('checkbox',{name:'Incluir Produção (192.168.1.19) no Docker'}));
+    fireEvent.click(within(modal).getByRole('button',{name:'Salvar lista'}));
+    expect(within(selector).getAllByRole('option')).toHaveLength(3);
+    expect(JSON.parse(localStorage.getItem(dockerServerCatalogKey)!)).toEqual(['ssh','docker2']);
+    expect(docker).not.toHaveBeenCalled();
+    fireEvent.change(selector,{target:{value:'docker2'}});
+    await screen.findByText('task');
+    expect(docker.mock.calls.map(([r])=>r.profileId)).toEqual(['docker2']);
+    cleanup();
+    const next = setup(all, false);
+    await screen.findByText('task');
+    expect((screen.getByLabelText('Servidor Docker') as HTMLSelectElement).value).toBe('docker2');
+    expect(within(screen.getByLabelText('Servidor Docker')).getAllByRole('option')).toHaveLength(3);
+    expect(next.mock.calls.map(([r])=>r.profileId)).toEqual(['docker2']);
+    fireEvent.click(screen.getByRole('button',{name:'Gerenciar servidores Docker'}));
+    const edit=screen.getByRole('dialog',{name:'Servidores Docker'});
+    fireEvent.click(within(edit).getByRole('checkbox',{name:'Incluir Produção (192.168.1.19) no Docker'}));
+    fireEvent.click(within(edit).getByRole('button',{name:'Salvar lista'}));
+    expect((screen.getByLabelText('Servidor Docker') as HTMLSelectElement).value).toBe('');
+    expect(screen.queryByText('task')).toBeNull();
+    expect(JSON.parse(localStorage.getItem(dockerServerCatalogKey)!)).toEqual(['ssh']);
+    expect(JSON.parse(localStorage.getItem('ivm.docker.workspace')!).profileId).toBe('');
+    expect(next.mock.calls.map(([r])=>r.profileId)).toEqual(['docker2']);
+    fireEvent.click(screen.getByRole('button',{name:'Gerenciar servidores Docker'}));
+    const reopened=screen.getByRole('dialog',{name:'Servidores Docker'});
+    expect((within(reopened).getByRole('checkbox',{name:'Incluir Produção (192.168.1.19) no Docker'}) as HTMLInputElement).checked).toBe(false);
+    expect(within(reopened).getAllByRole('checkbox')).toHaveLength(12);
+    fireEvent.click(within(reopened).getByRole('checkbox',{name:'Incluir Produção (192.168.1.19) no Docker'}));
+    fireEvent.click(within(reopened).getByRole('button',{name:'Cancelar'}));
+    expect(JSON.parse(localStorage.getItem(dockerServerCatalogKey)!)).toEqual(['ssh']);
+  } finally {cleanup();dialog.showModal=open;dialog.close=close;}
+});
+
+it('migra apenas o último servidor Docker e os que possuem preferências de máquinas', async () => {
+  const pinned = { ...profile, id:'pinned', name:'Máquinas fixadas' };
+  const other = { ...profile, id:'other', name:'Servidor SSH' };
+  localStorage.setItem('ivm.docker.workspace', JSON.stringify({ profileId:'ssh', page:'services' }));
+  localStorage.setItem('ivm.docker.machines.v1', JSON.stringify({pinned:{pins:[{key:'container:db',name:'db',image:'postgres'}],replicas:{}}}));
+  const docker=setup([profile,pinned,other,pendingProfile],false);
+  await screen.findByText('shop_web');
+  const options=within(screen.getByLabelText('Servidor Docker')).getAllByRole('option');
+  expect(options.map(option=>(option as HTMLOptionElement).value)).toEqual(['','ssh','pinned']);
+  expect(docker.mock.calls.map(([r])=>r.profileId)).toEqual(['ssh']);
+  expect(JSON.parse(localStorage.getItem(dockerServerCatalogKey)!)).toEqual(['ssh','pinned']);
+});
+
+it('não reinsere servidores removidos nem conecta a perfis com chave pendente', async () => {
+  localStorage.setItem(dockerServerCatalogKey, JSON.stringify(['pending','deleted']));
+  localStorage.setItem('ivm.docker.workspace', JSON.stringify({profileId:'ssh',page:'services'}));
+  const docker=setup([profile,pendingProfile],false);
+  await screen.findByRole('option',{name:/admin@host/});
+  expect(JSON.parse(localStorage.getItem(dockerServerCatalogKey)!)).toEqual(['pending']);
+  expect((screen.getByLabelText('Servidor Docker') as HTMLSelectElement).value).toBe('');
+  expect(docker).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Servidor Docker'),{target:{value:'pending'}});
+  expect(screen.getByRole('button',{name:'Servidores SSH'})).toBeTruthy();
+  expect(docker).not.toHaveBeenCalled();
 });

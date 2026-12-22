@@ -1,3 +1,5 @@
+import { DockerServerCatalog } from './DockerServerCatalog';
+import { readDockerServerCatalog, writeDockerServerCatalog } from './docker-server-catalog';
 import { machineInventory, machineKey, isMachineKey, replicasOf, readMachinePreferences, writeMachinePreferences, withPinnedMachines, type MachinePreferences } from './docker-machine-model';
 import { DockerNetworks, type NetworkTarget } from './DockerNetworks';
 import { DockerBackup, type BackupTarget } from './DockerBackup';
@@ -99,6 +101,9 @@ export function DockerView({ refresh, onServers, onNotice }: {
   refresh: number; onServers: () => void; onNotice: (message: string) => void;
 }) {
   const [profiles, setProfiles] = useState<SshProfileDTO[]>([]);
+  const [catalog, setCatalog] = useState<string[]>([]);
+  const [profilesReady, setProfilesReady] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [profileId, select] = useState(() => readWorkspace().profileId);
   const [page, changePage] = useState<Page>(() => readWorkspace().page);
   const connected = useRef('');
@@ -155,7 +160,8 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const [revision, reload] = useState(0);
   const [scale, setScale] = useState<{ row: string[]; value: string } | null>(null);
   const alive = useRef(false);
-  const server = profiles.find(p => p.id === profileId);
+  const dockerProfiles = profiles.filter(p => catalog.includes(p.id)).sort((a,b) => a.name.localeCompare(b.name, 'pt-BR', { numeric:true }));
+  const server = dockerProfiles.find(p => p.id === profileId);
   const container = page === 'containers' || page === 'compose' || page === 'machines';
   const service = page === 'services';
 
@@ -164,8 +170,21 @@ export function DockerView({ refresh, onServers, onNotice }: {
     let cancelled = false;
     void unwrap(window.ivm.listSshProfiles()).then(list => {
       if (!cancelled) {
+        const saved = readDockerServerCatalog();
+        // Migração única: somente o último servidor usado e perfis com máquinas
+        // já fixadas/contagem de réplicas lembrada, nunca toda a lista SSH.
+        const previous = readWorkspace().profileId;
+        const known = [previous, ...Object.entries(prefsRef.current)
+          .filter(([, value]) => value.pins.length || Object.keys(value.replicas).length)
+          .map(([id]) => id)];
+        const ids = [...new Set(saved ?? known)].filter(id => list.some(p => p.id === id));
         setProfiles(list);
-        select(current => list.some(p => p.id === current && p.hostKeyStatus === 'trusted') ? current : '');
+        setCatalog(ids);
+        setProfilesReady(true);
+        if (saved === null || ids.length !== saved.length) {
+          try { writeDockerServerCatalog(ids); } catch { /* A lista da sessão continua disponível. */ }
+        }
+        select(current => ids.includes(current) && list.some(p => p.id === current && p.hostKeyStatus === 'trusted') ? current : '');
       }
     }).catch(e => { if (!cancelled) fail(errorMessage(e)); });
     return () => { cancelled = true; alive.current = false; };
@@ -199,7 +218,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   }, [profileId, server, page, refresh, revision, clearSelection]);
 
   useEffect(()=>{
-    if(page!=='machines'||!server||server.hostKeyStatus!=='trusted'||busy||acting||form||networkTarget||backupTarget||fileTarget||taskTarget||menu||scale)return;
+    if(page!=='machines'||!server||server.hostKeyStatus!=='trusted'||busy||acting||form||networkTarget||backupTarget||fileTarget||taskTarget||menu||scale||catalogOpen)return;
     let cancelled=false,inFlight=false;
     const timer=setInterval(()=>{
       if(cancelled||inFlight||operation.current)return;
@@ -211,12 +230,30 @@ export function DockerView({ refresh, onServers, onNotice }: {
       }).catch(()=>{if(!cancelled)fail(current=>current||staleInventoryError);}).finally(()=>{inFlight=false;});
     },6000);
     return()=>{cancelled=true;clearInterval(timer);};
-  },[page,server,profileId,busy,acting,form,networkTarget,backupTarget,fileTarget,taskTarget,menu,scale,revision,refresh]);
+  },[page,server,profileId,busy,acting,form,networkTarget,backupTarget,fileTarget,taskTarget,menu,scale,catalogOpen,revision,refresh]);
 
   function navigate(next: Page, project = '') {
     if (connected.current && connected.current === profileId) rememberWorkspace(profileId, next, machineRef.current);
     clearSelection(); setDetails(null); setScale(null); changePage(next); filter(''); setGroup(project); showLogs(null); fail(''); setShowAllMachines(false); setTaskTarget(null);
     if (next !== page) setRows([]);
+  }
+
+  function switchServer(next: string) {
+    if (operation.current || acting || (next && !dockerProfiles.some(p => p.id === next))) return;
+    connected.current = ''; machineRef.current = ''; setMachine(''); setMachineTabs([]);
+    setTaskTarget(null); setFileTarget(null); setBackupTarget(null); setNetworkTarget(null); openForm(null);
+    select(next); setRows([]); setLocalTasks([]); setBusy(false); navigate(page);
+    if (!next) rememberWorkspace('', page);
+  }
+
+  function saveCatalog(ids: string[]) {
+    if (operation.current || acting) return;
+    const next = [...new Set(ids)].filter(id => profiles.some(p => p.id === id));
+    writeDockerServerCatalog(next);
+    setCatalog(next);
+    if (profileId && !next.includes(profileId)) switchServer('');
+    else if (readWorkspace().profileId && !next.includes(readWorkspace().profileId)) rememberWorkspace('',page);
+    setCatalogOpen(false);
   }
 
   async function operate(row: string[], action: DockerAction | 'logs' | 'scale') {
@@ -448,23 +485,28 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const menuRows = menu ? (page==='machines'?inventoryRows:visible).filter(row => menu.keys.includes(rowKey(page,row))) : [];
   return <section className="docker-panel" aria-label="Gerenciador Docker">
     <header><h2>Docker</h2>
-      <select aria-label="Servidor Docker" value={profileId} disabled={acting} onChange={e => {
-        connected.current = ''; machineRef.current=''; setMachine(''); setMachineTabs([]); setTaskTarget(null); select(e.target.value); setRows([]); setBusy(false); navigate(page);
-        if (!e.target.value) rememberWorkspace('', page);
-      }}>
-        <option value="">Selecionar servidor SSH</option>
-        {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.username}@{p.host}:{p.port}</option>)}
+      <select aria-label="Servidor Docker" value={profileId} disabled={acting || !profilesReady || !dockerProfiles.length}
+        onChange={e => switchServer(e.target.value)}>
+        <option value="">{dockerProfiles.length ? 'Selecionar servidor Docker' : 'Nenhum servidor Docker adicionado'}</option>
+        {dockerProfiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.username}@{p.host}:{p.port}</option>)}
       </select>
-      <button onClick={onServers}>Gerenciar servidores</button>
+      <button type="button" disabled={acting || !profilesReady} onClick={()=>{closeMenu();setCatalogOpen(true);}}>
+        {dockerProfiles.length ? 'Gerenciar servidores Docker' : '＋ Adicionar servidor Docker'}
+      </button>
       <button disabled={!server || server.hostKeyStatus!=='trusted' || acting} onClick={()=>server&&setBackupTarget({name:server.name,host:true})}>Backup do servidor</button>
     </header>
+    {catalogOpen && <DockerServerCatalog profiles={profiles} selectedIds={catalog} close={()=>setCatalogOpen(false)}
+      save={saveCatalog} onServers={onServers}/>}
     <div className="docker-pages">
       {(Object.keys(sections) as Page[]).map(k => <button key={k} disabled={acting} aria-pressed={page === k}
         onClick={() => navigate(k)}>{sections[k][0]}</button>)}
     </div>
     {error && <div role="alert">{error}</div>}
-    {!server ? <p>Escolha um perfil SSH para consultar o Docker. Para cadastrar um servidor, use “Gerenciar servidores”.</p>
-      : server.hostKeyStatus !== 'trusted' ? <p>Confirme a chave SSH em Servidores antes de conectar.</p>
+    {!server ? <div className="docker-server-empty">
+        <p>{!profilesReady ? (error ? 'Não foi possível carregar as conexões SSH.' : 'Carregando servidores…')
+          : dockerProfiles.length ? 'Selecione um servidor Docker para começar.' : 'Adicione os servidores que deseja gerenciar no Docker.'}</p>
+      </div>
+      : server.hostKeyStatus !== 'trusted' ? <p>Confirme a chave SSH em <button type="button" onClick={onServers}>Servidores SSH</button> antes de conectar.</p>
       : <>
         {networkTarget && <DockerNetworks target={networkTarget} server={server.name} profileId={profileId} send={request}
           close={()=>setNetworkTarget(null)} onChanged={()=>{reload(n=>n+1);onNotice('Redes atualizadas.');}}/>}

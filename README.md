@@ -1,6 +1,6 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.6.3.30  
+**Versão de desenvolvimento:** 0.6.3.31  
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 
@@ -23,6 +23,7 @@ A disponibilidade de cada operação depende da plataforma, versão, permissões
 ### Docker
 
 - Inventário de containers, serviços Swarm, stacks, imagens, volumes e redes; criação e gerenciamento conforme as permissões do servidor.
+- **Catálogo de servidores Docker independente:** em Adicionar/Gerenciar servidores Docker, marque somente as conexões SSH que administram Docker. A seleção é lembrada localmente, sem duplicar chaves ou senhas e sem alterar/excluir perfis SSH. Em uma atualização, o último servidor usado e perfis com máquinas fixadas ou réplicas memorizadas são preservados; os demais precisam ser adicionados explicitamente. A conexão só ocorre quando um servidor confiável é selecionado.
 - Aba **Máquinas virtuais**: cada máquina representa um container Docker, não um hipervisor. Inventário simplificado com nomes e estados, painel da máquina selecionada, abas por nome, seleção múltipla, menu de contexto e ações individuais; a tabela técnica permanece na aba Containers. Por padrão, o inventário mostra apenas máquinas em execução e fixadas. Use **Adicionar existente** para incluir uma máquina desligada e **Fixar na lista** para mantê-la; as preferências são independentes por perfil SSH e os nomes persistem após recriações. O último servidor conectado e a aba ativa são lembrados; a reconexão exige chave SSH confiável.
 - Serviços Swarm são agrupados pelo nome, não pelas tarefas antigas. Em um nó manager, a energia atua sobre as réplicas do serviço (parar = escalar para zero, iniciar = restaurar o número anterior, ou 1 se desconhecido; reiniciar = atualização forçada). O modo global não permite parar/iniciar por escala; o reinício é suportado. Arquivos são acessados nas réplicas locais, com escolha explícita quando há várias. Os controles administrativos exigem um manager. O inventário é atualizado em segundo plano a cada seis segundos quando nenhum diálogo/operação está ativo.
 - Backup Swarm: configuração do serviço e redes pode ser arquivada com o serviço ativo; o modo com imagem e dados exige Swarm de nó único, serviço replicado escalado para zero, tarefas encerradas, imagem presente localmente e volumes/binds locais suportados. Não inclui segredos/configs em si, camadas efêmeras das tarefas, YAML original da stack ou dados de outros nós. Os arquivos gerados são verificados e a restauração é manual.

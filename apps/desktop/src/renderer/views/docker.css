@@ -133,3 +133,20 @@
 .docker-machine-hint { color:#9cb6cb; font-size:12px; line-height:1.4; margin:0; }
 .docker-task-chooser { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border:1px solid #435c74; background:#1e3040; padding:12px; border-radius:6px; }
 .docker-task-chooser p { margin:0; color:#bfd0de; font-size:12px; }
+
+/* Catálogo Docker separado das conexões SSH; escolha múltipla com busca. */
+.docker-server-catalog { width:min(680px,94vw); }
+.docker-server-catalog header { justify-content:space-between; gap:10px; }
+.docker-catalog-count { font-size:12px; color:#a8c1d7; white-space:nowrap; }
+.docker-catalog-list { display:flex; flex-direction:column; gap:4px; min-height:100px; max-height:min(46vh,440px); overflow:auto; padding:2px; }
+.docker-server-catalog .docker-catalog-row { display:flex; gap:12px; align-items:center; padding:10px 11px; cursor:pointer; border:1px solid #34485a; border-radius:5px; background:#1b2b3b; }
+.docker-catalog-row[data-selected=true] { border-color:#487391; background:#233e53; }
+.docker-catalog-row:hover { border-color:#76a5c8; }
+.docker-server-catalog .docker-catalog-row input[type=checkbox] { flex:none; width:17px; height:17px; margin:0; padding:0; accent-color:#62b3f4; cursor:pointer; }
+.docker-catalog-server { display:grid; flex:1; gap:3px; min-width:0; overflow-wrap:anywhere; }
+.docker-catalog-trust { flex:0 1 auto; text-align:right; color:#f3cb86!important; }
+.docker-catalog-trust[data-trusted=true] { color:#75deba!important; }
+.docker-catalog-empty { padding:16px 10px; }
+.docker-server-catalog .docker-catalog-register { margin-right:auto; }
+.docker-server-catalog footer { flex-wrap:wrap; }
+.docker-server-empty { padding:22px 8px; color:#a9bdd0; }
