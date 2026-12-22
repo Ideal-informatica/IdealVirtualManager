@@ -1,0 +1,32 @@
+name: Verify Docker file window startup
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
+      - name: Test native window and measure tab startup
+        run: xvfb-run -a pnpm --filter @ivm/desktop exec electron out/main/docker-files-probe.js --no-sandbox
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Test native Windows window and measure tab startup
+        run: pnpm --filter @ivm/desktop exec electron out/main/docker-files-probe.js
