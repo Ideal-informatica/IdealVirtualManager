@@ -1784,3 +1784,5 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .ivm-flashes > .error-banner { background: #41252d; color: #ffe6e6; border-color: #74434c; border-left-color: #ff8085; }
 .ivm-flashes .link { color: inherit; flex: none; padding: 3px 6px; }
 .ivm-flashes .notice .link { font-size: 20px; line-height: 1; }
+
+:is([data-file-key],.ssh-server-select,.tree button):focus-visible { outline:2px solid #74c5ff; outline-offset:-2px; }

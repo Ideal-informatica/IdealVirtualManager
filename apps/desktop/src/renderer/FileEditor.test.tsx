@@ -75,3 +75,26 @@ it('exibe texto de imagem ou volume protegido sem permitir alteração',async()=
   fireEvent.keyDown(window,{key:'s',ctrlKey:true});
   expect(api.save).not.toHaveBeenCalled();
 });
+
+it('rola abas com o mouse, navega por setas e protege alterações no clique central', async()=>{
+  let open!:(doc:EditorDocument)=>void;
+  const api:EditorApi={subscribe:cb=>{open=cb;return()=>undefined;},save:vi.fn(async()=>null),close:vi.fn(async()=>null)};
+  render(<FileEditor api={api}/>);
+  const file:EditorDocument={id:'one',sessionId:'s',server:'web',path:'/one',fileName:'one',text:'original',bom:false,eol:'LF'};
+  act(()=>open(file));act(()=>open({...file,id:'two',path:'/two',fileName:'two'}));
+  const strip=screen.getByRole('tablist');
+  Object.defineProperty(strip,'scrollWidth',{value:400});Object.defineProperty(strip,'clientWidth',{value:100});
+  fireEvent.wheel(strip,{deltaY:75});
+  expect(strip.scrollLeft).toBe(75);
+  const tabs=screen.getAllByRole('tab');
+  fireEvent.keyDown(tabs[1]!,{key:'ArrowLeft'});
+  expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+  await act(async()=>{ace.edit(document.querySelector<HTMLElement>('.ed-pane:not([hidden]) .ed-code')!).setValue('alterado',-1);});
+  const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+  fireEvent(tabs[0]!,new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));
+  expect(api.close).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  fireEvent(tabs[0]!,new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));
+  await waitFor(()=>expect(api.close).toHaveBeenCalledWith('one'));
+  await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(1));
+});

@@ -1,3 +1,4 @@
+import { useScrollableTabs, tabStripKey } from '../keyboard-navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -76,6 +77,7 @@ function TerminalPane({ profile, visible, onState }: { profile: SshProfileDTO; v
 }
 
 export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, onWorkspaceModeChange, onNotice, onError }: Props) {
+  const tabStrip=useScrollableTabs<HTMLElement>();
   const [profiles, setProfiles] = useState<SshProfileDTO[]>([]);
   const [credentials, setCredentials] = useState<SshCredentialDTO[]>([]);
   const [form, setForm] = useState<FormState | null>(null);
@@ -358,12 +360,12 @@ export function SshView({ prefill, onPrefillUsed, isActiveView, workspaceMode, o
 
       <div className={`ssh-main ssh-workspace ssh-view-${workspaceMode}`}>
         {tabs.some((tab) => tab.kind === 'terminal') && (
-          <nav className="ssh-session-tabs" role="tablist" aria-label="Servidores conectados">
+          <nav ref={tabStrip.ref} onKeyDown={tabStripKey} className="ssh-session-tabs" role="tablist" aria-label="Servidores conectados">
             {tabs.filter((tab): tab is TerminalTab => tab.kind === 'terminal').map((tab) => {
               const selected = active === tab.uid;
               const statusClass = tab.state === 'conectado' ? 'connected' : tab.state === 'Conectando…' ? 'connecting' : 'disconnected';
               return (
-                <div className={`tab-wrap${selected ? ' active' : ''}`} key={tab.uid}>
+                <div className={`tab-wrap${selected ? ' active' : ''}`} key={tab.uid} onMouseDown={e=>{if(e.button===1)e.preventDefault();}} onAuxClick={e=>{if(e.button===1){e.preventDefault();closeTab(tab.uid);}}}>
                   <button type="button" role="tab" aria-selected={selected} aria-label={`Servidor conectado ${displayName(tab.profile)}`}
                     title={`${displayName(tab.profile)} — ${tab.profile.host} — ${tab.state}`}
                     onClick={() => {

@@ -2,6 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DockerFilesWindow } from './views/DockerFilesWindow';
 import './styles.css';
+import { installWorkspaceKeyboardNavigation } from './keyboard-navigation';
+
+installWorkspaceKeyboardNavigation();
 
 // Entrada independente: não importa App, terminal xterm, noVNC nem editor Ace.
 const root = document.getElementById('root')!;

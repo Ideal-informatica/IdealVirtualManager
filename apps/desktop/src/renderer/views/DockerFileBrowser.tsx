@@ -1,3 +1,4 @@
+import { focusItem, keyedItem, listIndex } from '../keyboard-navigation';
 import { useCallback, useState } from 'react';
 import type { SftpEntryDTO, SftpOpenDTO, SshProfileDTO } from '@ivm/shared';
 import { SftpFileIcon } from './SftpFileIcon';
@@ -39,7 +40,7 @@ export function DockerFileBrowser({ profile,session,onClose,onError,onNotice,onO
         <div className={'docker-tree-row'+(path===entry.path?' selected':'')} style={{paddingLeft:depth*15}}>
           {directory?<button type="button" className="docker-tree-caret" aria-label={(expanded.has(entry.path)?'Recolher ':'Expandir ')+entry.name}
             aria-expanded={expanded.has(entry.path)} disabled={busy} onClick={()=>toggle(entry.path)}>{expanded.has(entry.path)?'▾':'▸'}</button>:<span className="docker-tree-caret"/>}
-          <button type="button" className="docker-tree-name" title={entry.path} disabled={busy||(!directory&&entry.kind!=='file')}
+          <button type="button" className="docker-tree-name" data-tree-key={entry.path} data-directory={directory} title={entry.path} disabled={busy||(!directory&&entry.kind!=='file')}
             onClick={()=>directory?navigate(entry.path):onOpenFile(entry)}>
             <SftpFileIcon name={entry.name} kind={presentation.icon} className={'sftp-file-icon tone-'+presentation.tone}/><span>{entry.name}</span>
           </button>
@@ -50,10 +51,22 @@ export function DockerFileBrowser({ profile,session,onClose,onError,onNotice,onO
   return <div className="docker-file-browser">
     {visible&&<aside className="docker-file-tree" style={{width}} aria-label="Pastas e arquivos">
       <div className="docker-tree-head"><strong>Pastas e arquivos</strong><button type="button" title="Ocultar navegação lateral" aria-label="Ocultar navegação lateral" onClick={()=>setVisible(false)}>◀</button></div>
-      <div className="docker-tree-scroll">
+      <div className="docker-tree-scroll" tabIndex={0} onKeyDown={e=>{
+        if(busy||e.ctrlKey||e.metaKey||e.altKey)return;
+        const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-tree-key]')).filter(el=>!el.disabled);
+        const focused=(e.target as HTMLElement).closest<HTMLElement>('.docker-tree-row')?.querySelector<HTMLButtonElement>('[data-tree-key]');
+        const index=focused?buttons.indexOf(focused):-1;
+        const next=listIndex(e.key,index,buttons.length);
+        if(next!==undefined){e.preventDefault();focusItem(buttons[next]);return;}
+        const selected=buttons[index];if(!selected)return;
+        const target=selected.dataset.treeKey!;
+        if(e.key==='ArrowRight'&&selected.dataset.directory==='true'){e.preventDefault();if(!expanded.has(target))navigate(target);else if(buttons[index+1]?.dataset.treeKey?.startsWith(target==='/'?'/':target+'/'))focusItem(buttons[index+1]);}
+        else if(e.key==='ArrowLeft'||e.key==='Backspace'){e.preventDefault();if(e.key==='ArrowLeft'&&expanded.has(target))toggle(target);else if(target!==root){const parent=target.slice(0,target.lastIndexOf('/'))||'/';focusItem(keyedItem(e.currentTarget,'data-tree-key',parent));}}
+        else if(e.key==='Enter'&&(e.target===selected||e.target===e.currentTarget)){e.preventDefault();selected.click();}
+      }}>
         <div className={'docker-tree-row'+(path===root?' selected':'')}>
           <button type="button" className="docker-tree-caret" disabled={busy} aria-expanded={expanded.has(root)} aria-label="Expandir ou recolher raiz" onClick={()=>toggle(root)}>{expanded.has(root)?'▾':'▸'}</button>
-          <button type="button" className="docker-tree-name" disabled={busy} onClick={()=>navigate(root)}><SftpFileIcon kind="folder" className="sftp-file-icon tone-folder"/><span>{root}</span></button>
+          <button type="button" className="docker-tree-name" data-tree-key={root} data-directory="true" disabled={busy} onClick={()=>navigate(root)}><SftpFileIcon kind="folder" className="sftp-file-icon tone-folder"/><span>{root}</span></button>
         </div>{children(root,1)}
       </div>
     </aside>}

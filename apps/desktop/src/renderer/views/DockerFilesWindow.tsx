@@ -1,3 +1,4 @@
+import { useScrollableTabs, tabStripKey } from '../keyboard-navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { DockerFilesApi, DockerFilesTabRequest } from '@ivm/shared';
 import './docker.css';
@@ -8,6 +9,7 @@ const originOf = ({server,target}: DockerFilesTabRequest) => JSON.stringify([ser
 const kindLabel = { container: 'Container', image: 'Imagem', volume: 'Volume', service: 'Serviço' };
 
 export function DockerFilesWindow({ api }: { api: DockerFilesApi }) {
+  const tabStrip=useScrollableTabs<HTMLDivElement>();
   const [tabs,setTabs] = useState<Tab[]>([]);
   const [received,setReceived] = useState(false);
   const [active,setActive] = useState('');
@@ -34,6 +36,7 @@ export function DockerFilesWindow({ api }: { api: DockerFilesApi }) {
     const timer=window.setTimeout(()=>setNotice(''),4500);
     return()=>window.clearTimeout(timer);
   },[notice]);
+  useEffect(()=>{tabStrip.current.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});},[active,tabStrip.current]);
   const selected=tabs.find(t=>t.key===active);
   async function close(key:string) {
     if(closing.current.has(key))return;
@@ -50,10 +53,15 @@ export function DockerFilesWindow({ api }: { api: DockerFilesApi }) {
       setActive(a=>a===key?(remaining[Math.min(index,remaining.length-1)]?.key??''):a);
     } finally {closing.current.delete(key);}
   }
-  return <main className="docker-files-window ssh-workspace">
+  return <main className="docker-files-window ssh-workspace" onKeyDown={e=>{
+    if(!(e.ctrlKey||e.metaKey)||!selected)return;
+    if(e.key==='Tab'){e.preventDefault();setActive(tabs[(tabs.indexOf(selected)+(e.shiftKey?-1:1)+tabs.length)%tabs.length]!.key);}
+    else if(e.key.toLowerCase()==='w'){e.preventDefault();void close(selected.key);}
+  }}>
     <div className="docker-files-tabbar">
-      <div role="tablist" aria-label="Origens Docker abertas">
-        {tabs.map(tab=><div key={tab.key} className={'docker-files-tab'+(tab.key===active?' active':'')}>
+      <div ref={tabStrip.ref} role="tablist" aria-label="Origens Docker abertas" onKeyDown={tabStripKey}>
+        {tabs.map(tab=><div key={tab.key} className={'docker-files-tab'+(tab.key===active?' active':'')}
+          onMouseDown={e=>{if(e.button===1)e.preventDefault();}} onAuxClick={e=>{if(e.button===1){e.preventDefault();void close(tab.key);}}}>
           <button type="button" role="tab" aria-label={kindLabel[tab.target.kind]+' '+tab.target.name+' · '+tab.server.name} id={'docker-tab-'+tab.key} aria-selected={tab.key===active} aria-controls={'docker-pane-'+tab.key}
             title={kindLabel[tab.target.kind]+' · '+tab.target.name+' · '+tab.server.name+' · '+(sources[tab.key]??'')} onClick={()=>setActive(tab.key)}>
             <span>{tab.target.kind==='volume'?'▣':tab.target.kind==='image'?'▧':'▤'}</span> {tab.target.name}<small>{tab.server.name} · {sources[tab.key] || kindLabel[tab.target.kind]}</small>

@@ -5,7 +5,6 @@ const fields = (names: string[]) => " --format '[" + names.map(n => '{{json ' + 
 const queries = {
   containers: 'container ls -a --no-trunc' + fields(['.ID', '.Names', '.Image', '.State', '.Status', '.Ports',
     '(.Label "com.docker.compose.project")', '(.Label "com.docker.swarm.service.name")', '.Networks']),
-  services: 'service ls' + fields(['.ID', '.Name', '.Image', '.Mode', '.Replicas', '.Ports']),
   stacks: 'stack ls' + fields(['.Name', '.Services']),
   images: 'image ls --no-trunc' + fields(['.Repository', '.Tag', '.ID', '.Size', '.CreatedSince']),
   volumes: 'volume ls' + fields(['.Name', '.Driver', '.Scope']),
@@ -14,16 +13,20 @@ const queries = {
 
 export function dockerCommand(action: unknown, id?: unknown, replicas?: unknown) {
   if (typeof action !== 'string') throw new ValidationError('Operação Docker inválida.');
-  if (action === 'machineServices') {
+  if (action === 'machineServices' || action === 'services' || action === 'stackServices') {
     // Só managers podem listar serviços; hosts comuns e workers retornam lista vazia.
     // service ls não aceita --no-trunc. Resolva o ID completo por inspect, preservando
     // a contagem de réplicas e os demais campos da listagem.
     const format = "'{{.ID}} " + ['.Name','.Image','.Mode','.Replicas','.Ports'].map(n => '{{json ' + n + '}}').join(',') + "]'";
-    return `manager=$(${cli}info --format '{{.Swarm.ControlAvailable}}') || exit 1; if [ "$manager" = true ]; then ` +
-      `rows=$(${cli}service ls --format ${format}) || exit 1; ` +
-      `printf '%s\\n' "$rows" | while IFS=' ' read -r short rest; do [ -n "$short" ] || continue; ` +
+    if (action === 'stackServices' && (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(id))) throw new ValidationError('Nome de stack inválido.');
+    const filter = action === 'stackServices' ? ' --filter label=com.docker.stack.namespace=' + id : '';
+    const list = `rows=$(${cli}service ls${filter} --format ${format}) || exit 1; ` +
+      `printf '%s\n' "$rows" | while IFS=' ' read -r short rest; do [ -n "$short" ] || continue; ` +
       `full=$(${cli}service inspect --format '{{.ID}}' -- "$short") || exit 1; ` +
-      `printf '["%s",%s\\n' "$full" "$rest"; done; fi`;
+      `printf '["%s",%s\n' "$full" "$rest"; done`;
+    if (action !== 'machineServices') return list;
+    return `manager=$(${cli}info --format '{{.Swarm.ControlAvailable}}') || exit 1; if [ "$manager" = true ]; then ` +
+      list + `; fi`;
   }
   if (Object.hasOwn(queries, action)) return cli + queries[action as keyof typeof queries];
   const resources = {

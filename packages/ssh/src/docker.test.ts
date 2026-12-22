@@ -78,3 +78,12 @@ it('valida identificadores de origem, impede gravação em imagens e não aceita
   expect(command).toContain('volume-nocopy');
   expect(command).toContain('io.ivm.files=mount');
 });
+
+it('resolve IDs completos em Swarm e filtra stacks por rótulo exato',()=>{
+  expect(dockerCommand('services')).toContain("service inspect --format '{{.ID}}'");
+  const command=dockerCommand('stackServices','shop-prod');
+  expect(command).toContain('service ls --filter label=com.docker.stack.namespace=shop-prod');
+  expect(command).toContain("service inspect --format '{{.ID}}'");
+  expect(()=>dockerCommand('stackServices','shop; echo unsafe')).toThrow();
+  expect(JSON.parse(managementInput('readNetworkMembers','f'.repeat(64),{})!).action).toBe('readNetworkMembers');
+});

@@ -253,6 +253,33 @@ if op in ("backupContainer","backupHost","backupService"):
         if image:
             subprocess.run(["docker","--host","unix:///var/run/docker.sock","image","rm",image],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         shutil.rmtree(stage,ignore_errors=True)
+def network_attached(item,kind):
+    if kind=="container":
+        return {v["NetworkID"] for v in item["NetworkSettings"]["Networks"].values() if v.get("NetworkID")}
+    return {v["Target"] for v in item["Spec"]["TaskTemplate"].get("Networks",[]) or []}
+def compatible_network(n,kind):
+    return n["Name"] not in ("host","none","ingress") and not n.get("Ingress") and (n["Scope"]=="swarm" if kind=="service" else n["Scope"]!="swarm" or bool(n.get("Attachable")))
+def eligible_container(item):
+    labels=item["Config"].get("Labels") or {}
+    mode=item["HostConfig"].get("NetworkMode","")
+    return not labels.get("com.docker.swarm.service.name") and mode not in ("host","none") and not mode.startswith("container:")
+if op=="readNetworkMembers":
+    check(re.fullmatch("(?:[a-f0-9]{64}|[a-z0-9]{25})",key))
+    network=json.loads(run("network","inspect",key))[0]
+    check(network["Id"]==key,66)
+    members=[]
+    def add_members(kind,ids):
+        for offset in range(0,len(ids),100):
+            for item in json.loads(run(kind,"inspect",*ids[offset:offset+100])):
+                if kind=="container" and not eligible_container(item): continue
+                attached=network_attached(item,kind)
+                allowed=compatible_network(network,kind)
+                if not allowed and key not in attached: continue
+                members.append(dict(id=item["Id"] if kind=="container" else item["ID"],name=item["Name"].lstrip("/") if kind=="container" else item["Spec"]["Name"],kind=kind,attached=key in attached,allowed=allowed,revision=digest(json.dumps(sorted(attached)))))
+    add_members("container",run("container","ls","-aq","--no-trunc").splitlines())
+    if run("info","--format","{{.Swarm.ControlAvailable}}")=="true":
+        add_members("service",run("service","ls","-q").splitlines())
+    result(dict(name=network["Name"],driver=network["Driver"],scope=network["Scope"],attachable=bool(network.get("Attachable")),subnets=network.get("IPAM",{}).get("Config") or [],members=sorted(members,key=lambda row:(not row["attached"],row["name"]))))
 if op in ("readNetworks","connectNetwork","disconnectNetwork"):
     kind=spec.get("networkTarget")
     check(kind in ("container","service"))
@@ -263,15 +290,13 @@ if op in ("readNetworks","connectNetwork","disconnectNetwork"):
         check(not labels.get("com.docker.swarm.service.name"),64)
         mode=item["HostConfig"].get("NetworkMode","")
         check(mode not in ("host","none") and not mode.startswith("container:"),78)
-        attached={v["NetworkID"] for v in item["NetworkSettings"]["Networks"].values() if v.get("NetworkID")}
-    else:
-        attached={v["Target"] for v in item["Spec"]["TaskTemplate"].get("Networks",[]) or []}
+    attached=network_attached(item,kind)
     ids=run("network","ls","-q","--no-trunc").splitlines()
     networks=json.loads(run("network","inspect",*ids)) if ids else []
     rows=[]
     for n in networks:
         nid=n["Id"]
-        allowed=n["Name"] not in ("host","none","ingress") and not n.get("Ingress") and (n["Scope"]=="swarm" if kind=="service" else n["Scope"]!="swarm" or bool(n.get("Attachable")))
+        allowed=compatible_network(n,kind)
         rows.append(dict(id=nid,name=n["Name"],driver=n["Driver"],scope=n["Scope"],attached=nid in attached,allowed=allowed))
     revision=digest(json.dumps(sorted(attached)))
     if op=="readNetworks": result(dict(networks=rows,revision=revision))
@@ -435,7 +460,7 @@ result({"backup":backup})
 `;
 
 export function managementInput(action: unknown, id: unknown, spec: unknown) {
-  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','loadProjectFile','pull','volume','network','readNetworks','connectNetwork','disconnectNetwork','backupContainer','backupHost','backupService','servicePower'].includes(action)) return null;
+  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','loadProjectFile','pull','volume','network','readNetworks','readNetworkMembers','connectNetwork','disconnectNetwork','backupContainer','backupHost','backupService','servicePower'].includes(action)) return null;
   const input = JSON.stringify({ action, id, spec });
   if (Buffer.byteLength(input) > 524288 || input.includes('\\u0000')) throw new ValidationError('Dados inválidos ou maiores que 512 KiB.');
   return input;

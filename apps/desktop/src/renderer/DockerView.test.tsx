@@ -589,7 +589,8 @@ it('mantém imagem e volume em sessões independentes, preservando a pasta e fec
   receive({server:profile,target:{id:'data',name:'Data',kind:'volume'}});
   fireEvent.click(await screen.findByRole('button',{name:'Abrir arquivos'}));
   const tree=await screen.findByRole('complementary',{name:'Pastas e arquivos'});
-  fireEvent.click(await within(tree).findByRole('button',{name:'config'}));
+  const folder=await within(tree).findByRole('button',{name:'config'});
+  fireEvent.keyDown(folder,{key:'ArrowRight'});
   const settings=await within(tree).findByRole('button',{name:'settings.txt'}) as HTMLButtonElement;
   await waitFor(()=>expect(settings.disabled).toBe(false));
   fireEvent.click(settings);
@@ -603,7 +604,10 @@ it('mantém imagem e volume em sessões independentes, preservando a pasta e fec
   expect(within(screen.getByRole('complementary',{name:'Pastas e arquivos'})).getByRole('button',{name:'settings.txt'})).toBeTruthy();
   expect(openSftp).toHaveBeenCalledTimes(2);
   await waitFor(()=>expect((screen.getByRole('button',{name:'Abrir arquivos'}) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(screen.getByRole('button',{name:'Fechar aba Image'}));
+  const strip=screen.getByRole('tablist',{name:'Origens Docker abertas'});
+  Object.defineProperty(strip,'scrollWidth',{value:400});Object.defineProperty(strip,'clientWidth',{value:100});
+  fireEvent.wheel(strip,{deltaY:60});expect(strip.scrollLeft).toBe(60);
+  fireEvent(screen.getByRole('tab',{name:/Image/}),new MouseEvent('auxclick',{button:1,bubbles:true,cancelable:true}));
   await waitFor(()=>expect(closeSftp).toHaveBeenCalledWith('img'));
   expect(closeSftp).not.toHaveBeenCalledWith('vol');
   expect(screen.getAllByRole('tab')).toHaveLength(1);
@@ -634,4 +638,65 @@ it('mostra imediatamente a aba e permite abrir outra enquanto a conexão Docker 
   expect(screen.getAllByRole('tab')).toHaveLength(2);
   fireEvent.click(tab);
   expect(screen.getByText(/Abrindo arquivos no Docker/)).toBeTruthy();
+});
+
+it('abre a edição da rede diretamente e conecta o membro selecionado',async()=>{
+  const dlg=HTMLDialogElement.prototype,open=dlg.showModal,close=dlg.close;
+  dlg.showModal=function(){this.setAttribute('open','');};dlg.close=function(){this.removeAttribute('open');};
+  try {
+    localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'networks'}));
+    const net='f'.repeat(64),docker=setup();
+    let attached=false;
+    docker.mockImplementation(async ({action})=>{
+      if(action==='connectNetwork')attached=true;
+      return {ok:true,data:{rows:action==='networks'?[['private','bridge','local',net]]:[],logs:action==='readNetworkMembers'?JSON.stringify({name:'private',driver:'bridge',scope:'local',attachable:false,subnets:[],members:[{id,name:'db',kind:'container',allowed:true,attached,revision:'r'}]}):''}};
+    });
+    fireEvent.click(await screen.findByRole('button',{name:'Editar'}));
+    const dialog=await screen.findByRole('dialog',{name:'Editar rede private'});
+    vi.spyOn(window,'confirm').mockReturnValue(true);
+    fireEvent.click(await within(dialog).findByRole('button',{name:'Conectar'}));
+    await within(dialog).findByRole('button',{name:'Desconectar'});
+    expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:net,action:'readNetworkMembers'});
+    expect(docker).toHaveBeenCalledWith({profileId:'ssh',id,action:'connectNetwork',spec:{name:'db',networkTarget:'container',networkId:net,revision:'r'}});
+    expect(screen.getByRole('button',{name:'Redes'}).getAttribute('aria-pressed')).toBe('true');
+  }finally{cleanup();dlg.showModal=open;dlg.close=close;}
+});
+
+it('inicia serviços de uma stack sem alterar serviços globais ou de outra stack',async()=>{
+  localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'stacks'}));
+  const docker=setup();
+  docker.mockImplementation(async ({action})=>({ok:true,data:{logs:'',rows:action==='stacks'?[['shop','2']]:action==='stackServices'?[
+    [serviceId,'shop_web','nginx','replicated','0/0',''],['c'.repeat(25),'shop_agent','alpine','global','1/1','']]:[]}}));
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  fireEvent.click(await screen.findByRole('button',{name:'Iniciar'}));
+  await waitFor(()=>expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:serviceId,action:'servicePower',spec:{name:'shop_web',power:'start',expectedReplicas:0,desiredReplicas:1}}));
+  expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:'shop',action:'stackServices'});
+  expect(docker.mock.calls.filter(([r])=>r.action==='servicePower')).toHaveLength(1);
+});
+
+it('usa o ID completo do serviço para iniciar e acessar montagens quando não há tarefa local',async()=>{
+  localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'services'}));
+  const docker=setup();
+  const openDockerFilesWindow=vi.fn(async()=>({ok:true as const,data:null}));
+  window.ivm={...window.ivm,openDockerFilesWindow};
+  docker.mockImplementation(async ({action})=>({ok:true,data:{logs:'',rows:action==='services'?[[serviceId,'shop_web','nginx','replicated','0/0','']]:[]}}));
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  fireEvent.click(await screen.findByRole('button',{name:'Iniciar'}));
+  await waitFor(()=>expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:serviceId,action:'servicePower',spec:{name:'shop_web',power:'start',expectedReplicas:0,desiredReplicas:1}}));
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Arquivos'}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'Arquivos'}));
+  await waitFor(()=>expect(openDockerFilesWindow).toHaveBeenCalledWith({profileId:'ssh',target:{id:serviceId,name:'shop_web',kind:'service'}}));
+});
+
+it('navega e seleciona linhas Docker com as setas e Home',async()=>{
+  localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'containers'}));
+  setup();
+  const first=(await screen.findByText('local')).closest('tr')!;
+  const second=screen.getByText('task').closest('tr')!;
+  fireEvent.click(first);
+  fireEvent.keyDown(first,{key:'ArrowDown'});
+  expect(second.getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(second);
+  fireEvent.keyDown(second,{key:'Home'});
+  expect(first.getAttribute('aria-selected')).toBe('true');
 });

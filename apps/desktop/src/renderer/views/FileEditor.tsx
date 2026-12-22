@@ -1,3 +1,4 @@
+import { useScrollableTabs, tabStripKey } from '../keyboard-navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { EditorApi, EditorDocument } from '@ivm/shared';
 import './file-editor.css';
@@ -74,6 +75,7 @@ function BufferPane({ doc, active, change, editors, wrap, spaces }: {
 }
 
 export function FileEditor({ api }: { api: EditorApi }) {
+  const tabStrip=useScrollableTabs<HTMLElement>();
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [id, select] = useState('');
   const tab = tabs.find(item => item.id === id) ?? tabs[0];
@@ -192,8 +194,9 @@ export function FileEditor({ api }: { api: EditorApi }) {
       <Tool icon="spaces" label="Mostrar espaços e tabulações" pressed={spaces} click={() => setSpaces(!spaces)} />
       <small>{tabs.length} {tabs.length === 1 ? 'arquivo' : 'arquivos'}</small>
     </header>
-    <nav className="ed-tabs" role="tablist" aria-label="Arquivos abertos">
-      {tabs.map(doc => <div key={doc.id} className={doc === tab ? 'active' : ''} title={locationOf(doc)}>
+    <nav ref={tabStrip.ref} className="ed-tabs" role="tablist" aria-label="Arquivos abertos" onKeyDown={tabStripKey}>
+      {tabs.map(doc => <div key={doc.id} className={doc === tab ? 'active' : ''} title={locationOf(doc)}
+        onMouseDown={e=>{if(e.button===1)e.preventDefault();}} onAuxClick={e=>{if(e.button===1){e.preventDefault();void close(doc);}}}>
         <button role="tab" aria-selected={doc === tab} onClick={() => select(doc.id)}>
           {dirty(doc) && <i aria-label="Modificado" />}<span>{doc.fileName}</span>
           {tabs.some(d => d !== doc && d.fileName === doc.fileName) && <small>{doc.server} · {doc.path.slice(0, -doc.fileName.length)}</small>}

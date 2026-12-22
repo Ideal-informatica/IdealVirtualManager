@@ -1,6 +1,8 @@
+import { listIndex, focusItem, keyedItem } from '../keyboard-navigation';
 import { DockerServerCatalog } from './DockerServerCatalog';
 import { readDockerServerCatalog, writeDockerServerCatalog } from './docker-server-catalog';
 import { machineInventory, machineKey, isMachineKey, replicasOf, readMachinePreferences, writeMachinePreferences, withPinnedMachines, type MachinePreferences } from './docker-machine-model';
+import { DockerNetworkMembers } from './DockerNetworkMembers';
 import { DockerNetworks, type NetworkTarget } from './DockerNetworks';
 import { DockerBackup, type BackupTarget } from './DockerBackup';
 import type { DockerFilesTarget } from '@ivm/shared';
@@ -109,6 +111,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const connected = useRef('');
   const [form, openForm] = useState<DockerFormTarget | null>(null);
   const [networkTarget, setNetworkTarget] = useState<NetworkTarget | null>(null);
+  const [networkEdit,setNetworkEdit]=useState<{id:string;name:string}|null>(null);
   const [backupTarget, setBackupTarget] = useState<BackupTarget | null>(null);
   const [prefs,setPrefs]=useState<MachinePreferences>(readMachinePreferences);
   const prefsRef=useRef(prefs);
@@ -217,7 +220,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   }, [profileId, server, page, refresh, revision, clearSelection]);
 
   useEffect(()=>{
-    if(page!=='machines'||!server||server.hostKeyStatus!=='trusted'||busy||acting||form||networkTarget||backupTarget||taskTarget||menu||scale||catalogOpen)return;
+    if(page!=='machines'||!server||server.hostKeyStatus!=='trusted'||busy||acting||form||networkTarget||networkEdit||backupTarget||taskTarget||menu||scale||catalogOpen)return;
     let cancelled=false,inFlight=false;
     const timer=setInterval(()=>{
       if(cancelled||inFlight||operation.current)return;
@@ -229,7 +232,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
       }).catch(()=>{if(!cancelled)fail(current=>current||staleInventoryError);}).finally(()=>{inFlight=false;});
     },6000);
     return()=>{cancelled=true;clearInterval(timer);};
-  },[page,server,profileId,busy,acting,form,networkTarget,backupTarget,taskTarget,menu,scale,catalogOpen,revision,refresh]);
+  },[page,server,profileId,busy,acting,form,networkTarget,networkEdit,backupTarget,taskTarget,menu,scale,catalogOpen,revision,refresh]);
 
   function navigate(next: Page, project = '') {
     if (connected.current && connected.current === profileId) rememberWorkspace(profileId, next, machineRef.current);
@@ -240,7 +243,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   function switchServer(next: string) {
     if (operation.current || acting || (next && !dockerProfiles.some(p => p.id === next))) return;
     connected.current = ''; machineRef.current = ''; setMachine(''); setMachineTabs([]);
-    setTaskTarget(null); setBackupTarget(null); setNetworkTarget(null); openForm(null);
+    setTaskTarget(null); setBackupTarget(null); setNetworkTarget(null); setNetworkEdit(null); openForm(null);
     select(next); setRows([]); setLocalTasks([]); setBusy(false); navigate(page);
     if (!next) rememberWorkspace('', page);
   }
@@ -334,6 +337,19 @@ export function DockerView({ refresh, onServers, onNotice }: {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement || locked) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); selectAll(); }
     if (event.key === 'Escape') clearSelection();
+    if(event.altKey||event.ctrlKey||event.metaKey||event.defaultPrevented)return;
+    moveSelection(event);
+  }
+  function moveSelection(event:KeyboardEvent<HTMLElement>) {
+    const key=(event.target as HTMLElement).closest('[data-docker-row]')?.getAttribute('data-docker-row')??anchor.current;
+    const current=visible.findIndex(row=>rowKey(page,row)===key);
+    const next=listIndex(event.key,current,visible.length);
+    if(next===undefined)return;
+    event.preventDefault();
+    const row=visible[next]!;
+    if(page==='machines'&&!event.shiftKey)selectMachine(row[0]!);
+    else pick(row,event.shiftKey);
+    focusItem(keyedItem(event.currentTarget,'data-docker-row',rowKey(page,row)));
   }
   function availableBatch(targets: string[][]): { action: BatchAction; label: string }[] {
     const actions: BatchAction[] = container ? ['start','stop','restart','remove']
@@ -391,25 +407,62 @@ export function DockerView({ refresh, onServers, onNotice }: {
     catch (e) { fail(errorMessage(e)); }
   }
 
+  function servicePowerPlan(row:string[],power: DockerAction) {
+    if(row[10]!=='service'||!row[9])return;
+    const replica=replicasOf(row[12]), mode=row[11];
+    if(mode==='replicated'&&replica){
+      const expected=replica[1];
+      if(power==='start'&&expected!==0||power!=='start'&&expected===0)return;
+      const restore=prefsRef.current[profileId]?.replicas[row[0]!]??1;
+      return {expected,desired:power==='start'?restore:power==='stop'?0:undefined};
+    }
+    if(mode==='global'&&power==='restart')return {expected:undefined,desired:undefined};
+  }
+  async function applyServicePower(row:string[],power:DockerAction,plan:NonNullable<ReturnType<typeof servicePowerPlan>>) {
+    await request({profileId,id:row[9],action:'servicePower',spec:{name:row[1]??'',power,expectedReplicas:plan.expected,desiredReplicas:plan.desired}});
+    if(power==='stop'&&plan.expected&&plan.expected<=1000)
+      updatePreference(current=>({...current,replicas:{...current.replicas,[row[0]!]:plan.expected!}}));
+  }
   async function servicePower(row:string[],power:DockerAction) {
-    if(!server||locked||operation.current||row[10]!=='service'||!row[9])return;
-    const replica=replicasOf(row[12]);
-    const replicated=row[11]==='replicated';
-    if(replicated&&!replica)return;
-    if(!replicated&&(row[11]!=='global'||power!=='restart'))return;
-    const expected=replicated?replica?.[1]:undefined;
-    const restore=prefsRef.current[profileId]?.replicas[row[0]!]??1;
-    const desired=power==='start'?restore:power==='stop'?0:undefined;
-    const message=power==='start'?'Iniciar '+row[1]+' com '+restore+' réplica(s)?':power==='stop'?'Parar todas as réplicas de '+row[1]+'?\nO Swarm será escalado para zero.': 'Reiniciar as tarefas de '+row[1]+' usando a atualização do Swarm?';
+    if(!server||locked||operation.current)return;
+    const plan=servicePowerPlan(row,power);
+    if(!plan)return;
+    const message=power==='start'?'Iniciar '+row[1]+' com '+plan.desired+' réplica(s)?':power==='stop'?'Parar todas as réplicas de '+row[1]+'?\nO Swarm será escalado para zero.': 'Reiniciar as tarefas de '+row[1]+' usando a atualização do Swarm?';
     if(!window.confirm(message+'\nServidor: '+server.name+' ('+server.host+')'))return;
     operation.current=true;setActing(true);setDetails(null);showLogs(null);fail('');
     try {
-      await request({profileId,id:row[9],action:'servicePower',spec:{name:row[1]??'',power,expectedReplicas:expected,desiredReplicas:desired}});
-      if(!alive.current)return;
-      if(power==='stop'&&expected&&expected<=1000)updatePreference(current=>({...current,replicas:{...current.replicas,[row[0]!]:expected}}));
-      reload(n=>n+1);onNotice('Alteração solicitada ao Swarm. Atualize para acompanhar as réplicas.');
+      await applyServicePower(row,power,plan);
+      if(alive.current){reload(n=>n+1);onNotice('Alteração solicitada ao Swarm. Atualize para acompanhar as réplicas.');}
     }catch(e){if(alive.current)fail(errorMessage(e));}
     finally{operation.current=false;if(alive.current)setActing(false);}
+  }
+  async function stackPower(name:string,power:DockerAction) {
+    if(!server||locked||operation.current)return;
+    operation.current=true;setActing(true);setDetails(null);showLogs(null);fail('');
+    try{
+      const response=await request({profileId,id:name,action:'stackServices'});
+      if(!alive.current)return;
+      const services=machineInventory([],response.rows);
+      const plans=services.flatMap(row=>{const plan=servicePowerPlan(row,power);return plan?[{row,plan}]:[];});
+      if(!plans.length){onNotice('Nenhum serviço da stack está apto para '+verbs[power].toLowerCase()+'.');return;}
+      const skipped=services.length-plans.length;
+      const lines=plans.map(({row,plan})=>row[1]+(power==='start'?' · '+plan.desired+' réplica(s)':''));
+      if(!window.confirm(verbs[power]+' '+plans.length+' serviço(s) da stack '+name+' em '+server.name+'?\n'+lines.slice(0,20).join('\n')+
+        (lines.length>20?'\n… e mais '+(lines.length-20):'')+(skipped?'\n'+skipped+' serviço(s) já no estado desejado ou incompatíveis serão ignorados.':'')+
+        (power==='stop'?'\nAs réplicas serão escaladas para zero, sem remover serviços, volumes nem redes.':'')))return;
+      const failures:string[]=[];let completed=0;
+      for(const {row,plan} of plans){
+        if(!alive.current)break;
+        try{await applyServicePower(row,power,plan);completed++;}
+        catch(e){failures.push(row[1]+' · '+errorMessage(e));}
+      }
+      if(alive.current){reload(n=>n+1);onNotice(verbs[power]+': '+completed+'/'+plans.length+' serviço(s) solicitado(s).'+(skipped?' '+skipped+' ignorado(s).':'')+(failures.length?' Falhas: '+failures.join(' | '):''));
+        if(failures.length)setDetails({name:'Resultado da stack',text:failures.join('\n')});}
+    }catch(e){if(alive.current)fail(errorMessage(e));}
+    finally{operation.current=false;if(alive.current)setActing(false);}
+  }
+  function powerItems(row:string[]):DockerMenuItem[] {
+    return (['start','stop','restart'] as DockerAction[]).filter(power=>servicePowerPlan(row,power)).map(power=>({label:verbs[power],run:()=>void servicePower(row,power)}));
   }
   function openFiles(target: DockerFilesTarget) {
     if (!server || !window.ivm.openDockerFilesWindow) { fail('Atualize o aplicativo para abrir os arquivos Docker em uma janela independente.'); return; }
@@ -420,6 +473,20 @@ export function DockerView({ refresh, onServers, onNotice }: {
     if(tasks.length===1&&tasks[0]?.[0])openFiles({id:tasks[0][0],name:tasks[0][1]??row[1]??'',kind:'container',running:true});
     else if(tasks.length>1)setTaskTarget({name:row[1]??'',tasks,...(row[10]==='service'&&row[9]?{serviceId:row[9]}:{})});
     else if(row[10]==='service'&&row[9])openFiles({id:row[9],name:row[1]??'',kind:'service'});
+  }
+
+  async function openSwarmFiles(id:string,name:string) {
+    if(!server||locked||operation.current)return;
+    operation.current=true;setActing(true);fail('');
+    try {
+      // Lista tarefas locais completas; em outro nó ou serviço parado, abre as montagens persistentes.
+      let tasks:string[][]=[];
+      try{tasks=(await request({profileId,action:'containers'})).rows.filter(t=>t[7]===name&&t[3]==='running'&&/^[a-f0-9]{64}$/.test(t[0]??''));}catch{/* Serviço ainda pode ter volumes acessíveis. */}
+      if(!alive.current)return;
+      if(tasks.length===1&&tasks[0]?.[0])openFiles({id:tasks[0][0],name:tasks[0][1]??name,kind:'container',running:true});
+      else if(tasks.length>1)setTaskTarget({name,tasks,serviceId:id});
+      else openFiles({id,name,kind:'service'});
+    } finally{operation.current=false;if(alive.current)setActing(false);}
   }
 
   function singleActions(row: string[]): DockerMenuItem[] {
@@ -434,12 +501,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
         const tasks=localTasks.filter(t=>t[7]===swarm&&t[3]==='running');
         if(tasks.length||row[10]==='service')items.push({label:'Arquivos',run:()=>openServiceFiles(row)});
         if(row[10]==='service'&&id){
-          const counts=replicasOf(row[12]),mode=row[11];
-          if(mode==='replicated'&&counts){
-            if(counts[1]===0 && counts[0]===0)items.push({label:'Iniciar',run:()=>void servicePower(row,'start')});
-            else if(counts[1]>0)items.push({label:'Parar',run:()=>void servicePower(row,'stop')});
-          }
-          if((mode==='replicated'&&counts&&counts[1]>0)||(mode==='global'&&state==='running'))items.push({label:'Reiniciar',run:()=>void servicePower(row,'restart')});
+          items.push(...powerItems(row));
           items.push({label:'Gerenciar redes',run:()=>setNetworkTarget({id,name:name??'',kind:'service'})},
             {label:'Backup',run:()=>setBackupTarget({id,name:name??'',host:false,service:true})},
             {label:'Logs',run:()=>void operate(row,'logs')},
@@ -456,7 +518,12 @@ export function DockerView({ refresh, onServers, onNotice }: {
         items.push({label:'Backup',run:()=>setBackupTarget({id,name,host:false})});
       }
     }
-    if(service && id && name) items.push({label:'Abrir máquina',run:()=>openMachine('swarm:'+name)},{label:'Arquivos',run:()=>openFiles({id,name,kind:'service'})},{label:'Gerenciar redes',run:()=>setNetworkTarget({id,name,kind:'service'})});
+    if(service && id && name) {
+      const normalized=machineInventory([], [row])[0];
+      if(normalized)items.push(...powerItems(normalized));
+      items.push({label:'Abrir máquina',run:()=>openMachine('swarm:'+name)},{label:'Arquivos',run:()=>void openSwarmFiles(id,name)},
+        {label:'Gerenciar redes',run:()=>setNetworkTarget({id,name,kind:'service'})});
+    }
     if(page==='volumes'&&id)items.push({label:'Arquivos',run:()=>openFiles({id,name:id,kind:'volume'})});
     if(page==='images'&&id&&name)items.push({label:'Arquivos',run:()=>openFiles({id,name:rowName(page,row),kind:'image'})});
     if (container || service) items.push({ label: 'Logs', run: () => void operate(row,'logs') });
@@ -464,9 +531,9 @@ export function DockerView({ refresh, onServers, onNotice }: {
     if (container && !swarm && project) items.push({ label: 'Editar YAML', run: () => openForm({ type:'compose', name:project }) });
     if (container && swarm) items.push({ label:'Ver serviço', run: () => { navigate('services'); filter(swarm); } });
     if (service && state === 'replicated') items.push({ label:'Escalar', run: () => setScale({ row, value:status?.split('/')[1] ?? '' }) });
-    if (page === 'stacks') items.push({ label:'Editar YAML', run: () => openForm({ type:'stack', name:id }) },
+    if (page === 'stacks' && id) items.push(...(['start','stop','restart'] as DockerAction[]).map(power=>({label:verbs[power],run:()=>void stackPower(id,power)})), { label:'Editar YAML', run: () => openForm({ type:'stack', name:id }) },
       { label:'Ver serviços', run: () => { navigate('services'); filter(id + '_'); } });
-    if(page === 'networks' && row[0]) items.push({label:'Ver máquinas',run:()=>{selectMachine(''); navigate('machines',row[0]!);}});
+    if(page === 'networks' && row[0] && id) items.push({label:'Editar',run:()=>setNetworkEdit({id,name:row[0]!})},{label:'Ver máquinas',run:()=>{selectMachine(''); navigate('machines',row[0]!);}});
     if (page === 'images' && id && name && id !== '<none>' && name !== '<none>')
       items.push({ label:'Baixar novamente', run: () => openForm({ type:'pull', name:id + ':' + name }) });
     for (const {action,label} of availableBatch([row])) items.push({ label, danger:action.startsWith('remove'),
@@ -514,6 +581,8 @@ export function DockerView({ refresh, onServers, onNotice }: {
       </div>
       : server.hostKeyStatus !== 'trusted' ? <p>Confirme a chave SSH em <button type="button" onClick={onServers}>Servidores SSH</button> antes de conectar.</p>
       : <>
+        {networkEdit && <DockerNetworkMembers network={networkEdit} server={server.name} profileId={profileId} send={request}
+          close={()=>setNetworkEdit(null)} onChanged={()=>{reload(n=>n+1);onNotice('Rede atualizada.');}}/>}
         {networkTarget && <DockerNetworks target={networkTarget} server={server.name} profileId={profileId} send={request}
           close={()=>setNetworkTarget(null)} onChanged={()=>{reload(n=>n+1);onNotice('Redes atualizadas.');}}/>}
         {taskTarget && <div className="docker-task-chooser" role="dialog" aria-modal="false" aria-label={'Selecionar tarefa de '+taskTarget.name}>
@@ -572,12 +641,13 @@ export function DockerView({ refresh, onServers, onNotice }: {
               // Ctrl+A também funciona com foco em uma das máquinas.
               if ((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a') {e.preventDefault();selectAll();}
               if(e.key==='Escape')clearSelection();
+              if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.defaultPrevented)moveSelection(e);
             }}>
               {busy ? <p role="status">Consultando…</p> : !visible.length ? <p>{displayRows.length?'Nenhuma máquina encontrada.':'Nenhuma máquina em execução ou fixada.'}</p> :
                 visible.map(row=>{
                   const id=row[0]!, name=row[1]??id, state=machineState(row[3]);
                   const checked=chosen.has(rowKey(page,row)) || (chosen.size===0&&machine===id);
-                  return <button key={id} type="button" className="docker-machine-item" aria-label={'Máquina '+name+' — '+state.label}
+                  return <button key={id} type="button" className="docker-machine-item" data-docker-row={rowKey(page,row)} aria-label={'Máquina '+name+' — '+state.label}
                     aria-pressed={checked} data-active={machine===id} disabled={locked}
                     onClick={e=>{if(e.ctrlKey||e.metaKey||e.shiftKey)pick(row,e.shiftKey,e.ctrlKey||e.metaKey);else openMachine(id);}}
                     onContextMenu={e=>{e.preventDefault();openContext(row,e.currentTarget,e.clientX,e.clientY);}}
@@ -646,9 +716,10 @@ export function DockerView({ refresh, onServers, onNotice }: {
             const key = rowKey(page,r);
             const checked = chosen.has(key);
             const actions = singleActions(r);
-            return <tr key={key} tabIndex={0} aria-selected={checked} className={checked ? 'docker-selected' : undefined}
+            return <tr key={key} data-docker-row={key} tabIndex={0} aria-selected={checked} className={checked ? 'docker-selected' : undefined}
               onClick={e => {
                 if ((e.target as HTMLElement).closest('button,input')) return;
+                e.currentTarget.focus({preventScroll:true});
                 pick(r,e.shiftKey,e.ctrlKey || e.metaKey);
               }} onContextMenu={e => context(e,r)}
               onKeyDown={e => {

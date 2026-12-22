@@ -43,3 +43,5 @@
 .ivm-editor .ed-code .ace_gutter { background:#151f29; color:#8ea4b8 }
 .ivm-editor .ed-code .ace_gutter-active-line { color:#86e8c2; background:#24333e }
 .ivm-editor .ed-code.ace-tomorrow-night { background:#111922 }
+
+.ivm-editor .ed-tabs>div { flex-shrink:0; }

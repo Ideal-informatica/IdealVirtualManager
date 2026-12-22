@@ -1,3 +1,4 @@
+import { focusItem, keyedItem, listIndex } from '../keyboard-navigation';
 import { useCallback, useEffect, useMemo, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import type { SftpEntryDTO, SshProfileDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
@@ -178,13 +179,23 @@ export function SftpSidebarList({ profile, sessionId, initialPath, onOpenFile, o
         <input aria-label="Filtrar arquivos do servidor" placeholder="Filtrar arquivos…" value={filter} onChange={(event) => setFilter(event.target.value)} />
       </div>
       <label className="ssh-remote-hidden"><input type="checkbox" checked={showHidden} onChange={(event) => setShowHidden(event.target.checked)} /> Mostrar ocultos</label>
-      <div className={`ssh-remote-list${dropTargetPath === path || pointerDrag.visual?.destinationPath === path ? ' drop-target' : ''}`} data-sftp-drop-path={path} aria-busy={loading}
+      <div className={`ssh-remote-list${dropTargetPath === path || pointerDrag.visual?.destinationPath === path ? ' drop-target' : ''}`} data-sftp-drop-path={path} aria-busy={loading} tabIndex={0} onKeyDown={e=>{
+          if(loading||e.ctrlKey||e.metaKey||e.altKey)return;
+          const element=e.target as HTMLElement;
+          const current=element.closest('[data-file-key]')?.getAttribute('data-file-key')??selectedPaths.at(-1);
+          const index=visible.findIndex(item=>item.path===current);
+          const next=listIndex(e.key,index,visible.length);
+          if(next!==undefined){e.preventDefault();const path=visible[next]!.path;setSelectedPaths([path]);setAnchorPath(path);focusItem(keyedItem(e.currentTarget,'data-file-key',path));return;}
+          if(e.key==='ArrowLeft'||e.key==='Backspace'){e.preventDefault();e.currentTarget.focus();if(path!=='/')void load(parentPath(path));return;}
+          const item=visible[index];
+          if(item&&(e.key==='Enter'||(e.key==='ArrowRight'&&(item.kind==='directory'||item.kind==='symlink')))){e.preventDefault();e.currentTarget.focus();activate(item);}
+        }}
         onDragOver={(event) => handleDragOver(event, path)} onDragLeave={(event) => leaveDropTarget(event, path)} onDrop={(event) => void acceptDrop(event, path)}>
         {loading ? <p className="ssh-remote-empty">Carregando diretório…</p> : visible.length === 0 ? <p className="ssh-remote-empty">{items.length ? 'Nenhum arquivo corresponde ao filtro.' : 'Diretório vazio.'}</p> : visible.map((item) => {
           const presentation = getSftpFilePresentation(item);
           const dragPaths = dragPathsForItem(item);
           return (
-            <button type="button" key={item.path}
+            <button type="button" key={item.path} data-file-key={item.path}
               className={`ssh-remote-item ${item.kind}${selectedPaths.includes(item.path) ? ' selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`}
               data-sftp-drop-path={item.kind === 'directory' ? item.path : undefined} data-sftp-no-drop={item.kind !== 'directory' ? 'true' : undefined} data-sftp-draggable={isMovableSftpEntry(item) ? 'true' : undefined}
               onPointerDown={(event) => {

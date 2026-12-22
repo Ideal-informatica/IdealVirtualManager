@@ -1,3 +1,4 @@
+import { focusItem, keyedItem, listIndex } from '../keyboard-navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import type { SftpEntryDTO, SftpProgressDTO, SftpTransferResultDTO, SshProfileDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
@@ -387,7 +388,29 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
     const target = event.target as HTMLElement;
     const tag = target.tagName.toLocaleLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
-    if (typing) return;
+    if (typing || (target.closest('button') && !target.closest('[data-file-key]')) || event.altKey) return;
+    const current=target.closest('[data-file-key]')?.getAttribute('data-file-key')??selectedPaths.at(-1);
+    const index=visibleItems.findIndex(item=>item.path===current);
+    const item=visibleItems[index];
+    if(!busy&&!loading&&!event.ctrlKey&&!event.metaKey) {
+      const key=viewMode==='thumbnails'?(event.key==='ArrowRight'?'ArrowDown':event.key==='ArrowLeft'?'ArrowUp':event.key):event.key;
+      const next=listIndex(key,index,visibleItems.length);
+      if(next!==undefined) {
+        event.preventDefault();
+        const path=visibleItems[next]!.path;
+        if(event.shiftKey&&anchorPath){const start=visibleItems.findIndex(i=>i.path===anchorPath);setSelectedPaths(start<0?[path]:visibleItems.slice(Math.min(start,next),Math.max(start,next)+1).map(i=>i.path));}
+        else{setSelectedPaths([path]);setAnchorPath(path);}
+        focusItem(keyedItem(event.currentTarget,'data-file-key',path));
+        return;
+      }
+      if(event.key==='Backspace'||(viewMode==='list'&&event.key==='ArrowLeft')){event.preventDefault();event.currentTarget.focus();if(path!=='/')navigate(parentRemote(path));return;}
+      if(item&&(event.key==='Enter'||(viewMode==='list'&&event.key==='ArrowRight'&&(item.kind==='directory'||item.kind==='symlink')))){
+        event.preventDefault();
+        if(item.kind==='directory'||item.kind==='symlink'){event.currentTarget.focus();navigate(item.path);}
+        else if(item.kind==='file')onOpenFile(item);
+        return;
+      }
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLocaleLowerCase() === 'a') {
       event.preventDefault(); setSelectedPaths(visibleItems.map((item) => item.path)); setAnchorPath(visibleItems[0]?.path ?? null);
     } else if (event.key === 'Delete' && !readOnly && selectedItems.length) {
@@ -466,7 +489,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
                 const presentation = getSftpFilePresentation(item);
                 const dragPaths = dragPathsForItem(item);
                 return (
-                  <tr key={item.path} className={`${selectedPaths.includes(item.path) ? 'selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`} aria-selected={selectedPaths.includes(item.path)}
+                  <tr key={item.path} tabIndex={-1} data-file-key={item.path} className={`${selectedPaths.includes(item.path) ? 'selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`} aria-selected={selectedPaths.includes(item.path)}
                     data-sftp-drop-path={!readOnly && item.kind === 'directory' ? item.path : undefined} data-sftp-no-drop={readOnly || item.kind !== 'directory' ? 'true' : undefined} data-sftp-draggable={isMovableSftpEntry(item) ? 'true' : undefined}
                     onPointerDown={(event) => {
                       if (isDraggableRemoteItem(item)) {
@@ -477,7 +500,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
                       }
                     }} onPointerMove={pointerDrag.onPointerMove} onPointerUp={pointerDrag.onPointerUp} onPointerCancel={pointerDrag.onPointerCancel}
                     onDragOver={(event) => handleDirectoryDragOver(event, item)} onDragLeave={(event) => handleDirectoryDragLeave(event, item)} onDrop={(event) => handleDirectoryDrop(event, item)}
-                    onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectRow(event, item); }}
+                    onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } event.currentTarget.focus({preventScroll:true}); selectRow(event, item); }}
                     onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
                     onContextMenu={(event) => openContextMenu(event, item)}>
                     <td><SftpFileIcon name={item.name} kind={presentation.icon} className={`sftp-file-icon tone-${presentation.tone}`} /><span className="sftp-file-name">{item.name}</span>{item.kind === 'symlink' && <small className="sftp-link-tag">link</small>}</td>
@@ -497,7 +520,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
               const presentation = getSftpFilePresentation(item);
               const dragPaths = dragPathsForItem(item);
               return (
-                <article key={item.path} role="listitem" className={`sftp-thumbnail-card${selectedPaths.includes(item.path) ? ' selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`}
+                <article key={item.path} tabIndex={-1} data-file-key={item.path} role="listitem" className={`sftp-thumbnail-card${selectedPaths.includes(item.path) ? ' selected' : ''}${dropTargetPath === item.path || pointerDrag.visual?.destinationPath === item.path ? ' drop-target' : ''}${isDragPreparing(dragPaths) ? ' drag-preparing' : ''}`}
                   data-sftp-drop-path={!readOnly && item.kind === 'directory' ? item.path : undefined} data-sftp-no-drop={readOnly || item.kind !== 'directory' ? 'true' : undefined} data-sftp-draggable={isMovableSftpEntry(item) ? 'true' : undefined}
                   onPointerDown={(event) => {
                     if (isDraggableRemoteItem(item)) {
@@ -508,7 +531,7 @@ export function SftpFileManager({ profile, sessionId, initialPath, onClose, onEr
                     }
                   }} onPointerMove={pointerDrag.onPointerMove} onPointerUp={pointerDrag.onPointerUp} onPointerCancel={pointerDrag.onPointerCancel}
                   onDragOver={(event) => handleDirectoryDragOver(event, item)} onDragLeave={(event) => handleDirectoryDragLeave(event, item)} onDrop={(event) => handleDirectoryDrop(event, item)}
-                  onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } selectRow(event, item); }}
+                  onClick={(event) => { if (pointerDrag.consumeSuppressedClick()) { event.preventDefault(); return; } event.currentTarget.focus({preventScroll:true}); selectRow(event, item); }}
                   onDoubleClick={() => { if (item.kind === 'directory' || item.kind === 'symlink') navigate(item.path); else if (item.kind === 'file') onOpenFile(item); }}
                   onContextMenu={(event) => openContextMenu(event, item)}>
                   <div className="sftp-thumbnail-preview">

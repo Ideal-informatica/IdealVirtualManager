@@ -195,3 +195,6 @@
 .docker-file-browser .sftp-manager { height:auto !important; min-height:0; flex:1; min-width:0; padding:0; }
 .docker-file-browser .sftp-toolbar { flex-wrap:wrap; }
 .docker-file-browser .sftp-table-wrap { overflow:auto; min-height:0; flex:1; }
+
+.docker-network-properties { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:10px; border:1px solid #40566b; border-radius:6px; }
+.docker-panel :is([data-docker-row],button):focus-visible,.docker-tree-scroll button:focus-visible { outline:2px solid #78c9ff; outline-offset:-2px; }
