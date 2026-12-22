@@ -56,3 +56,24 @@
 .docker-context-title { padding:7px 10px; font-size:12px; color:#a9c0d8; border-bottom:1px solid #3a4b5d; overflow-wrap:anywhere; }
 .docker-panel .docker-context-menu button { border:none; background:transparent; text-align:left; padding:8px 10px; border-radius:4px; }
 .docker-panel .docker-context-menu button:hover:enabled,.docker-panel .docker-context-menu button:focus-visible { background:#345773; outline:none; }
+.docker-resource-dialog > section { display:grid; gap:14px; padding:20px; }
+.docker-network-list { display:grid; gap:5px; max-height:54vh; overflow:auto; }
+.docker-network-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:12px; padding:10px; border:1px solid #3b5268; border-radius:5px; }
+.docker-network-row span:first-child { display:grid; gap:4px; overflow-wrap:anywhere; }
+.docker-network-connected { color:#75deba; font-weight:600; }
+.docker-backup-result { display:grid; gap:5px; overflow-wrap:anywhere; background:#123a32; padding:12px; border-radius:5px; }
+.docker-files-dialog { width:min(1250px,96vw); height:min(850px,92vh); max-height:92vh; overflow:hidden; }
+.docker-files-dialog[open] { display:flex; flex-direction:column; gap:8px; }
+.docker-files-dialog > header { display:flex; align-items:center; gap:12px; padding:10px; border-bottom:1px solid #41526a; }
+.docker-files-dialog > header small { flex:1; }
+.docker-files-dialog > .sftp-manager,.docker-files-dialog > .sftp-file-manager { flex:1; min-height:0; overflow:hidden; }
+.docker-machine-tabs { display:flex; gap:6px; overflow:auto; align-items:center; padding-bottom:4px; }
+.docker-machine-tab { display:flex; align-items:center; flex:none; }
+.docker-machine-tab button:first-child { border-top-right-radius:0; border-bottom-right-radius:0; }
+.docker-machine-tab button:last-child { border-top-left-radius:0; border-bottom-left-radius:0; padding-inline:8px; }
+.docker-machine-detail { padding:14px; display:grid; gap:14px; border:1px solid #435c74; border-radius:6px; }
+.docker-machine-detail header { flex-wrap:wrap; }
+.docker-machine-detail dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:6px 16px; margin:0; }
+.docker-machine-detail dd { margin:0; overflow-wrap:anywhere; }
+.docker-files-dialog .sftp-manager { margin:0; min-width:0; width:100%; }
+.docker-machine-tabs button[aria-pressed=true] { background:#124d80; border-color:#4faaff; color:#fff; }

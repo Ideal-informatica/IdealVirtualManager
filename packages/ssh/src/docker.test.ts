@@ -39,3 +39,15 @@ it('inspeciona e remove recursos por identificadores validados sem remoção for
     expect(() => dockerCommand(action, 'x;echo')).toThrow();
   }
 });
+
+import { containerFileCommand } from './docker-files';
+it('protege argumentos da navegação no sistema de arquivos do container',()=>{
+  const command=containerFileCommand('a'.repeat(64),'cat "$1"',["/a' ; echo injecao"]);
+  expect(command).toContain("'/a'\\'' ; echo injecao'");
+  expect(()=>containerFileCommand('invalid; echo','cat "$1"',['/a'])).toThrow();
+});
+it('encaminha backup e alterações de redes apenas como JSON no stdin',()=>{
+  const id='a'.repeat(64);
+  expect(JSON.parse(managementInput('connectNetwork',id,{networkId:'b'.repeat(64)})!).id).toBe(id);
+  expect(JSON.parse(managementInput('backupContainer',id,{destinationType:'remote',destination:'/root/backup'})!).spec.destination).toBe('/root/backup');
+});

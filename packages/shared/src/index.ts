@@ -66,11 +66,12 @@ export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id
 export type SshAvailability = 'online' | 'offline' | 'unknown';
 export type DockerList = 'containers' | 'images' | 'volumes' | 'networks' | 'services' | 'stacks';
 export type DockerAction = 'start' | 'stop' | 'restart';
-export type DockerManage = 'create' | 'edit' | 'remove' | 'readContainer' | 'deploy' | 'readProject' | 'loadProjectFile' | 'pull' | 'volume' | 'network';
+export type DockerManage = 'create' | 'edit' | 'remove' | 'readContainer' | 'deploy' | 'readProject' | 'loadProjectFile' | 'pull' | 'volume' | 'network' | 'readNetworks' | 'connectNetwork' | 'disconnectNetwork' | 'backupContainer' | 'backupHost';
 export interface DockerSpec {
   name: string; kind?: 'compose' | 'stack'; yaml?: string; revision?: string; managed?: boolean;
   importRequired?: boolean; sourceCandidates?: string[]; sourcePath?: string; sourceHash?: string;
   image?: string; restart?: string; ports?: string; volumes?: string; env?: string; network?: string;
+  networkId?: string; networkTarget?: 'container' | 'service'; destination?: string; destinationType?: 'local' | 'remote';
 }
 export type DockerResourceAction = 'inspectContainer' | 'inspectService' | 'inspectImage' | 'inspectVolume' | 'inspectNetwork'
   | 'removeImage' | 'removeVolume' | 'removeNetwork';
@@ -101,7 +102,7 @@ export interface SshSystemInfoDTO {
   cpuCores: number | null; memoryTotalBytes: number | null; memoryAvailableBytes: number | null;
   rootTotalBytes: number | null; rootAvailableBytes: number | null; uptimeSeconds: number | null;
 }
-export interface SftpOpenRequest { profileId: string }
+export interface SftpOpenRequest { profileId: string; containerId?: string }
 export interface SftpOpenDTO { id: string; currentPath: string; server: string }
 export interface SftpListRequest { sessionId: string; path: string }
 export interface SftpEntryDTO { name: string; path: string; kind: 'directory' | 'file' | 'symlink' | 'other'; size: number; modifiedAt: string | null; permissions: string }

@@ -4,7 +4,7 @@ const cli = 'docker --host unix:///var/run/docker.sock ';
 const fields = (names: string[]) => " --format '[" + names.map(n => '{{json ' + n + '}}').join(',') + "]'";
 const queries = {
   containers: 'container ls -a --no-trunc' + fields(['.ID', '.Names', '.Image', '.State', '.Status', '.Ports',
-    '(.Label "com.docker.compose.project")', '(.Label "com.docker.swarm.service.name")']),
+    '(.Label "com.docker.compose.project")', '(.Label "com.docker.swarm.service.name")', '.Networks']),
   services: 'service ls' + fields(['.ID', '.Name', '.Image', '.Mode', '.Replicas', '.Ports']),
   stacks: 'stack ls' + fields(['.Name', '.Services']),
   images: 'image ls --no-trunc' + fields(['.Repository', '.Tag', '.ID', '.Size', '.CreatedSince']),

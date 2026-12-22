@@ -1,3 +1,6 @@
+import { DockerNetworks, type NetworkTarget } from './DockerNetworks';
+import { DockerBackup, type BackupTarget } from './DockerBackup';
+import { DockerFilesWorkspace } from './DockerFilesWorkspace';
 import { DockerContextMenu, type DockerMenuItem } from './DockerContextMenu';
 import { DockerForm, type DockerFormTarget } from './DockerForm';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react';
@@ -5,25 +8,41 @@ import type { DockerAction, DockerList, DockerRequest, DockerResourceAction, Ssh
 import { errorMessage, unwrap } from '../api';
 import './docker.css';
 
-type Page = DockerList | 'compose';
+type Page = DockerList | 'compose' | 'machines';
 const sections: Record<Page, [string, string[]]> = {
-  containers: ['Containers', ['Nome', 'Imagem', 'Estado', 'Portas', 'Origem']],
-  compose: ['Compose', ['Projeto', 'Container', 'Imagem', 'Estado', 'Portas']],
+  machines: ['Máquinas virtuais', ['Nome', 'Imagem', 'Estado', 'Portas', 'Origem', 'Redes']],
+  containers: ['Containers', ['Nome', 'Imagem', 'Estado', 'Portas', 'Origem', 'Redes']],
+  compose: ['Compose', ['Projeto', 'Container', 'Imagem', 'Estado', 'Portas', 'Redes']],
   services: ['Serviços Swarm', ['Serviço', 'Imagem', 'Modo', 'Réplicas', 'Portas']],
   stacks: ['Stacks', ['Stack', 'Serviços']],
   images: ['Imagens', ['Repositório', 'Tag', 'ID', 'Tamanho', 'Criada']],
   volumes: ['Volumes', ['Volume', 'Driver', 'Escopo']],
   networks: ['Redes', ['Rede', 'Driver', 'Escopo', 'ID']],
 };
+const workspaceKey = 'ivm.docker.workspace';
+function readWorkspace(): { profileId: string; page: Page; machineId?: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(workspaceKey) || '{}');
+    return {
+      profileId: typeof saved.profileId === 'string' ? saved.profileId : '',
+      page: typeof saved.page === 'string' && Object.hasOwn(sections, saved.page) ? saved.page as Page : 'containers',
+      ...(typeof saved.machineId === 'string' && /^[a-f0-9]{64}$/.test(saved.machineId) ? {machineId:saved.machineId} : {}),
+    };
+  } catch { return { profileId: '', page: 'containers' }; }
+}
+function rememberWorkspace(profileId: string, page: Page, machineId?: string) {
+  try { localStorage.setItem(workspaceKey, JSON.stringify({ profileId, page, ...(page==='machines'&&machineId?{machineId}:{}) })); }
+  catch { /* Preferência de interface; não interfere na conexão. */ }
+}
 const additions: Partial<Record<Page, [DockerFormTarget['type'], string]>> = {
-  containers: ['create', 'Criar container'], compose: ['compose', 'Novo projeto'], stacks: ['stack', 'Nova stack'],
+  machines: ['create', 'Criar container'], containers: ['create', 'Criar container'], compose: ['compose', 'Novo projeto'], stacks: ['stack', 'Nova stack'],
   images: ['pull', 'Baixar imagem'], volumes: ['volume', 'Criar volume'], networks: ['network', 'Criar rede'],
 };
 const verbs = { start: 'Iniciar', stop: 'Parar', restart: 'Reiniciar', remove: 'Remover' };
 type BatchAction = DockerAction | 'remove' | 'removeImage' | 'removeVolume' | 'removeNetwork';
 const resourceRemoval = { images: 'removeImage', volumes: 'removeVolume', networks: 'removeNetwork' } as const;
 const resourceInspection = {
-  containers: 'inspectContainer', compose: 'inspectContainer', services: 'inspectService',
+  machines: 'inspectContainer', containers: 'inspectContainer', compose: 'inspectContainer', services: 'inspectService',
   images: 'inspectImage', volumes: 'inspectVolume', networks: 'inspectNetwork',
 } as const;
 function rowKey(page: Page, row: string[]) {
@@ -31,7 +50,7 @@ function rowKey(page: Page, row: string[]) {
   return JSON.stringify(page === 'images' ? row.slice(0, 3) : [resourceId(page,row)]);
 }
 function rowName(page: Page, row: string[]) {
-  return page === 'images' ? row[0] + ':' + row[1] : ['containers','compose','services'].includes(page) ? row[1] ?? '' : row[0] ?? '';
+  return page === 'images' ? row[0] + ':' + row[1] : ['containers','machines','compose','services'].includes(page) ? row[1] ?? '' : row[0] ?? '';
 }
 function resourceId(page: Page, row: string[]) {
   return page === 'images' ? row[2] : page === 'networks' ? row[3] : row[0];
@@ -40,7 +59,7 @@ function canBatch(page: Page, row: string[], action: BatchAction) {
   if (action === 'removeImage') return page === 'images';
   if (action === 'removeVolume') return page === 'volumes';
   if (action === 'removeNetwork') return page === 'networks' && !['bridge','host','none','ingress'].includes(row[0] ?? '');
-  if (page !== 'containers' && page !== 'compose') return false;
+  if (page !== 'containers' && page !== 'machines' && page !== 'compose') return false;
   if (row[7]) return false; // Swarm tasks are managed by the service.
   if (action === 'remove') return !row[6] && ['created','exited'].includes(row[3] ?? '');
   return action === 'start' ? ['created','exited'].includes(row[3] ?? '') : row[3] === 'running';
@@ -55,9 +74,24 @@ export function DockerView({ refresh, onServers, onNotice }: {
   refresh: number; onServers: () => void; onNotice: (message: string) => void;
 }) {
   const [profiles, setProfiles] = useState<SshProfileDTO[]>([]);
-  const [profileId, select] = useState('');
-  const [page, changePage] = useState<Page>('containers');
+  const [profileId, select] = useState(() => readWorkspace().profileId);
+  const [page, changePage] = useState<Page>(() => readWorkspace().page);
+  const connected = useRef('');
   const [form, openForm] = useState<DockerFormTarget | null>(null);
+  const [networkTarget, setNetworkTarget] = useState<NetworkTarget | null>(null);
+  const [backupTarget, setBackupTarget] = useState<BackupTarget | null>(null);
+  const [fileTarget, setFileTarget] = useState<{id:string;name:string} | null>(null);
+  const [machineTabs,setMachineTabs] = useState<string[]>(()=>readWorkspace().machineId ? [readWorkspace().machineId!] : []);
+  const [machine,setMachine] = useState(()=>readWorkspace().machineId ?? '');
+  const machineRef = useRef(machine);
+  const selectMachine = (id:string) => {
+    machineRef.current=id; setMachine(id); clearSelection(); filter('');
+    if(connected.current===profileId) rememberWorkspace(profileId,'machines',id);
+  };
+  const openMachine = (id:string) => {
+    setMachineTabs(t=>t.includes(id)?t:[...t,id]); selectMachine(id); navigate('machines');
+  };
+
   const add = additions[page];
   const [rows, setRows] = useState<string[][]>([]);
   const [query, filter] = useState('');
@@ -78,14 +112,17 @@ export function DockerView({ refresh, onServers, onNotice }: {
   const [scale, setScale] = useState<{ row: string[]; value: string } | null>(null);
   const alive = useRef(false);
   const server = profiles.find(p => p.id === profileId);
-  const container = page === 'containers' || page === 'compose';
+  const container = page === 'containers' || page === 'compose' || page === 'machines';
   const service = page === 'services';
 
   useEffect(() => {
     alive.current = true;
     let cancelled = false;
     void unwrap(window.ivm.listSshProfiles()).then(list => {
-      if (!cancelled) setProfiles(list);
+      if (!cancelled) {
+        setProfiles(list);
+        select(current => list.some(p => p.id === current && p.hostKeyStatus === 'trusted') ? current : '');
+      }
     }).catch(e => { if (!cancelled) fail(errorMessage(e)); });
     return () => { cancelled = true; alive.current = false; };
   }, []);
@@ -94,14 +131,20 @@ export function DockerView({ refresh, onServers, onNotice }: {
     if (!server || server.hostKeyStatus !== 'trusted' ) return;
     let cancelled = false;
     clearSelection(); setScale(null); setBusy(true); fail(''); setRows([]);
-    void request({ profileId, action: page === 'compose' ? 'containers' : page }).then(result => {
-      if (!cancelled) setRows(result.rows);
+    void request({ profileId, action: page === 'compose' || page === 'machines' ? 'containers' : page }).then(result => {
+      if (!cancelled) {
+        setRows(result.rows);
+        connected.current = profileId;
+        rememberWorkspace(profileId, page, machineRef.current);
+        if(page==='machines'){setMachineTabs(t=>t.filter(id=>result.rows.some(r=>r[0]===id))); if(machineRef.current&&!result.rows.some(r=>r[0]===machineRef.current)){machineRef.current='';setMachine('');rememberWorkspace(profileId,page);}}
+      }
     }).catch(e => { if (!cancelled) fail(errorMessage(e)); })
       .finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [profileId, server, page, refresh, revision, clearSelection]);
 
   function navigate(next: Page, project = '') {
+    if (connected.current && connected.current === profileId) rememberWorkspace(profileId, next, machineRef.current);
     clearSelection(); setDetails(null); setScale(null); changePage(next); filter(''); setGroup(project); showLogs(null); fail('');
     if (next !== page) setRows([]);
   }
@@ -130,7 +173,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
   }
 
   const projects = Array.from(new Set(rows.map(r => r[6]).filter((s): s is string => !!s))).sort();
-  const visible = rows.filter(r => (page !== 'compose' || (r[6] && (!group || r[6] === group))) &&
+  const visible = rows.filter(r => (page !== 'machines' || !machine || r[0]===machine) && (page !== 'compose' || (r[6] && (!group || r[6] === group))) &&
     r.some(field => field.toLowerCase().includes(query.trim().toLowerCase())));
   const locked = busy || acting;
   const selected = visible.filter(row => chosen.has(rowKey(page, row)));
@@ -237,6 +280,15 @@ export function DockerView({ refresh, onServers, onNotice }: {
   function singleActions(row: string[]): DockerMenuItem[] {
     const [id, name, , state, status, , project, swarm] = row;
     const items: DockerMenuItem[] = [];
+    if (container && id && name) {
+      items.push({label:'Abrir máquina',run:()=>openMachine(id)});
+      if(state==='running') items.push({label:'Arquivos',run:()=>setFileTarget({id,name})});
+      if(!swarm) {
+        items.push({label:'Gerenciar redes',run:()=>setNetworkTarget({id,name,kind:'container'})});
+        items.push({label:'Backup',run:()=>setBackupTarget({id,name,host:false})});
+      }
+    }
+    if(service && id && name) items.push({label:'Gerenciar redes',run:()=>setNetworkTarget({id,name,kind:'service'})});
     if (container || service) items.push({ label: 'Logs', run: () => void operate(row,'logs') });
     if (container && !swarm && !project) items.push({ label: 'Editar', run: () => openForm({ type:'edit', id, name }) });
     if (container && !swarm && project) items.push({ label: 'Editar YAML', run: () => openForm({ type:'compose', name:project }) });
@@ -244,6 +296,7 @@ export function DockerView({ refresh, onServers, onNotice }: {
     if (service && state === 'replicated') items.push({ label:'Escalar', run: () => setScale({ row, value:status?.split('/')[1] ?? '' }) });
     if (page === 'stacks') items.push({ label:'Editar YAML', run: () => openForm({ type:'stack', name:id }) },
       { label:'Ver serviços', run: () => { navigate('services'); filter(id + '_'); } });
+    if(page === 'networks' && row[0]) items.push({label:'Ver máquinas',run:()=>{selectMachine(''); navigate('machines'); filter(row[0]!);}});
     if (page === 'images' && id && name && id !== '<none>' && name !== '<none>')
       items.push({ label:'Baixar novamente', run: () => openForm({ type:'pull', name:id + ':' + name }) });
     for (const {action,label} of availableBatch([row])) items.push({ label, danger:action.startsWith('remove'),
@@ -269,12 +322,14 @@ export function DockerView({ refresh, onServers, onNotice }: {
   return <section className="docker-panel" aria-label="Gerenciador Docker">
     <header><h2>Docker</h2>
       <select aria-label="Servidor Docker" value={profileId} disabled={acting} onChange={e => {
-        select(e.target.value); setRows([]); setBusy(false); navigate('containers');
+        connected.current = ''; machineRef.current=''; setMachine(''); setMachineTabs([]); select(e.target.value); setRows([]); setBusy(false); navigate(page);
+        if (!e.target.value) rememberWorkspace('', page);
       }}>
         <option value="">Selecionar servidor SSH</option>
         {profiles.map(p => <option key={p.id} value={p.id}>{p.name} · {p.username}@{p.host}:{p.port}</option>)}
       </select>
       <button onClick={onServers}>Gerenciar servidores</button>
+      <button disabled={!server || server.hostKeyStatus!=='trusted' || acting} onClick={()=>server&&setBackupTarget({name:server.name,host:true})}>Backup do servidor</button>
     </header>
     <div className="docker-pages">
       {(Object.keys(sections) as Page[]).map(k => <button key={k} disabled={acting} aria-pressed={page === k}
@@ -284,8 +339,24 @@ export function DockerView({ refresh, onServers, onNotice }: {
     {!server ? <p>Escolha um perfil SSH para consultar o Docker. Para cadastrar um servidor, use “Gerenciar servidores”.</p>
       : server.hostKeyStatus !== 'trusted' ? <p>Confirme a chave SSH em Servidores antes de conectar.</p>
       : <>
+        {networkTarget && <DockerNetworks target={networkTarget} server={server.name} profileId={profileId} send={request}
+          close={()=>setNetworkTarget(null)} onChanged={()=>{reload(n=>n+1);onNotice('Redes atualizadas.');}}/>}
+        {fileTarget && <DockerFilesWorkspace server={server} target={fileTarget} close={()=>setFileTarget(null)} onNotice={onNotice}/>}
+        {backupTarget && <DockerBackup target={backupTarget} server={server.name} profileId={profileId} send={request} close={()=>setBackupTarget(null)}/>}
         {form && <DockerForm target={form} server={server.name + ' · ' + server.host} profileId={profileId} send={request}
           close={message => { openForm(null); if (message) { onNotice(message); reload(n => n + 1); } }} />}
+        {page==='machines' && <div className="docker-machine-tabs" aria-label="Máquinas abertas">
+          <button aria-pressed={!machine} disabled={acting} onClick={()=>selectMachine('')}>Todas as máquinas</button>
+          {machineTabs.map(id=>{const row=rows.find(r=>r[0]===id);if(!row)return null;return <span key={id} className="docker-machine-tab">
+            <button aria-pressed={machine===id} disabled={acting} onClick={()=>selectMachine(id)}>{row[1]}</button>
+            <button aria-label={'Fechar máquina '+row[1]} disabled={acting} onClick={()=>{setMachineTabs(t=>t.filter(x=>x!==id));if(machine===id)selectMachine('');}}>×</button>
+          </span>;})}
+        </div>}
+        {page==='machines' && machine && rows.find(r=>r[0]===machine) && (()=>{const row=rows.find(r=>r[0]===machine)!;return <section className="docker-machine-detail">
+          <header><h2>{row[1]}</h2><span>{row[4]}</span></header>
+          <dl><dt>Imagem</dt><dd>{row[2]}</dd><dt>Portas</dt><dd>{row[5]||'—'}</dd><dt>Redes</dt><dd>{row[8]||'—'}</dd><dt>Origem</dt><dd>{row[7]?'Swarm · '+row[7]:row[6]||'Individual'}</dd></dl>
+          <div className="docker-actions">{singleActions(row).filter(item=>item.label!=='Abrir máquina').map(item=><button key={item.label} disabled={locked} className={item.danger?'docker-danger':undefined} onClick={item.run}>{item.label}</button>)}</div>
+        </section>;})()}
         <div className="docker-filter">
           {add && <button className="docker-add" disabled={locked} onClick={() => openForm({ type: add[0] })}>＋ {add[1]}</button>}
           <input type="search" placeholder="Filtrar por nome, imagem ou ID" aria-label="Filtrar Docker" value={query} onChange={e => { clearSelection(); filter(e.target.value); }} />
@@ -313,21 +384,22 @@ export function DockerView({ refresh, onServers, onNotice }: {
         {logs && <div className="docker-logs"><button onClick={() => showLogs(null)}>Fechar logs</button>
           <strong>{logs.name} · últimas 150 linhas</strong><pre>{logs.text}</pre></div>}
         {!locked && !error && !visible.length && <p>Nenhum item encontrado.</p>}
-        {!!visible.length && <div className="docker-table" tabIndex={0} onKeyDown={tableKey} onScroll={() => { if (menu) closeMenu(); }}>
+        {!!visible.length && !(page==='machines'&&machine) && <div className="docker-table" tabIndex={0} onKeyDown={tableKey} onScroll={() => { if (menu) closeMenu(); }}>
           <table>
           <thead><tr><th className="docker-check"><input type="checkbox" aria-label="Selecionar todos os itens visíveis"
             ref={el => { if (el) el.indeterminate = someSelected; }} disabled={locked} checked={allSelected}
             onChange={() => allSelected ? clearSelection() : selectAll()} /></th>
             {sections[page][1].map(h => <th key={h}>{h}</th>)}<th>Ações</th></tr></thead>
           <tbody>{visible.map(r => {
-            const [id, name, image, state, status, ports, project, swarm] = r;
-            const cells = page === 'compose' ? [project, name, image, status, ports]
-              : container ? [name, image, status, ports, swarm ? 'Swarm · ' + swarm : project || 'Individual']
+            const [id, name, image, state, status, ports, project, swarm, networkNames] = r;
+            const cells = page === 'compose' ? [project, name, image, status, ports, networkNames]
+              : container ? [name, image, status, ports, swarm ? 'Swarm · ' + swarm : project || 'Individual', networkNames]
               : service ? r.slice(1) : r;
             const key = rowKey(page,r);
             const checked = chosen.has(key);
             const actions = singleActions(r);
             return <tr key={key} tabIndex={0} aria-selected={checked} className={checked ? 'docker-selected' : undefined}
+              onDoubleClick={event=>{if(page==='machines'&&id&&!(event.target as HTMLElement).closest('button,input'))openMachine(id);}}
               onClick={e => {
                 if ((e.target as HTMLElement).closest('button,input')) return;
                 pick(r,e.shiftKey,e.ctrlKey || e.metaKey);

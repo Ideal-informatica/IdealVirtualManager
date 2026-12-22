@@ -3,7 +3,7 @@ import { access, mkdir as mkdirLocal, mkdtemp, readFile, rm, stat } from 'node:f
 import { ValidationError } from '@ivm/core';
 import { basename, join, posix, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { openSftp, type SftpChannel } from '@ivm/ssh';
+import { openDockerFiles, openSftp, type SftpChannel } from '@ivm/ssh';
 import type { Logger } from '@ivm/security';
 import type { SftpEntryDTO, SftpImagePreviewDTO, SftpOpenDTO, SftpProgressDTO, SftpTransferResultDTO } from '@ivm/shared';
 import type { SenderLike } from './console-hub';
@@ -52,13 +52,17 @@ export class SftpHub {
     if (this.sessions.size >= MAX_SESSIONS) throw new ValidationError('Limite de sessões SFTP abertas atingido.');
     const plan = await this.service.prepareSftp(input);
     const id = randomUUID();
-    const channel = await this.open({ host: plan.host, port: plan.port, username: plan.username, pin: plan.pin,
+    const options = { host: plan.host, port: plan.port, username: plan.username, pin: plan.pin,
       ...(plan.password !== undefined ? { password: plan.password } : {}),
       ...(plan.privateKey !== undefined ? { privateKey: plan.privateKey } : {}),
-      ...(plan.passphrase !== undefined ? { passphrase: plan.passphrase } : {}) });
-    this.sessions.set(id, { channel, owner, title: plan.title });
+      ...(plan.passphrase !== undefined ? { passphrase: plan.passphrase } : {}) };
+    const containerId = (input as { containerId?: unknown } | null)?.containerId;
+    if (containerId !== undefined && (typeof containerId !== 'string' || !/^[a-f0-9]{64}$/.test(containerId))) throw new ValidationError('ID de container inválido.');
+    const channel = containerId === undefined ? await this.open(options) : await openDockerFiles(options, containerId);
+    const title = typeof containerId === 'string' ? plan.title + ' · container ' + containerId.slice(0,12) : plan.title;
+    this.sessions.set(id, { channel, owner, title });
     this.logger.info('sessão SFTP aberta', { sessionId: id, host: plan.host, user: plan.username });
-    return { id, currentPath: channel.home, server: plan.title };
+    return { id, currentPath: channel.home, server: title };
   }
 
   private own(owner: SenderLike, value: unknown): Session {

@@ -1,6 +1,6 @@
 # Ideal Virtual Manager
 
-**Versão atual:** 0.6.3.15  
+**Versão de desenvolvimento:** 0.6.3.28  
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 
@@ -15,10 +15,22 @@ O **Ideal Virtual Manager (IVM)** é um aplicativo desktop para centralizar tare
 O projeto tem como plataformas-alvo:
 
 - **VMware ESXi 6.5:** integração direta com o host pela API vSphere Web Services, sem exigir vCenter.
-- **VMware Workstation Pro 17:** gerenciamento local no computador em que o Workstation está instalado; gerenciamento remoto depende de um conector próprio.
+- **Docker:** gerenciamento remoto pelo SSH, incluindo containers, Compose e Swarm.
 - **Proxmox VE:** integração por API REST, com distinção entre máquinas QEMU e containers LXC.
 
 A disponibilidade de cada operação depende da plataforma, versão, permissões e estado do ambiente. A interface deve informar operações não suportadas ou ainda não implementadas em vez de simular sucesso.
+
+### Docker
+
+- Inventário de containers, serviços Swarm, stacks, imagens, volumes e redes; criação e gerenciamento conforme as permissões do servidor.
+- Aba **Máquinas virtuais**: cada máquina representa um container Docker, não um hipervisor. Abas por nome, seleção, menu de contexto e ações individuais. O último servidor conectado e a aba ativa são lembrados; a reconexão exige chave SSH confiável.
+- Arquivos internos: navegação, upload, download, edição de texto, criação de diretórios e movimentação em containers em execução que disponham de `/bin/sh` e utilitários básicos (incluindo `stat`, `ln`, `mv` e `sha256sum`). Acesso usa o Docker local do servidor SSH, sem publicar sua API.
+- Gestão de redes: visualizar, conectar e desconectar containers e serviços Swarm de redes compatíveis. Alterações manuais de projetos Compose podem ser substituídas pela próxima implantação; tarefas Swarm devem ser gerenciadas pelo serviço.
+- Backup de container parado: arquivo `.tar.gz` com imagem Docker (incluindo a camada gravável), configuração, redes, manifesto e arquivos de volumes locais e bind mounts suportados. Containers que compartilham esses dados devem estar parados. Volumes de plugins/remotos, tmpfs e tarefas Swarm não são suportados por essa operação.
+- Backup de servidor Linux: cópia de arquivos nos sistemas de arquivos locais suportados, incluindo dados persistentes do Docker. Exige root, Docker parado, serviços de escrita interrompidos e espaço livre. Não é imagem integral de disco nem snapshot do hipervisor; partições, bootloader, sistemas voláteis e montagens remotas não estão incluídos.
+- Destinos: pasta remota ou arquivo escolhido no computador local. O backup é validado como tar e tem SHA-256 calculado; a transferência local confere o hash e o tamanho antes de publicar o arquivo. O pacote não é criptografado e pode conter segredos. Em caso de falha de transferência, a cópia remota fica preservada.
+
+Para restaurar um backup de container, extraia-o com segurança em um diretório separado, carregue a imagem com `docker load -i image.tar` e recrie a configuração, as redes e os volumes conforme o manifesto e os metadados. Os arquivos `mount-*.tar` devem ser restaurados nos respectivos volumes/bind mounts com permissões adequadas. Não há restauração automática nesta versão. Valide a recuperação em um ambiente isolado antes de utilizar backups em produção.
 
 ### SSH e SFTP
 

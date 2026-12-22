@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { DockerView } from './views/DockerView';
 
 const original = window.ivm;
-afterEach(() => { cleanup(); vi.restoreAllMocks(); window.ivm = original; });
+afterEach(() => { cleanup(); localStorage.removeItem('ivm.docker.workspace'); vi.restoreAllMocks(); window.ivm = original; });
 const id = 'a'.repeat(64);
 const serviceId = 'b'.repeat(25);
 const profile: SshProfileDTO = { id: 'ssh', name: 'Docker', username: 'admin', host: 'host', port: 22,
@@ -215,4 +215,88 @@ it('remove somente containers individuais parados e limpa seleção ao filtrar',
     { action:'remove', profileId:'ssh', id, spec:{ name:'a-web' } },
     { action:'remove', profileId:'ssh', id:other, spec:{ name:'b-db' } },
   ]));
+});
+
+it('restaura servidor confiável e aba ativa em uma nova abertura', async () => {
+  localStorage.setItem('ivm.docker.workspace', JSON.stringify({ profileId: 'ssh', page: 'services' }));
+  const docker = setup();
+  await screen.findByText('shop_web');
+  expect(docker).toHaveBeenCalledWith({ profileId: 'ssh', action: 'services' });
+  expect((screen.getByLabelText('Servidor Docker') as HTMLSelectElement).value).toBe('ssh');
+  expect(screen.getByRole('button', { name: 'Serviços Swarm' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Containers' }));
+  await screen.findByText('task');
+  expect(JSON.parse(localStorage.getItem('ivm.docker.workspace')!)).toEqual({ profileId: 'ssh', page: 'containers' });
+});
+it('não conecta automaticamente a um perfil salvo cuja chave já não é confiável', async () => {
+  localStorage.setItem('ivm.docker.workspace', JSON.stringify({ profileId: 'pending', page: 'services' }));
+  const docker = setup();
+  await screen.findAllByRole('option', { name: /admin@host/ });
+  expect(docker).not.toHaveBeenCalled();
+  expect((screen.getByLabelText('Servidor Docker') as HTMLSelectElement).value).toBe('');
+});
+
+it('abre uma máquina identificada pelo nome e restaura a aba individual', async () => {
+  const docker = setup();
+  await screen.findAllByRole('option', { name: /admin@host/ });
+  fireEvent.change(screen.getByLabelText('Servidor Docker'), { target: { value: 'ssh' } });
+  await screen.findByText('local');
+  fireEvent.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
+  const row=(await screen.findByText('local')).closest('tr')!;
+  fireEvent.click(within(row).getByRole('button',{name:'Abrir máquina'}));
+  expect(screen.getByRole('button',{name:'local'}).getAttribute('aria-pressed')).toBe('true');
+  expect(JSON.parse(localStorage.getItem('ivm.docker.workspace')!)).toEqual({profileId:'ssh',page:'machines',machineId:id});
+  expect(docker).toHaveBeenCalledWith({profileId:'ssh',action:'containers'});
+});
+
+it('altera rede explicitamente e atualiza a lista de conexões', async () => {
+  const dialog = HTMLDialogElement.prototype;
+  const open = dialog.showModal, close = dialog.close;
+  dialog.showModal = function () { this.setAttribute('open', ''); };
+  dialog.close = function () { this.removeAttribute('open'); };
+  try {
+    const docker=setup();
+    const nid='a'.repeat(64);
+    let attached=false;
+    docker.mockImplementation(async ({action})=>{
+      if(action==='connectNetwork')attached=true;
+      return {ok:true,data:{rows:action==='containers'?[[id,'machine','nginx','running','Up','','','']]:[],
+        logs:action==='readNetworks'?JSON.stringify({revision:'r',networks:[{id:nid,name:'rede-teste',driver:'bridge',scope:'local',attached,allowed:true}]}):''}};
+    });
+    await screen.findAllByRole('option',{name:/admin@host/});
+    fireEvent.change(screen.getByLabelText('Servidor Docker'),{target:{value:'ssh'}});
+    fireEvent.click(await screen.findByRole('button',{name:'Gerenciar redes'}));
+    await screen.findByText('rede-teste');
+    vi.spyOn(window,'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button',{name:'Conectar'}));
+    expect(docker.mock.calls.some(([r])=>r.action==='connectNetwork')).toBe(false);
+    vi.spyOn(window,'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button',{name:'Conectar'}));
+    await screen.findByText('Conectado');
+    expect(docker).toHaveBeenCalledWith({profileId:'ssh',id,action:'connectNetwork',spec:{name:'machine',networkTarget:'container',networkId:nid,revision:'r'}});
+  } finally {cleanup();dialog.showModal=open;dialog.close=close;}
+});
+
+it('solicita confirmação e destino explícito antes do backup',async()=>{
+  const dialog=HTMLDialogElement.prototype;
+  const open=dialog.showModal,close=dialog.close;
+  dialog.showModal=function(){this.setAttribute('open','');};
+  dialog.close=function(){this.removeAttribute('open');};
+  try {
+    const docker=setup();
+    docker.mockImplementation(async ({action})=>({ok:true,data:{rows:action==='containers'?[[id,'machine','nginx','exited','Exited','','','']]:[],
+      logs:action==='backupContainer'?JSON.stringify({path:'/backup/result.tar.gz',sha256:'b'.repeat(64),size:4096}):''}}));
+    await screen.findAllByRole('option',{name:/admin@host/});
+    fireEvent.change(screen.getByLabelText('Servidor Docker'),{target:{value:'ssh'}});
+    fireEvent.click(await screen.findByRole('button',{name:'Backup'}));
+    fireEvent.change(screen.getByLabelText('Destino'),{target:{value:'remote'}});
+    fireEvent.change(screen.getByLabelText('Pasta remota existente'),{target:{value:'/backup'}});
+    vi.spyOn(window,'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button',{name:'Gerar backup'}));
+    expect(docker.mock.calls.some(([r])=>r.action==='backupContainer')).toBe(false);
+    vi.spyOn(window,'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button',{name:'Gerar backup'}));
+    await screen.findByText('Backup verificado');
+    expect(docker).toHaveBeenCalledWith({profileId:'ssh',id,action:'backupContainer',spec:{name:'machine',destinationType:'remote',destination:'/backup'}});
+  } finally {cleanup();dialog.showModal=open;dialog.close=close;}
 });

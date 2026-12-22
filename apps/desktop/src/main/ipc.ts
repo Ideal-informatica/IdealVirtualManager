@@ -1,4 +1,5 @@
 import { runDocker } from '@ivm/ssh';
+import { saveDockerBackup } from './docker-backup';
 import type { EditorWindow } from './editor-window';
 import { createAvailabilityCheck } from './ssh-availability';
 import { IvmError } from '@ivm/core';
@@ -56,6 +57,8 @@ export function registerIpcHandlers(
       const req = payload as Record<string, unknown>;
       if (!req || typeof req.profileId !== "string") throw new IvmError("VALIDATION", "Perfil SSH inválido.");
       const plan = await need(extras).ssh.prepareSystemInfo({ profileId: req.profileId });
+      if (req.action === 'backupContainer' || req.action === 'backupHost')
+        return saveDockerBackup(plan, req.action, req.id, req.spec, need(extras).dialogs.chooseDownloadPath);
       return runDocker(plan, req.action, req.id, req.replicas, req.spec);
     },
     [IPC_CHANNELS.sshProfilesList]: () => need(extras).ssh.list(),

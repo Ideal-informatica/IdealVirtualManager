@@ -86,6 +86,131 @@ def candidates(name,labels):
                         add(child/file)
         except (OSError,ValueError,KeyError,IndexError): pass
     return found
+if op in ("backupContainer","backupHost"):
+    import shutil,uuid,time
+    local=spec.get("destinationType")=="local"
+    check(local or spec.get("destinationType")=="remote")
+    dest=root/"backups" if local else Path(spec.get("destination",""))
+    if local: dest.mkdir(mode=0o700,exist_ok=True)
+    check(dest.is_absolute() and dest.is_dir() and not dest.is_symlink(),80)
+    dest=dest.resolve()
+    token=uuid.uuid4().hex
+    tag=time.strftime("%Y%m%d-%H%M%S",time.gmtime())+"-"+token[:12]
+    stage=Path(tempfile.mkdtemp(prefix=".ivm-backup-",dir=dest))
+    image=None
+    def cmd(*args):
+        p=subprocess.run(list(args),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        if p.returncode: raise RuntimeError("backup")
+    def dock(*args): cmd("docker","--host","unix:///var/run/docker.sock",*args)
+    def jsonfile(name,obj):
+        (stage/name).write_text(json.dumps(obj,indent=2))
+    def overlaps(a,b):
+        try: return os.path.commonpath([str(a),str(b)]) in (str(a),str(b))
+        except ValueError: return False
+    try:
+        if op=="backupContainer":
+            check(re.fullmatch("[a-f0-9]{64}",key))
+            c=json.loads(run("container","inspect",key))[0]
+            labels=c["Config"].get("Labels") or {}
+            check(not labels.get("com.docker.swarm.service.name"),64)
+            check(c["State"]["Status"] in ("created","exited"),81)
+            mounts=c.get("Mounts",[])
+            sources=[]
+            for m in mounts:
+                check(m["Type"] in ("bind","volume") and m.get("Source"),82)
+                source=Path(m["Source"]).resolve()
+                check(source.exists() and (source.is_file() or source.is_dir()) and not overlaps(source,dest),82)
+                if m["Type"]=="volume":
+                    vol=json.loads(run("volume","inspect",m["Name"]))[0]
+                    check(vol["Driver"]=="local" and not vol.get("Options"),82)
+                sources.append(source)
+            running=run("ps","-q","--no-trunc").splitlines()
+            for other in (json.loads(run("container","inspect",*running)) if running else []):
+                for m in other.get("Mounts",[]):
+                    if m.get("Source"): check(not any(overlaps(source,Path(m["Source"]).resolve()) for source in sources),83)
+            jsonfile("container.json",c)
+            networks=[v["NetworkID"] for v in c["NetworkSettings"]["Networks"].values() if v.get("NetworkID")]
+            jsonfile("networks.json",json.loads(run("network","inspect",*networks)) if networks else [])
+            # Commit captura a camada gravável e configuração; volumes/binds seguem em arquivos separados.
+            image="ivm-backup:"+token
+            dock("container","commit",key,image)
+            dock("image","save","-o",str(stage/"image.tar"),image)
+            for i,source in enumerate(sources):
+                cmd("tar","--numeric-owner","--acls","--xattrs","--sparse","-cf",str(stage/("mount-%03d.tar"%i)),"-C",str(source.parent),"--",source.name)
+            check(json.loads(run("container","inspect",key))[0]["State"]["Status"] in ("created","exited"),81)
+            jsonfile("manifest.json",dict(format=1,kind="container",id=key,name=c["Name"].lstrip("/"),image=image,
+                mounts=[dict(archive="mount-%03d.tar"%i,**m) for i,m in enumerate(mounts)],
+                warning="Restore mounts separately. Inspect and recreate container and networks. This archive is not a VM snapshot."))
+            archive=dest/("IVM-container-"+re.sub("[^a-zA-Z0-9_.-]","_",c["Name"].lstrip("/"))+"-"+tag+".tar.gz")
+            partial=stage/"archive.tar.gz"
+            cmd("tar","-czf",str(partial),"-C",str(stage),"--",*[p.name for p in sorted(stage.iterdir()) if p!=partial])
+        else:
+            # Cópia de arquivos do host, não imagem de disco. Exigir manutenção sem daemon Docker.
+            check(os.geteuid()==0,84)
+            check(not Path("/var/run/docker.sock").is_socket() or not optional("info","--format","{{.ServerVersion}}"),85)
+            check(dest!=Path("/"),80)
+            archive=dest/("IVM-servidor-"+tag+".tar.gz")
+            partial=stage/"archive.tar.gz"
+            # Inclui sistemas de arquivos locais montados explicitamente, exclui pseudo-FS e diretórios de backup.
+            local_types={"ext2","ext3","ext4","xfs","btrfs","zfs","vfat","exfat","ntfs","fuseblk","f2fs"}
+            mounted=json.loads(subprocess.check_output(["findmnt","--json","--list","-o","TARGET,FSTYPE"],text=True))["filesystems"]
+            targets=["."]
+            excluded=["./proc","./sys","./dev","./run","./tmp","./lost+found","."+str(stage),"."+str(root/"backups"),"."+str(dest/"IVM-servidor-*.tar.gz"),"."+str(dest/"IVM-container-*.tar.gz")]
+            for m in mounted:
+                target=Path(m["target"])
+                if target==Path("/") or target==dest or any(target==Path(x[1:]) or Path(x[1:]) in target.parents for x in excluded): continue
+                if m["fstype"] in local_types: targets.append("."+str(target))
+            jsonfile("manifest.json",dict(format=1,kind="host-files",included=targets,excluded=excluded,warning="Filesystem archive only. Bootloader, partition layout, volatile/special/network filesystems and VM disk image are not included. Offline consistent system preferred."))
+            cmd("tar","--numeric-owner","--acls","--xattrs","--sparse","--one-file-system","-czf",str(partial),
+                *["--exclude="+x for x in excluded],"-C","/",*targets,"-C",str(stage),"manifest.json")
+        # O tar precisa ser íntegro; publicar somente depois de validar e calcular SHA256.
+        cmd("tar","-tzf",str(partial))
+        checksum=hashlib.sha256()
+        with partial.open("rb") as f:
+            for chunk in iter(lambda:f.read(1024*1024),b""): checksum.update(chunk)
+        partial.chmod(0o600)
+        os.link(partial,archive)
+        result(dict(path=str(archive),sha256=checksum.hexdigest(),size=archive.stat().st_size,kind=op))
+    except (OSError,RuntimeError,ValueError,KeyError,subprocess.SubprocessError):
+        sys.exit(86)
+    finally:
+        if image:
+            subprocess.run(["docker","--host","unix:///var/run/docker.sock","image","rm",image],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        shutil.rmtree(stage,ignore_errors=True)
+if op in ("readNetworks","connectNetwork","disconnectNetwork"):
+    kind=spec.get("networkTarget")
+    check(kind in ("container","service"))
+    check(re.fullmatch("[a-f0-9]{64}" if kind=="container" else "[a-z0-9]{12}(?:[a-z0-9]{13})?",key))
+    item=json.loads(run(kind,"inspect",key))[0]
+    if kind=="container":
+        labels=item["Config"].get("Labels") or {}
+        check(not labels.get("com.docker.swarm.service.name"),64)
+        mode=item["HostConfig"].get("NetworkMode","")
+        check(mode not in ("host","none") and not mode.startswith("container:"),78)
+        attached={v["NetworkID"] for v in item["NetworkSettings"]["Networks"].values() if v.get("NetworkID")}
+    else:
+        attached={v["Target"] for v in item["Spec"]["TaskTemplate"].get("Networks",[]) or []}
+    ids=run("network","ls","-q","--no-trunc").splitlines()
+    networks=json.loads(run("network","inspect",*ids)) if ids else []
+    rows=[]
+    for n in networks:
+        nid=n["Id"]
+        allowed=n["Name"] not in ("host","none","ingress") and not n.get("Ingress") and (n["Scope"]=="swarm" if kind=="service" else n["Scope"]!="swarm" or bool(n.get("Attachable")))
+        rows.append(dict(id=nid,name=n["Name"],driver=n["Driver"],scope=n["Scope"],attached=nid in attached,allowed=allowed))
+    revision=digest(json.dumps(sorted(attached)))
+    if op=="readNetworks": result(dict(networks=rows,revision=revision))
+    check(revision==spec.get("revision"),66)
+    nid=spec.get("networkId","")
+    check(re.fullmatch("(?:[a-f0-9]{64}|[a-z0-9]{25})",nid))
+    target=next((n for n in rows if n["id"]==nid),None)
+    check(target and target["allowed"],78)
+    connect=op=="connectNetwork"
+    check(target["attached"]!=connect,66)
+    if kind=="service":
+        run("service","update","--detach=true","--network-add" if connect else "--network-rm",nid,key,code=79)
+    else:
+        run("network","connect" if connect else "disconnect",nid,key,code=79)
+    result({})
 if op in ("readProject","loadProjectFile","deploy"):
     check(spec["kind"] in ("compose","stack"))
     check(re.fullmatch("[a-z0-9][a-z0-9_-]{0,62}",name))
@@ -234,7 +359,7 @@ result({"backup":backup})
 `;
 
 export function managementInput(action: unknown, id: unknown, spec: unknown) {
-  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','loadProjectFile','pull','volume','network'].includes(action)) return null;
+  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','loadProjectFile','pull','volume','network','readNetworks','connectNetwork','disconnectNetwork','backupContainer','backupHost'].includes(action)) return null;
   const input = JSON.stringify({ action, id, spec });
   if (Buffer.byteLength(input) > 524288 || input.includes('\\u0000')) throw new ValidationError('Dados inválidos ou maiores que 512 KiB.');
   return input;
@@ -251,4 +376,13 @@ export const managementErrors: Record<number,string> = {
   73:'Falha ao criar. Confira imagem, nome, rede e parâmetros.', 74:'Container criado, mas não iniciou. Confira as portas e os logs.',
   75:'Substituição cancelada. O container anterior foi mantido.', 76:'Restauração incompleta. Confira os dois containers antes de continuar.',
   77:'Arquivo YAML indisponível. Confira o caminho absoluto, permissões e limite de 256 KiB.',
+  78:'Rede incompatível com este container ou serviço. Redes especiais e overlay não anexáveis são protegidas.',
+  79:'O Docker recusou a alteração de rede. Confira a conectividade e atualize a lista.',
+  80:'Escolha uma pasta absoluta existente e com espaço para backup.',
+  81:'Pare o container antes do backup. Nenhum container foi parado automaticamente.',
+  82:'Montagem não suportada, inacessível ou sobreposta ao destino do backup. Nenhum backup parcial será publicado.',
+  83:'Outro container em execução utiliza os mesmos dados. Pare-o antes do backup.',
+  84:'O backup do servidor exige SSH como root.',
+  85:'Pare o Docker no servidor antes de copiar seus arquivos e metadados.',
+  86:'Backup não concluído. Confira espaço, acesso, tar e arquivos modificados durante a cópia.',
 };
