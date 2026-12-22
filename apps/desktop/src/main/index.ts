@@ -95,7 +95,7 @@ async function main(): Promise<void> {
   const trusted = (url: string | undefined) => isTrustedSender(url, devServerUrl);
   const win = createWindow(dataDir);
   const editor = new EditorWindow(sftpHub, win, dataDir, devServerUrl, sender => dockerFiles.isOwner(sender));
-  const dockerFiles: DockerFilesWindow = new DockerFilesWindow(sftpHub, win, dataDir, () => ssh.list(), sender => editor.checkOwner(sender), devServerUrl);
+  const dockerFiles: DockerFilesWindow = new DockerFilesWindow(sftpHub, win, dataDir, () => ssh.list(), sender => editor.checkOwner(sender), devServerUrl, logger);
   registerFileIcons(win, sender => dockerFiles.isOwner(sender));
   win.on('closed', () => dockerFiles.destroy());
   win.on('close', event => { if (!editor.closeBeforeExit() || !dockerFiles.closeBeforeExit()) event.preventDefault(); });

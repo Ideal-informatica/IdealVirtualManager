@@ -9,6 +9,7 @@ const kindLabel = { container: 'Container', image: 'Imagem', volume: 'Volume', s
 
 export function DockerFilesWindow({ api }: { api: DockerFilesApi }) {
   const [tabs,setTabs] = useState<Tab[]>([]);
+  const [received,setReceived] = useState(false);
   const [active,setActive] = useState('');
   const [notice,setNotice] = useState('');
   const [sources,setSources] = useState<Record<string,string>>({});
@@ -18,6 +19,7 @@ export function DockerFilesWindow({ api }: { api: DockerFilesApi }) {
   const next = useRef(0);
   const update = (value:Tab[]) => { tabsRef.current=value;setTabs(value); };
   const open = (request:DockerFilesTabRequest, duplicate=false) => {
+    setReceived(true);
     const origin=originOf(request);
     const existing=tabsRef.current.find(t=>t.origin===origin && !closing.current.has(t.key));
     if(existing&&!duplicate){setActive(existing.key);return;}
@@ -62,7 +64,7 @@ export function DockerFilesWindow({ api }: { api: DockerFilesApi }) {
         onClick={()=>selected&&open(selected,true)}>＋</button>
     </div>
     {notice&&<div className="docker-files-notice" role="status">{notice}</div>}
-    {!tabs.length&&<div className="docker-files-empty">Selecione Arquivos em um container, imagem ou volume na janela principal.</div>}
+    {!tabs.length&&<div className="docker-files-empty" role="status">{received?'Selecione Arquivos em um container, imagem ou volume na janela principal.':'Abrindo origem de arquivos Docker…'}</div>}
     {tabs.map(tab=><div key={tab.key} id={'docker-pane-'+tab.key} role="tabpanel" aria-labelledby={'docker-tab-'+tab.key} hidden={tab.key!==active} className="docker-files-panel">
       <DockerFilesWorkspace server={tab.server} target={tab.target} onNotice={setNotice} close={()=>void close(tab.key)}
         onSourceChange={label=>setSources(prev=>prev[tab.key]===label?prev:{...prev,[tab.key]:label})}
