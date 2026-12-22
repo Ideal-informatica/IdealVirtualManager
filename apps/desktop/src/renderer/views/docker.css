@@ -125,3 +125,11 @@
   .docker-panel .docker-machine-hero h2 { font-size:19px; }
   .docker-machine-hero > .docker-machine-icon { transform:none; width:30px; }
 }
+
+.docker-machine-pinned { margin-left:auto; color:#eac66d; font-size:13px; flex:none; }
+.docker-machine-item-name { flex:1; }
+.docker-panel .docker-machine-add-existing { font-size:12px; padding:6px 8px; text-align:left; background:#1d3141; border-color:#3c5368; }
+.docker-panel .docker-machine-add-existing[aria-pressed=true] { background:#244967; color:#e3effa; }
+.docker-machine-hint { color:#9cb6cb; font-size:12px; line-height:1.4; margin:0; }
+.docker-task-chooser { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border:1px solid #435c74; background:#1e3040; padding:12px; border-radius:6px; }
+.docker-task-chooser p { margin:0; color:#bfd0de; font-size:12px; }

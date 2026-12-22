@@ -86,7 +86,27 @@ def candidates(name,labels):
                         add(child/file)
         except (OSError,ValueError,KeyError,IndexError): pass
     return found
-if op in ("backupContainer","backupHost"):
+if op=="servicePower":
+    check(re.fullmatch("[a-z0-9]{25}",key))
+    item=json.loads(run("service","inspect",key))[0]
+    mode=item["Spec"]["Mode"]
+    power=spec.get("power")
+    check(power in ("start","stop","restart"),87)
+    if "Replicated" in mode:
+        current=mode["Replicated"].get("Replicas",1)
+        check(type(spec.get("expectedReplicas")) is int and current==spec["expectedReplicas"],66)
+        if power=="restart":
+            check(current>0,87)
+            run("service","update","--detach=true","--force",key)
+        else:
+            desired=spec.get("desiredReplicas")
+            check(type(desired) is int and ((power=="start" and current==0 and 1<=desired<=1000) or (power=="stop" and current>0 and desired==0)),87)
+            run("service","update","--detach=true","--replicas",str(desired),key)
+        result(dict(previousReplicas=current))
+    check("Global" in mode and power=="restart",87)
+    run("service","update","--detach=true","--force",key)
+    result({})
+if op in ("backupContainer","backupHost","backupService"):
     import shutil,uuid,time
     local=spec.get("destinationType")=="local"
     check(local or spec.get("destinationType")=="remote")
@@ -144,6 +164,62 @@ if op in ("backupContainer","backupHost"):
             archive=dest/("IVM-container-"+re.sub("[^a-zA-Z0-9_.-]","_",c["Name"].lstrip("/"))+"-"+tag+".tar.gz")
             partial=stage/"archive.tar.gz"
             cmd("tar","-czf",str(partial),"-C",str(stage),"--",*[p.name for p in sorted(stage.iterdir()) if p!=partial])
+        elif op=="backupService":
+            check(re.fullmatch("[a-z0-9]{25}",key))
+            service=json.loads(run("service","inspect",key))[0]
+            spec0=service["Spec"]
+            backup_mode=spec.get("backupMode")
+            check(backup_mode in ("configuration","data"))
+            mount_records=[]
+            network_ids=[v["Target"] for v in spec0["TaskTemplate"].get("Networks",[]) or []]
+            jsonfile("service.json",service)
+            jsonfile("networks.json",json.loads(run("network","inspect",*network_ids)) if network_ids else [])
+            if backup_mode=="data":
+                # Um único nó permite identificar com segurança todos os volumes e bind mounts locais.
+                check(len(run("node","ls","-q").splitlines())==1,88)
+                check(spec0["Mode"].get("Replicated",{}).get("Replicas")==0,89)
+                task_ids=run("service","ps","-q","--no-trunc",key).splitlines()
+                if task_ids:
+                    tasks=json.loads(run("inspect","--type","task",*task_ids))
+                    check(all(t["Status"]["State"] in ("shutdown","complete","failed","rejected","remove") for t in tasks),89)
+                mounts=spec0["TaskTemplate"]["ContainerSpec"].get("Mounts",[]) or []
+                sources=[]
+                for m in mounts:
+                    check(m.get("Type") in ("bind","volume") and m.get("Source") and "{{" not in m["Source"],82)
+                    if m["Type"]=="volume":
+                        check(re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,254}",m["Source"]),82)
+                        vol=json.loads(run("volume","inspect",m["Source"],code=82))[0]
+                        check(vol["Driver"]=="local" and not vol.get("Options"),82)
+                        source=Path(vol["Mountpoint"]).resolve()
+                    else:
+                        check(Path(m["Source"]).is_absolute(),82)
+                        source=Path(m["Source"]).resolve()
+                    check(source.exists() and (source.is_file() or source.is_dir()) and source!=Path("/") and not overlaps(source,dest),82)
+                    fs=subprocess.check_output(["findmnt","-n","-o","FSTYPE","-T",str(source)],text=True).strip()
+                    check(fs in ("ext2","ext3","ext4","xfs","btrfs","zfs","f2fs","overlay"),82)
+                    sources.append(source)
+                running=run("ps","-q","--no-trunc").splitlines()
+                for other in (json.loads(run("container","inspect",*running)) if running else []):
+                    labels=other["Config"].get("Labels") or {}
+                    check(labels.get("com.docker.swarm.service.id")!=key,89)
+                    for m in other.get("Mounts",[]):
+                        if m.get("Source"): check(not any(overlaps(source,Path(m["Source"]).resolve()) for source in sources),83)
+                ref=spec0["TaskTemplate"]["ContainerSpec"]["Image"]
+                image_id=run("image","inspect","--format","{{.Id}}","--",ref,code=90)
+                check(re.fullmatch("sha256:[a-f0-9]{64}",image_id),90)
+                dock("image","save","-o",str(stage/"image.tar"),image_id)
+                for i,source in enumerate(sources):
+                    fname="mount-%03d.tar"%i
+                    cmd("tar","--numeric-owner","--acls","--xattrs","--sparse","-cf",str(stage/fname),"-C",str(source.parent),"--",source.name)
+                    mount_records.append(dict(archive=fname,**mounts[i]))
+                current=json.loads(run("service","inspect",key))[0]
+                check(current["Version"]["Index"]==service["Version"]["Index"],66)
+                check(not run("ps","-q","--filter","label=com.docker.swarm.service.id="+key),89)
+            jsonfile("manifest.json",dict(format=1,kind="swarm-service",mode=backup_mode,id=key,name=spec0["Name"],mounts=mount_records,
+                warning="Secrets/config payloads, ephemeral task layers, other nodes and original stack YAML are not included. Restore service and data manually. Configuration mode contains no image or persistent data."))
+            archive=dest/("IVM-servico-"+re.sub("[^a-zA-Z0-9_.-]","_",spec0["Name"])+"-"+tag+".tar.gz")
+            partial=stage/"archive.tar.gz"
+            cmd("tar","-czf",str(partial),"-C",str(stage),"--",*[p.name for p in sorted(stage.iterdir()) if p!=partial])
         else:
             # Cópia de arquivos do host, não imagem de disco. Exigir manutenção sem daemon Docker.
             check(os.geteuid()==0,84)
@@ -155,7 +231,7 @@ if op in ("backupContainer","backupHost"):
             local_types={"ext2","ext3","ext4","xfs","btrfs","zfs","vfat","exfat","ntfs","fuseblk","f2fs"}
             mounted=json.loads(subprocess.check_output(["findmnt","--json","--list","-o","TARGET,FSTYPE"],text=True))["filesystems"]
             targets=["."]
-            excluded=["./proc","./sys","./dev","./run","./tmp","./lost+found","."+str(stage),"."+str(root/"backups"),"."+str(dest/"IVM-servidor-*.tar.gz"),"."+str(dest/"IVM-container-*.tar.gz")]
+            excluded=["./proc","./sys","./dev","./run","./tmp","./lost+found","."+str(stage),"."+str(root/"backups"),"."+str(dest/"IVM-servidor-*.tar.gz"),"."+str(dest/"IVM-container-*.tar.gz"),"."+str(dest/"IVM-servico-*.tar.gz")]
             for m in mounted:
                 target=Path(m["target"])
                 if target==Path("/") or target==dest or any(target==Path(x[1:]) or Path(x[1:]) in target.parents for x in excluded): continue
@@ -359,7 +435,7 @@ result({"backup":backup})
 `;
 
 export function managementInput(action: unknown, id: unknown, spec: unknown) {
-  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','loadProjectFile','pull','volume','network','readNetworks','connectNetwork','disconnectNetwork','backupContainer','backupHost'].includes(action)) return null;
+  if (typeof action !== 'string' || !['create','edit','remove','readContainer','deploy','readProject','loadProjectFile','pull','volume','network','readNetworks','connectNetwork','disconnectNetwork','backupContainer','backupHost','backupService','servicePower'].includes(action)) return null;
   const input = JSON.stringify({ action, id, spec });
   if (Buffer.byteLength(input) > 524288 || input.includes('\\u0000')) throw new ValidationError('Dados inválidos ou maiores que 512 KiB.');
   return input;
@@ -385,4 +461,8 @@ export const managementErrors: Record<number,string> = {
   84:'O backup do servidor exige SSH como root.',
   85:'Pare o Docker no servidor antes de copiar seus arquivos e metadados.',
   86:'Backup não concluído. Confira espaço, acesso, tar e arquivos modificados durante a cópia.',
+  87:'O modo do serviço não permite essa ação ou seu estado mudou. Atualize o inventário.',
+  88:'Backup de dados do Swarm exige um cluster de nó único. Faça backup dos dados em cada nó separadamente.',
+  89:'Escale o serviço para zero e aguarde o encerramento das tarefas antes do backup de dados.',
+  90:'A imagem do serviço não está disponível localmente. Baixe a imagem antes do backup de dados.',
 };

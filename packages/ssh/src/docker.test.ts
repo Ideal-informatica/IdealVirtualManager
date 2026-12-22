@@ -51,3 +51,14 @@ it('encaminha backup e alterações de redes apenas como JSON no stdin',()=>{
   expect(JSON.parse(managementInput('connectNetwork',id,{networkId:'b'.repeat(64)})!).id).toBe(id);
   expect(JSON.parse(managementInput('backupContainer',id,{destinationType:'remote',destination:'/root/backup'})!).spec.destination).toBe('/root/backup');
 });
+
+it('consulta serviços somente em um manager e encaminha energia e backup Swarm por JSON',()=>{
+  const command=dockerCommand('machineServices');
+  expect(command).toContain('.Swarm.ControlAvailable');
+  expect(command).toContain('service ls --format');
+  expect(command).toContain("service inspect --format '{{.ID}}'");
+  expect(command).not.toContain('service ls --no-trunc');
+  const sid='b'.repeat(25);
+  expect(JSON.parse(managementInput('servicePower',sid,{name:'web',power:'stop',expectedReplicas:2,desiredReplicas:0})!).id).toBe(sid);
+  expect(JSON.parse(managementInput('backupService',sid,{backupMode:'configuration',destinationType:'remote',destination:'/backup'})!).spec.backupMode).toBe('configuration');
+});

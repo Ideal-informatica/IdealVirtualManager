@@ -4,14 +4,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { DockerView } from './views/DockerView';
 
 const original = window.ivm;
-afterEach(() => { cleanup(); localStorage.removeItem('ivm.docker.workspace'); vi.restoreAllMocks(); window.ivm = original; });
+afterEach(() => { cleanup(); localStorage.removeItem('ivm.docker.workspace'); localStorage.removeItem('ivm.docker.machines.v1'); vi.restoreAllMocks(); window.ivm = original; });
 const id = 'a'.repeat(64);
 const serviceId = 'b'.repeat(25);
 const profile: SshProfileDTO = { id: 'ssh', name: 'Docker', username: 'admin', host: 'host', port: 22,
   authType: 'key', hasSecret: true, hasPassphrase: false, hostKeyStatus: 'trusted', createdAt: '', updatedAt: '' };
 function setup() {
   const docker = vi.fn(async ({ action }: DockerRequest) => ({
-    ok: true as const, data: { logs: action === 'create' ? '{}' : 'stdout', rows: action === 'services'
+    ok: true as const, data: { logs: action === 'create' ? '{}' : 'stdout', rows: action === 'services' || action==='machineServices'
       ? [[serviceId,'shop_web','nginx','replicated','1/1','']]
       : [[id,'local','php','running','Up','','site',''], ['c'.repeat(64),'task','nginx','running','Up','','','shop_web']] },
   }));
@@ -246,10 +246,10 @@ it('abre uma máquina identificada pelo nome e restaura a aba individual', async
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByRole('columnheader',{name:'Imagem'})).toBeNull();
   fireEvent.click(machine);
-  expect(screen.getByRole('button',{name:'Máquina task — Em execução'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Máquina shop_web — Em execução'})).toBeTruthy();
   expect(within(screen.getByRole('toolbar',{name:'Ações de local'})).getByRole('button',{name:'Arquivos'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'local'}).getAttribute('aria-pressed')).toBe('true');
-  expect(JSON.parse(localStorage.getItem('ivm.docker.workspace')!)).toEqual({profileId:'ssh',page:'machines',machineId:id});
+  expect(JSON.parse(localStorage.getItem('ivm.docker.workspace')!)).toEqual({profileId:'ssh',page:'machines',machineId:'container:local'});
   expect(docker).toHaveBeenCalledWith({profileId:'ssh',action:'containers'});
 });
 
@@ -309,22 +309,22 @@ it('separa o inventário de máquinas da tabela técnica e memoriza a máquina a
   localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'machines',machineId:id}));
   const docker=setup();
   const running=await screen.findByRole('button',{name:'Máquina local — Em execução'});
-  const task=screen.getByRole('button',{name:'Máquina task — Em execução'});
+  const task=screen.getByRole('button',{name:'Máquina shop_web — Em execução'});
   expect(running.getAttribute('aria-pressed')).toBe('true');
   expect(screen.queryByRole('table')).toBeNull();
   const inventory=screen.getByRole('complementary',{name:'Inventário de máquinas'});
   expect(within(inventory).queryByText('php')).toBeNull();
   expect(within(inventory).queryByRole('button',{name:'Parar'})).toBeNull();
   fireEvent.click(task);
-  expect(screen.getByRole('button',{name:'task'}).getAttribute('aria-pressed')).toBe('true');
-  expect(within(screen.getByRole('toolbar',{name:'Ações de task'})).queryByRole('button',{name:'Parar'})).toBeNull();
+  expect(screen.getByRole('button',{name:'shop_web'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(screen.getByRole('toolbar',{name:'Ações de shop_web'})).getByRole('button',{name:'Parar'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'local'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'local'}));
   expect(screen.getByRole('toolbar',{name:'Ações de local'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Containers'}));
   await screen.findByRole('table');
   expect(screen.getByRole('columnheader',{name:'Imagem'})).toBeTruthy();
-  expect(docker.mock.calls.every(([req])=>req.action==='containers')).toBe(true);
+  expect(docker.mock.calls.every(([req])=>['containers','machineServices'].includes(req.action))).toBe(true);
 });
 
 it('mostra estados traduzidos, filtra por nome e permite menu contextual e seleção múltipla no inventário',async()=>{
@@ -336,9 +336,11 @@ it('mostra estados traduzidos, filtra por nome e permite menu contextual e sele�
     [other,'db','postgres','exited','Exited','','','','bridge'],
     ['f'.repeat(64),'tarefa','nginx','paused','Paused','','','service','overlay'],
   ]:[]}}));
-  const db=await screen.findByRole('button',{name:'Máquina db — Desligada'});
-  const web=screen.getByRole('button',{name:'Máquina web — Em execução'});
-  expect(screen.getByRole('button',{name:'Máquina tarefa — Pausada'})).toBeTruthy();
+  const web=await screen.findByRole('button',{name:'Máquina web — Em execução'});
+  expect(screen.queryByRole('button',{name:'Máquina db — Desligada'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'＋ Adicionar existente'}));
+  const db=screen.getByRole('button',{name:'Máquina db — Desligada'});
+  expect(screen.queryByRole('button',{name:'Máquina tarefa — Pausada'})).toBeNull();
   fireEvent.click(db);
   expect(within(screen.getByRole('toolbar',{name:'Ações de db'})).getByRole('button',{name:'Iniciar'})).toBeTruthy();
   expect(within(screen.getByRole('toolbar',{name:'Ações de db'})).queryByRole('button',{name:'Arquivos'})).toBeNull();
@@ -353,4 +355,86 @@ it('mostra estados traduzidos, filtra por nome e permite menu contextual e sele�
   fireEvent.change(screen.getByRole('searchbox',{name:'Buscar máquina'}),{target:{value:'web'}});
   expect(screen.getByRole('button',{name:'Máquina web — Em execução'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Máquina db — Desligada'})).toBeNull();
+});
+
+it('agrupa tarefas Swarm, esconde histórico e mantém serviço fixado após escalar para zero e recriar tarefas',async()=>{
+  localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'machines'}));
+  const docker=setup();
+  let replicas=2, generation=0;
+  docker.mockImplementation(async ({action,spec})=>{
+    if(action==='servicePower'){replicas=spec?.desiredReplicas??replicas;generation++;}
+    const tasks=replicas?[
+      ['c'.repeat(64),'shop_web.1.'+generation,'nginx','running','Up','','','shop_web','public'],
+      ['d'.repeat(64),'shop_web.2.'+generation,'nginx','running','Up','','','shop_web','public'],
+    ]:[];
+    return {ok:true,data:{logs:'{}',rows:action==='machineServices'?[[serviceId,'shop_web','nginx','replicated',replicas+'/'+replicas,'']]:
+      action==='containers'?[...tasks,['e'.repeat(64),'shop_web.1.old','nginx','exited','Exited','','','shop_web','public'],
+        [id,'old-independent','nginx','exited','Exited','','','','bridge']]:[]}};
+  });
+  const machine=await screen.findByRole('button',{name:'Máquina shop_web — Em execução'});
+  expect(screen.queryByRole('button',{name:/Máquina shop_web\.1/})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Máquina old-independent — Desligada'})).toBeNull();
+  fireEvent.click(machine);
+  let toolbar=screen.getByRole('toolbar',{name:'Ações de shop_web'});
+  for(const name of ['Parar','Reiniciar','Arquivos','Redes','Backup','Fixar na lista'])expect(within(toolbar).getByRole('button',{name})).toBeTruthy();
+  fireEvent.click(within(toolbar).getByRole('button',{name:'Arquivos'}));
+  const chooser=screen.getByRole('dialog',{name:'Selecionar tarefa de shop_web'});
+  expect(within(chooser).getByRole('button',{name:'shop_web.1.0'})).toBeTruthy();
+  expect(within(chooser).getByRole('button',{name:'shop_web.2.0'})).toBeTruthy();
+  fireEvent.click(within(chooser).getByRole('button',{name:'Cancelar'}));
+  fireEvent.click(within(toolbar).getByRole('button',{name:'Fixar na lista'}));
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  fireEvent.click(within(toolbar).getByRole('button',{name:'Parar'}));
+  await screen.findByRole('button',{name:'Máquina shop_web — Desligada'});
+  expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:serviceId,action:'servicePower',spec:{name:'shop_web',power:'stop',expectedReplicas:2,desiredReplicas:0}});
+  toolbar=screen.getByRole('toolbar',{name:'Ações de shop_web'});
+  fireEvent.click(within(toolbar).getByRole('button',{name:'Iniciar'}));
+  await screen.findByRole('button',{name:'Máquina shop_web — Em execução'});
+  expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:serviceId,action:'servicePower',spec:{name:'shop_web',power:'start',expectedReplicas:0,desiredReplicas:2}});
+  expect(JSON.parse(localStorage.getItem('ivm.docker.machines.v1')!).ssh.pins[0].key).toBe('swarm:shop_web');
+  expect(docker.mock.calls.some(([r])=>r.action==='stop'||r.action==='start')).toBe(false);
+});
+
+it('fixa um container por nome, restaura a preferência, exibe ausentes e permite desafixar',async()=>{
+  localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'machines'}));
+  localStorage.setItem('ivm.docker.machines.v1',JSON.stringify({ssh:{pins:[{key:'container:db',name:'db',image:'postgres'},{key:'container:ausente',name:'ausente',image:'busybox'}],replicas:{}}}));
+  const docker=setup();
+  docker.mockImplementation(async ({action})=>({ok:true,data:{logs:'',rows:action==='containers'?[
+    ['d'.repeat(64),'db','postgres','exited','Exited','','','','bridge'],
+    ['e'.repeat(64),'old','nginx','exited','Exited','','','','bridge']]:[]}}));
+  const db=await screen.findByRole('button',{name:'Máquina db — Desligada'});
+  expect(screen.queryByRole('button',{name:'Máquina old — Desligada'})).toBeNull();
+  fireEvent.click(db);
+  expect(within(screen.getByRole('toolbar',{name:'Ações de db'})).getByRole('button',{name:'Iniciar'})).toBeTruthy();
+  const missing=screen.getByRole('button',{name:'Máquina ausente — Indisponível'});
+  fireEvent.click(missing);
+  const bar=screen.getByRole('toolbar',{name:'Ações de ausente'});
+  expect(within(bar).queryByRole('button',{name:'Iniciar'})).toBeNull();
+  fireEvent.click(within(bar).getByRole('button',{name:'Desafixar'}));
+  expect(screen.queryByRole('button',{name:'Máquina ausente — Indisponível'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'＋ Adicionar existente'}));
+  expect(screen.getByRole('button',{name:'Máquina old — Desligada'})).toBeTruthy();
+});
+
+it('encaminha redes e backup ao ID do serviço Swarm, nunca ao ID da tarefa',async()=>{
+  const dlg=HTMLDialogElement.prototype,open=dlg.showModal,close=dlg.close;
+  dlg.showModal=function(){this.setAttribute('open','');};dlg.close=function(){this.removeAttribute('open');};
+  try{
+    localStorage.setItem('ivm.docker.workspace',JSON.stringify({profileId:'ssh',page:'machines'}));
+    const docker=setup();
+    docker.mockImplementation(async ({action})=>({ok:true,data:{rows:action==='machineServices'?[[serviceId,'shop_web','nginx','replicated','1/1','']]:
+      action==='containers'?[[id,'shop_web.1.abc','nginx','running','Up','','','shop_web','public']]:[],
+      logs:action==='readNetworks'?JSON.stringify({revision:'r',networks:[]}): action==='backupService'?JSON.stringify({path:'/backup/s.tar.gz',sha256:'a'.repeat(64),size:100}):''}}));
+    fireEvent.click(await screen.findByRole('button',{name:'Máquina shop_web — Em execução'}));
+    fireEvent.click(within(screen.getByRole('toolbar',{name:'Ações de shop_web'})).getByRole('button',{name:'Redes'}));
+    await waitFor(()=>expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:serviceId,action:'readNetworks',spec:{name:'shop_web',networkTarget:'service'}}));
+    fireEvent.click(screen.getByRole('button',{name:'Fechar'}));
+    fireEvent.click(within(screen.getByRole('toolbar',{name:'Ações de shop_web'})).getByRole('button',{name:'Backup'}));
+    fireEvent.change(screen.getByLabelText('Destino'),{target:{value:'remote'}});
+    fireEvent.change(screen.getByLabelText('Pasta remota existente'),{target:{value:'/backup'}});
+    vi.spyOn(window,'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button',{name:'Gerar backup'}));
+    await screen.findByText('Backup verificado');
+    expect(docker).toHaveBeenCalledWith({profileId:'ssh',id:serviceId,action:'backupService',spec:{name:'shop_web',backupMode:'configuration',destinationType:'remote',destination:'/backup'}});
+  }finally{cleanup();dlg.showModal=open;dlg.close=close;}
 });

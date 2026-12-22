@@ -1,6 +1,6 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.6.3.29  
+**Versão de desenvolvimento:** 0.6.3.30  
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 
@@ -23,7 +23,9 @@ A disponibilidade de cada operação depende da plataforma, versão, permissões
 ### Docker
 
 - Inventário de containers, serviços Swarm, stacks, imagens, volumes e redes; criação e gerenciamento conforme as permissões do servidor.
-- Aba **Máquinas virtuais**: cada máquina representa um container Docker, não um hipervisor. Inventário simplificado com nomes e estados, painel da máquina selecionada, abas por nome, seleção múltipla, menu de contexto e ações individuais; a tabela técnica permanece na aba Containers. O último servidor conectado e a aba ativa são lembrados; a reconexão exige chave SSH confiável.
+- Aba **Máquinas virtuais**: cada máquina representa um container Docker, não um hipervisor. Inventário simplificado com nomes e estados, painel da máquina selecionada, abas por nome, seleção múltipla, menu de contexto e ações individuais; a tabela técnica permanece na aba Containers. Por padrão, o inventário mostra apenas máquinas em execução e fixadas. Use **Adicionar existente** para incluir uma máquina desligada e **Fixar na lista** para mantê-la; as preferências são independentes por perfil SSH e os nomes persistem após recriações. O último servidor conectado e a aba ativa são lembrados; a reconexão exige chave SSH confiável.
+- Serviços Swarm são agrupados pelo nome, não pelas tarefas antigas. Em um nó manager, a energia atua sobre as réplicas do serviço (parar = escalar para zero, iniciar = restaurar o número anterior, ou 1 se desconhecido; reiniciar = atualização forçada). O modo global não permite parar/iniciar por escala; o reinício é suportado. Arquivos são acessados nas réplicas locais, com escolha explícita quando há várias. Os controles administrativos exigem um manager. O inventário é atualizado em segundo plano a cada seis segundos quando nenhum diálogo/operação está ativo.
+- Backup Swarm: configuração do serviço e redes pode ser arquivada com o serviço ativo; o modo com imagem e dados exige Swarm de nó único, serviço replicado escalado para zero, tarefas encerradas, imagem presente localmente e volumes/binds locais suportados. Não inclui segredos/configs em si, camadas efêmeras das tarefas, YAML original da stack ou dados de outros nós. Os arquivos gerados são verificados e a restauração é manual.
 - Arquivos internos: navegação, upload, download, edição de texto, criação de diretórios e movimentação em containers em execução que disponham de `/bin/sh` e utilitários básicos (incluindo `stat`, `ln`, `mv` e `sha256sum`). Acesso usa o Docker local do servidor SSH, sem publicar sua API.
 - Gestão de redes: visualizar, conectar e desconectar containers e serviços Swarm de redes compatíveis. Alterações manuais de projetos Compose podem ser substituídas pela próxima implantação; tarefas Swarm devem ser gerenciadas pelo serviço.
 - Backup de container parado: arquivo `.tar.gz` com imagem Docker (incluindo a camada gravável), configuração, redes, manifesto e arquivos de volumes locais e bind mounts suportados. Containers que compartilham esses dados devem estar parados. Volumes de plugins/remotos, tmpfs e tarefas Swarm não são suportados por essa operação.
