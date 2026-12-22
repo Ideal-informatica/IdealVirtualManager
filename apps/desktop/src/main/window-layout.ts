@@ -13,8 +13,8 @@ export function applicationIcon() {
   return iconCandidates.find((candidate) => existsSync(candidate));
 }
 
-export function windowLayout(dataDir: string, editor = false) {
-  const windowStatePath = join(dataDir, editor ? 'editor-window-state.json' : 'window-state.json');
+export function windowLayout(dataDir: string, editor = false, dockerFiles = false) {
+  const windowStatePath = join(dataDir, dockerFiles ? 'docker-files-window-state.json' : editor ? 'editor-window-state.json' : 'window-state.json');
   const primary = screen.getPrimaryDisplay();
   const workAreas = [primary.workArea, ...screen.getAllDisplays().filter(d => d.id !== primary.id).map(d => d.workArea)];
   const defaultState = createDefaultWindowState(primary.workArea, editor ? { width: 1050, height: 720 } : undefined);

@@ -1,5 +1,6 @@
 import { runDocker } from '@ivm/ssh';
 import { saveDockerBackup } from './docker-backup';
+import type { DockerFilesWindow } from './docker-files-window';
 import type { EditorWindow } from './editor-window';
 import { createAvailabilityCheck } from './ssh-availability';
 import { IvmError } from '@ivm/core';
@@ -20,6 +21,7 @@ export interface IpcMainLike {
   on?(channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => void): void;
 }
 export interface IpcExtras {
+  dockerFiles?: Pick<DockerFilesWindow, 'open' | 'isOwner' | 'allows'>;
   editor?: Pick<EditorWindow, 'open' | 'checkSession'>;
   hub: ConsoleHub;
   ssh: SshService;
@@ -53,6 +55,7 @@ export function registerIpcHandlers(
     [IPC_CHANNELS.certificateTrust]: (p) => service.trustCertificate(p),
     [IPC_CHANNELS.consoleOpen]: (p, e) => need(extras).hub.openSession(need(e.sender), p),
     [IPC_CHANNELS.sshAvailability]: (id) => checkAvailability(need(extras).ssh.list(), id),
+    [IPC_CHANNELS.dockerFilesOpen]: (p, e) => need(need(extras).dockerFiles).open(need(e.sender), p),
     [IPC_CHANNELS.docker]: async payload => {
       const req = payload as Record<string, unknown>;
       if (!req || typeof req.profileId !== "string") throw new IvmError("VALIDATION", "Perfil SSH inválido.");
@@ -201,7 +204,7 @@ export function registerIpcHandlers(
 
   for (const [channel, route] of Object.entries(routes) as Array<[IpcChannel, (p: unknown, e: IpcEventLike) => unknown]>) {
     ipc.handle(channel, async (event, payload): Promise<IpcResult<unknown>> => {
-      if (!isTrusted(event.senderFrame?.url)) {
+      if (!isTrusted(event.senderFrame?.url) || (event.sender && extras?.dockerFiles?.isOwner(event.sender) && !extras.dockerFiles.allows(channel, payload))) {
         logger.warn('IPC recusado: remetente não confiável', { channel });
         return { ok: false, error: { code: 'PERMISSION', message: 'Origem não autorizada.' } };
       }
