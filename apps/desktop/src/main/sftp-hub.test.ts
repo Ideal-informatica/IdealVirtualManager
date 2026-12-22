@@ -245,3 +245,18 @@ it('protege sessões de armazenamento somente leitura no processo principal',asy
   expect(mkdir).not.toHaveBeenCalled();expect(save).not.toHaveBeenCalled();
   hub.close(owner,session.id);
 });
+
+it('encerra somente sessões do dono da janela e rejeita sessão cujo renderer foi destruído', async()=>{
+  const close=vi.fn();
+  const {hub,owner}=setup({close});
+  const other:SenderLike={send:()=>undefined};
+  const a=await hub.openSession(owner,{profileId:'p1'});
+  const b=await hub.openSession(other,{profileId:'p1'});
+  hub.closeOwner(owner);
+  expect(close).toHaveBeenCalledTimes(1);
+  await expect(hub.list(owner,a.id,'/home/admin')).rejects.toThrow(/Sessão SFTP inválida/);
+  await expect(hub.list(other,b.id,'/home/admin')).resolves.toEqual([]);
+  await expect(hub.openSession({send:()=>undefined,isDestroyed:()=>true},{profileId:'p1'})).rejects.toThrow(/Sessão encerrada/);
+  expect(close).toHaveBeenCalledTimes(2);
+  hub.closeAll();
+});

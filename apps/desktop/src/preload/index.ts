@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { FILE_ICON_CHANNEL, EDITOR_IPC, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
+import { FILE_ICON_CHANNEL, EDITOR_IPC, DOCKER_FILES_IPC, type DockerFilesApi, type DockerFilesTabRequest, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
 
 const invoke = <T>(channel: IpcChannel, payload?: unknown): Promise<IpcResult<T>> =>
   ipcRenderer.invoke(channel, payload) as Promise<IpcResult<T>>;
@@ -33,6 +33,7 @@ const mainApi: IvmApi = {
     return () => { ipcRenderer.removeListener(IPC_EVENTS.consoleData, data); ipcRenderer.removeListener(IPC_EVENTS.consoleState, state); };
   },
   checkSshAvailability: (id) => invoke(IPC_CHANNELS.sshAvailability, id),
+  openDockerFilesWindow: input => invoke(IPC_CHANNELS.dockerFilesOpen, input),
   docker: input => invoke(IPC_CHANNELS.docker, input),
   listSshProfiles: () => invoke(IPC_CHANNELS.sshProfilesList),
   createSshProfile: (req) => invoke(IPC_CHANNELS.sshProfileCreate, req),
@@ -109,5 +110,24 @@ const editor: EditorApi = {
   save: (id, text) => ipcRenderer.invoke(EDITOR_IPC.action, 'save', id, text),
   close: id => ipcRenderer.invoke(EDITOR_IPC.action, 'close', id),
 };
-const api = process.argv.includes('--ivm-editor') ? { editor } : mainApi;
+const dockerFiles: DockerFilesApi = {
+  subscribe: cb => {
+    const listener = (_: unknown, request: DockerFilesTabRequest) => cb(request);
+    ipcRenderer.on(DOCKER_FILES_IPC.open, listener);
+    ipcRenderer.send(DOCKER_FILES_IPC.ready);
+    return () => { ipcRenderer.removeListener(DOCKER_FILES_IPC.open, listener); };
+  },
+};
+// A janela de arquivos não recebe capacidades de administração de máquinas/SSH.
+const filesApi = {
+  dockerFiles, docker: mainApi.docker, fileIcon: mainApi.fileIcon, onEditorSaved: mainApi.onEditorSaved,
+  openSftp: mainApi.openSftp, listSftp: mainApi.listSftp, mkdirSftp: mainApi.mkdirSftp, renameSftp: mainApi.renameSftp,
+  moveSftp: mainApi.moveSftp, deleteSftp: mainApi.deleteSftp, uploadSftp: mainApi.uploadSftp,
+  uploadSftpDropped: mainApi.uploadSftpDropped, openSftpFile: mainApi.openSftpFile, prepareSftpDrag: mainApi.prepareSftpDrag,
+  previewSftpImage: mainApi.previewSftpImage, startSftpDrag: mainApi.startSftpDrag, onSftpDragError: mainApi.onSftpDragError,
+  onSftpDragDone: mainApi.onSftpDragDone, downloadSftp: mainApi.downloadSftp, downloadSftpMany: mainApi.downloadSftpMany,
+  closeSftp: mainApi.closeSftp, onSftpProgress: mainApi.onSftpProgress, readClipboard: mainApi.readClipboard,
+  writeClipboard: mainApi.writeClipboard,
+};
+const api = process.argv.includes('--ivm-editor') ? { editor } : process.argv.includes('--ivm-docker-files') ? filesApi : mainApi;
 contextBridge.exposeInMainWorld('ivm', api);

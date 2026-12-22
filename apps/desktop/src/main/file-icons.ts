@@ -16,12 +16,12 @@ async function lookup(extension: string) {
   }
 }
 
-export function registerFileIcons(win: BrowserWindow) {
+export function registerFileIcons(win: BrowserWindow, isFileOwner: (sender: Electron.WebContents) => boolean = () => false) {
   const cache = new Map<string, Promise<string | null>>();
   let queue = Promise.resolve();
   ipcMain.handle(FILE_ICON_CHANNEL, (event, ext: unknown) => {
-    if (process.platform !== 'win32' || event.sender !== win.webContents ||
-        event.senderFrame !== win.webContents.mainFrame || typeof ext !== 'string' ||
+    if (process.platform !== 'win32' || (event.sender !== win.webContents && !isFileOwner(event.sender)) ||
+        event.senderFrame !== event.sender.mainFrame || typeof ext !== 'string' ||
         !/^\.[a-z0-9]{1,16}$/.test(ext)) return null;
     const hit = cache.get(ext);
     if (hit) return hit;
