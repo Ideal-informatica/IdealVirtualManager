@@ -1,0 +1,100 @@
+name: Validate pinned machines and Swarm services
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
+      - name: Test real Swarm services and backup
+        shell: bash
+        run: |
+          set -eu
+          docker pull alpine:3.22
+          docker swarm init >/dev/null
+          docker volume create ivm-swarm-volume
+          docker network create --driver overlay ivm-swarm-net
+          docker service create --detach=true --no-resolve-image --replicas 2 --name ivm-web --network ivm-swarm-net --mount type=volume,source=ivm-swarm-volume,target=/data alpine:3.22 sleep 600
+          sudo env HOME="$RUNNER_TEMP/ivm-swarm-home" python3 - <<'PY'
+          import json,subprocess,tarfile,hashlib,io,time
+          from pathlib import Path
+          home=Path.home();home.mkdir(mode=0o700)
+          dest=home/'backups';dest.mkdir(mode=0o700)
+          code=Path('packages/ssh/src/docker-manage.ts').read_text().split(chr(96))[1]
+          def docker(*args):
+              return subprocess.check_output(['docker',*args],text=True).strip()
+          sid=docker('service','inspect','-f','{{.ID}}','ivm-web')
+          def call(action,spec,expected=0):
+              p=subprocess.run(['python3','-I','-c',code],input=json.dumps(dict(action=action,id=sid,spec=spec)),text=True,capture_output=True)
+              assert p.returncode==expected,(action,p.returncode,p.stderr,p.stdout)
+              print(action,expected,'OK',flush=True)
+              return json.loads(p.stdout) if expected==0 else None
+          def tasks():
+              return docker('ps','-q','--no-trunc','--filter','label=com.docker.swarm.service.id='+sid).splitlines()
+          def wait_running(n):
+              for i in range(60):
+                  ids=tasks()
+                  if len(ids)==n:return ids
+                  time.sleep(1)
+              raise AssertionError(('task count',n,tasks()))
+          ids=wait_running(2)
+          docker('exec',ids[0],'sh','-c','printf data > /data/proof.txt')
+          spec=dict(destinationType='remote',destination=str(dest),backupMode='configuration')
+          meta=call('backupService',spec)
+          path=Path(meta['path'])
+          assert hashlib.sha256(path.read_bytes()).hexdigest()==meta['sha256']
+          with tarfile.open(path) as f:
+              assert set(f.getnames())=={'service.json','networks.json','manifest.json'}
+              assert json.load(f.extractfile('service.json'))['ID']==sid
+          spec['backupMode']='data'
+          call('backupService',spec,89)
+          call('servicePower',dict(power='restart',expectedReplicas=2))
+          for i in range(60):
+              current=tasks()
+              if len(current)==2 and set(current).isdisjoint(ids):break
+              time.sleep(1)
+          else:raise AssertionError('rolling restart failed')
+          call('servicePower',dict(power='stop',expectedReplicas=2,desiredReplicas=0))
+          wait_running(0)
+          for i in range(60):
+              history=docker('service','ps','-q','--no-trunc',sid).splitlines()
+              status=json.loads(docker('inspect','--type','task',*history)) if history else []
+              if all(t['Status']['State'] in ('shutdown','complete','failed','rejected','remove') for t in status):break
+              time.sleep(1)
+          else:raise AssertionError('tasks did not terminate')
+          call('servicePower',dict(power='start',expectedReplicas=2,desiredReplicas=2),66)
+          meta=call('backupService',spec)
+          path=Path(meta['path'])
+          assert hashlib.sha256(path.read_bytes()).hexdigest()==meta['sha256']
+          with tarfile.open(path) as f:
+              assert {'image.tar','mount-000.tar','service.json','networks.json','manifest.json'}==set(f.getnames())
+              with tarfile.open(fileobj=io.BytesIO(f.extractfile('mount-000.tar').read())) as m:
+                  name=next(n for n in m.getnames() if n.endswith('/proof.txt'))
+                  assert m.extractfile(name).read()==b'data'
+          call('servicePower',dict(power='start',expectedReplicas=0,desiredReplicas=2))
+          wait_running(2)
+          print('Service control, stale state, configuration and data archive verified')
+          PY
+      - name: Verify manager inventory query against real Docker
+        shell: bash
+        run: |
+          cat > packages/ssh/src/docker-machine-live.test.ts <<'TS'
+          import { execFileSync } from 'node:child_process';
+          import { expect,it } from 'vitest';
+          import { dockerCommand,dockerRows } from './docker';
+          it('lists logical services from manager',()=>{
+            const rows=dockerRows(execFileSync('/bin/sh',['-c',dockerCommand('machineServices')],{encoding:'utf8'}));
+            expect(rows.find(r=>r[1]==='ivm-web')?.[0]).toMatch(/^[a-z0-9]{25}$/);
+            expect(rows.find(r=>r[1]==='ivm-web')?.[3]).toBe('replicated');
+          });
+          TS
+          pnpm exec vitest run packages/ssh/src/docker-machine-live.test.ts
