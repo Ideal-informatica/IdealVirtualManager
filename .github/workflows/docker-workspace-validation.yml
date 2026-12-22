@@ -1,0 +1,111 @@
+name: Docker workspace validation
+on: [push]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
+      - name: Real Docker networks and backup
+        shell: bash
+        run: |
+          set -eu
+          docker volume create ivm-volume
+          docker network create ivm-net
+          docker run -d --name ivm-files -v ivm-volume:/data alpine:3.22 sleep 600
+          docker exec ivm-files sh -c 'printf data > /data/proof.txt'
+          sudo env HOME="$RUNNER_TEMP/ivm-home" python3 - <<'PY'
+          import json,subprocess,tarfile,hashlib,io,os
+          from pathlib import Path
+          home=Path.home(); home.mkdir(mode=0o700)
+          b=home/'backups'; b.mkdir(mode=0o700)
+          code=Path('packages/ssh/src/docker-manage.ts').read_text().split(chr(96))[1]
+          def docker(*args):
+              return subprocess.check_output(['docker',*args],text=True).strip()
+          cid=docker('inspect','-f','{{.Id}}','ivm-files')
+          nid=docker('network','inspect','-f','{{.Id}}','ivm-net')
+          def call(action,key,spec,expect=0):
+              p=subprocess.run(['python3','-I','-c',code],input=json.dumps(dict(action=action,id=key,spec=spec)),text=True,capture_output=True)
+              assert p.returncode==expect,(action,p.returncode,p.stderr,p.stdout)
+              print(action,'OK',expect,flush=True)
+              return json.loads(p.stdout) if expect==0 else None
+          def read(k,kind):
+              return call('readNetworks',k,dict(networkTarget=kind))
+          def change(k,kind,n,attach):
+              state=read(k,kind)
+              call('connectNetwork' if attach else 'disconnectNetwork',k,dict(networkTarget=kind,networkId=n,revision=state['revision']))
+              assert next(row for row in read(k,kind)['networks'] if row['id']==n)['attached']==attach
+          change(cid,'container',nid,True)
+          change(cid,'container',nid,False)
+          if not docker('info','--format','{{.Swarm.LocalNodeState}}')=='active':
+              docker('swarm','init')
+          overlay=docker('network','create','--driver','overlay','ivm-overlay')
+          sid=docker('service','create','--name','ivm-service','--replicas','0','alpine:3.22','sleep','600')
+          change(sid,'service',overlay,True)
+          change(sid,'service',overlay,False)
+          docker('service','rm',sid)
+          spec=dict(destinationType='remote',destination=str(b))
+          call('backupHost','',spec,85)
+          call('backupContainer',cid,spec,81)
+          docker('stop','ivm-files')
+          backup=call('backupContainer',cid,spec)
+          path=Path(backup['path'])
+          assert hashlib.sha256(path.read_bytes()).hexdigest()==backup['sha256']
+          with tarfile.open(path) as f:
+              assert set(['image.tar','container.json','networks.json','manifest.json','mount-000.tar']).issubset(f.getnames())
+              with tarfile.open(fileobj=io.BytesIO(f.extractfile('mount-000.tar').read())) as m:
+                  proof=next(n for n in m.getnames() if n.endswith('/proof.txt'))
+                  assert m.extractfile(proof).read()==b'data'
+          print('Verified real container archive and data')
+          docker('start','ivm-files')
+          PY
+      - name: Real SSH container file operations
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/ivm-sshd"
+          d="$RUNNER_TEMP/ivm-sshd"
+          ssh-keygen -q -t ed25519 -N '' -f "$d/client"
+          ssh-keygen -q -t ed25519 -N '' -f "$d/host"
+          sudo mkdir -p /run/sshd
+          printf 'Port 22222\nListenAddress 127.0.0.1\nHostKey %s/host\nAuthorizedKeysFile %s/client.pub\nStrictModes no\nPasswordAuthentication no\nAllowUsers %s\nPidFile %s/pid\n' "$d" "$d" "$(id -un)" "$d" > "$d/config"
+          sudo /usr/sbin/sshd -f "$d/config"
+          export IVM_TEST_DIR="$d"
+          export IVM_TEST_USER="$(id -un)"
+          export IVM_TEST_ID="$(docker inspect -f '{{.Id}}' ivm-files)"
+          export IVM_TEST_PIN="$(ssh-keygen -lf "$d/host.pub" | awk '{print $2}')"
+          cat > packages/ssh/src/docker-live.test.ts <<'TS'
+          import { expect, it } from 'vitest';
+          import { readFile,writeFile } from 'node:fs/promises';
+          import { openDockerFiles } from './docker-files';
+          it('runs file operations over authenticated SSH and Docker',async()=>{
+            const dir=process.env.IVM_TEST_DIR!;
+            const files=await openDockerFiles({host:'127.0.0.1',port:22222,username:process.env.IVM_TEST_USER!,pin:process.env.IVM_TEST_PIN!,privateKey:await readFile(dir+'/client','utf8')},process.env.IVM_TEST_ID!);
+            try {
+              await files.mkdir('/tmp/ivm files');
+              const remote="/tmp/ivm files/a' b.txt";
+              await writeFile(dir+'/upload','hello\n');
+              await files.upload(dir+'/upload',remote);
+              expect((await files.list('/tmp/ivm files'))[0]?.name).toBe("a' b.txt");
+              const doc=await files.editText!(remote);
+              expect(doc.text).toBe('hello\n');
+              await doc.save('changed\n');
+              await files.download(remote,dir+'/download');
+              expect(await readFile(dir+'/download','utf8')).toBe('changed\n');
+              await files.rename(remote,'/tmp/ivm files/renamed.txt');
+              expect(await files.exists(remote)).toBe(false);
+              await files.remove('/tmp/ivm files/renamed.txt','file');
+              await files.remove('/tmp/ivm files','directory');
+            } finally {files.close();}
+          },30000);
+          TS
+          pnpm exec vitest run packages/ssh/src/docker-live.test.ts
