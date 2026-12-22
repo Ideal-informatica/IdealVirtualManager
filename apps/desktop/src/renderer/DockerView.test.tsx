@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { DockerRequest, SshProfileDTO } from '@ivm/shared';
+import type { DockerFilesTabRequest, DockerRequest, SshProfileDTO } from '@ivm/shared';
 import { afterEach, expect, it, vi } from 'vitest';
+import { DockerFilesWindow } from './views/DockerFilesWindow';
 import { DockerView } from './views/DockerView';
 import { dockerServerCatalogKey } from './views/docker-server-catalog';
 
@@ -531,33 +532,83 @@ it('abre volumes de máquinas desligadas, imagens e volumes independentes sem in
     docker.mockImplementation(async ({action})=>({ok:true,data:{logs:action==='inspectContainer'?JSON.stringify([{Id:id,Mounts:[{Type:'volume',Name:'dbdata',Destination:'/data',RW:true}]}]):'',
       rows:action==='containers'?[[id,'db','postgres','exited','Exited','','','','bridge']]:action==='images'?[['postgres','latest','sha256:'+id,'100 MB','']]:action==='volumes'?[['dbdata','local','local']]:[]}}));
     const openSftp=vi.fn(async()=>({ok:false as const,error:{message:'Sessão de teste',code:'VALIDATION'}}));
-    window.ivm={...window.ivm,openSftp} as typeof window.ivm;
+    let receive:(r:DockerFilesTabRequest)=>void=()=>undefined;
+    render(<DockerFilesWindow api={{subscribe:cb=>{receive=cb;return ()=>undefined;}}}/>);
+    const openDockerFilesWindow=vi.fn(async(request: {profileId:string;target:DockerFilesTabRequest['target']})=>{receive({server:profile,target:request.target});return {ok:true as const,data:null};});
+    window.ivm={...window.ivm,openSftp,openDockerFilesWindow} as typeof window.ivm;
     fireEvent.click(await screen.findByRole('button',{name:'＋ Adicionar existente'}));
     fireEvent.click(await screen.findByRole('button',{name:'Máquina db — Desligada'}));
     fireEvent.click(within(screen.getByRole('toolbar',{name:'Ações de db'})).getByRole('button',{name:'Arquivos'}));
-    const modal=screen.getByRole('dialog',{name:'Arquivos de db'});
+    const modal=screen.getByRole('region',{name:'Arquivos de db'});
     await within(modal).findByRole('option',{name:'/data · dbdata'});
     fireEvent.change(within(modal).getByLabelText('Origem dos arquivos'),{target:{value:'mount:/data'}});
     vi.spyOn(window,'confirm').mockReturnValue(true);
     fireEvent.click(within(modal).getByRole('button',{name:'Abrir arquivos'}));
     await waitFor(()=>expect(openSftp).toHaveBeenCalledWith({profileId:'ssh',dockerStorage:{kind:'containerMount',id,destination:'/data',writable:false,allowPull:true}}));
-    fireEvent.click(within(modal).getByRole('button',{name:'Fechar janela'}));
+    expect(openDockerFilesWindow).toHaveBeenCalledWith({profileId:'ssh',target:{id,name:'db',kind:'container',running:false}});
     fireEvent.click(screen.getByRole('button',{name:'Volumes'}));
     const volume=await screen.findByText('dbdata');
     fireEvent.contextMenu(volume.closest('tr')!);
     fireEvent.click(screen.getByRole('menuitem',{name:'Arquivos'}));
-    const vm=screen.getByRole('dialog',{name:'Arquivos de dbdata'});
+    const vm=screen.getByRole('region',{name:'Arquivos de dbdata'});
     fireEvent.click(within(vm).getByRole('checkbox',{name:'Permitir alterações no volume/pasta'}));
     fireEvent.click(within(vm).getByRole('button',{name:'Abrir arquivos'}));
     await waitFor(()=>expect(openSftp).toHaveBeenCalledWith({profileId:'ssh',dockerStorage:{kind:'volume',id:'dbdata',writable:true,allowPull:true}}));
-    fireEvent.click(within(vm).getByRole('button',{name:'Fechar janela'}));
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button',{name:'Imagens'}));
     const image=await screen.findByText('postgres');
     fireEvent.contextMenu(image.closest('tr')!);
     fireEvent.click(screen.getByRole('menuitem',{name:'Arquivos'}));
-    const im=screen.getByRole('dialog',{name:'Arquivos de postgres:latest'});
+    const im=screen.getByRole('region',{name:'Arquivos de postgres:latest'});
     fireEvent.click(within(im).getByRole('button',{name:'Abrir arquivos'}));
     await waitFor(()=>expect(openSftp).toHaveBeenCalledWith({profileId:'ssh',dockerStorage:{kind:'image',id:'sha256:'+id}}));
     expect(docker.mock.calls.some(([r])=>r.action==='start')).toBe(false);
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('tab',{name:/dbdata/}));
+    expect(screen.getByRole('region',{name:'Arquivos de dbdata'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Fechar aba dbdata'}));
+    await waitFor(()=>expect(screen.getAllByRole('tab')).toHaveLength(2));
   }finally{cleanup();dialog.showModal=open;dialog.close=close;}
+});
+
+it('mantém imagem e volume em sessões independentes, preservando a pasta e fechando somente a aba solicitada', async()=>{
+  let receive:(r:DockerFilesTabRequest)=>void=()=>undefined;
+  const api={subscribe:(cb:(r:DockerFilesTabRequest)=>void)=>{receive=cb;return ()=>undefined;}};
+  const file=(name:string,path:string,kind:'file'|'directory')=>({name,path,kind,size:0,permissions:'755',modifiedAt:null});
+  const closeSftp=vi.fn(async(_id:string)=>({ok:true as const,data:null}));
+  const listSftp=vi.fn(async({sessionId,path}:{sessionId:string;path:string})=>({ok:true as const,data:
+    sessionId==='vol'?path==='/'?[file('config','/config','directory')]:[file('settings.txt','/config/settings.txt','file')]:
+      [file('image.txt','/image.txt','file')]}));
+  const openSftp=vi.fn(async(req:import('@ivm/shared').SftpOpenRequest)=>({ok:true as const,data:{
+    id:req.dockerStorage?.kind==='volume'?'vol':'img',currentPath:'/',server:'Docker',readOnly:true}}));
+  const editor=vi.fn(async()=>({ok:true as const,data:{fileName:'settings.txt',opened:true,editor:true}}));
+  window.ivm={...original,openSftp,listSftp,closeSftp,openSftpFile:editor,
+    onSftpProgress:()=>()=>undefined,onSftpDragError:()=>()=>undefined,onSftpDragDone:()=>()=>undefined} as typeof window.ivm;
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  render(<DockerFilesWindow api={api}/>);
+  receive({server:profile,target:{id:'data',name:'Data',kind:'volume'}});
+  fireEvent.click(await screen.findByRole('button',{name:'Abrir arquivos'}));
+  const tree=await screen.findByRole('complementary',{name:'Pastas e arquivos'});
+  fireEvent.click(await within(tree).findByRole('button',{name:'config'}));
+  const settings=await within(tree).findByRole('button',{name:'settings.txt'}) as HTMLButtonElement;
+  await waitFor(()=>expect(settings.disabled).toBe(false));
+  fireEvent.click(settings);
+  await waitFor(()=>expect(editor).toHaveBeenCalledWith({sessionId:'vol',path:'/config/settings.txt'}));
+  receive({server:profile,target:{id:'sha256:'+id,name:'Image',kind:'image'}});
+  await screen.findByRole('tab',{name:/Image/});
+  fireEvent.click(screen.getByRole('button',{name:'Abrir arquivos'}));
+  await within(await screen.findByRole('complementary',{name:'Pastas e arquivos'})).findByRole('button',{name:'image.txt'});
+  expect(closeSftp).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('tab',{name:/Data/}));
+  expect(within(screen.getByRole('complementary',{name:'Pastas e arquivos'})).getByRole('button',{name:'settings.txt'})).toBeTruthy();
+  expect(openSftp).toHaveBeenCalledTimes(2);
+  await waitFor(()=>expect((screen.getByRole('button',{name:'Abrir arquivos'}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button',{name:'Fechar aba Image'}));
+  await waitFor(()=>expect(closeSftp).toHaveBeenCalledWith('img'));
+  expect(closeSftp).not.toHaveBeenCalledWith('vol');
+  expect(screen.getAllByRole('tab')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button',{name:'Ocultar navegação lateral'}));
+  expect(screen.queryByRole('complementary',{name:'Pastas e arquivos'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Mostrar navegação lateral'}));
+  expect(screen.getByRole('complementary',{name:'Pastas e arquivos'})).toBeTruthy();
 });

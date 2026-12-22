@@ -23,6 +23,7 @@ export const IPC_CHANNELS = {
   consoleOpen: 'ivm:console:open',
   sshAvailability: 'ivm:ssh:availability',
   docker: 'ivm:docker:request',
+  dockerFilesOpen: 'ivm:docker:files:open',
   sshProfilesList: 'ivm:ssh:list',
   sshProfileCreate: 'ivm:ssh:create',
   sshProfileUpdate: 'ivm:ssh:update',
@@ -121,6 +122,13 @@ export interface SftpDroppedUploadRequest { sessionId: string; path: string; fil
 export interface SftpOpenFileRequest { sessionId: string; path: string }
 export interface SftpOpenFileResultDTO { fileName: string; opened: boolean; editor?: boolean }
 export const FILE_ICON_CHANNEL = 'ivm:file-icon';
+export interface DockerFilesTarget { id: string; name: string; kind: 'container' | 'image' | 'service' | 'volume'; running?: boolean }
+export interface DockerFilesOpenRequest { profileId: string; target: DockerFilesTarget }
+export interface DockerFilesTabRequest { server: SshProfileDTO; target: DockerFilesTarget }
+export const DOCKER_FILES_IPC = { ready: 'ivm:docker:files:ready', open: 'ivm:docker:files:tab' } as const;
+export interface DockerFilesApi {
+  subscribe(cb: (request: DockerFilesTabRequest) => void): () => void;
+}
 export const EDITOR_IPC = {
   ready: 'ivm:editor:ready', open: 'ivm:editor:open', action: 'ivm:editor:action', saved: 'ivm:editor:saved',
 } as const;
@@ -244,6 +252,8 @@ export interface OperationResultDTO { state: TaskState; message: string }
 
 export interface IvmApi {
   editor?: EditorApi;
+  dockerFiles?: DockerFilesApi;
+  openDockerFilesWindow?(request: DockerFilesOpenRequest): Promise<IpcResult<null>>;
   fileIcon?(extension: string): Promise<string | null>;
   onEditorSaved?(cb: (session: string, path: string) => void): () => void;
   listConnections(): Promise<IpcResult<ConnectionDTO[]>>;

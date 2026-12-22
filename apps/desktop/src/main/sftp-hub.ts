@@ -64,6 +64,10 @@ export class SftpHub {
     const channel = storage ? await openDockerFiles(options, storage) : containerId === undefined ? await this.open(options) : await openDockerFiles(options, containerId);
     const title = storage ? plan.title + ' · ' + storage.kind + ' ' + storage.id.slice(0,32)
       : typeof containerId === 'string' ? plan.title + ' · container ' + containerId.slice(0,12) : plan.title;
+    if (owner.isDestroyed?.() || this.sessions.size >= MAX_SESSIONS) {
+      channel.close();
+      throw new ValidationError('Sessão encerrada ou limite de sessões atingido.');
+    }
     this.sessions.set(id, { channel, owner, title });
     this.logger.info('sessão SFTP aberta', { sessionId: id, host: plan.host, user: plan.username });
     return { id, currentPath: channel.home, server: title, ...(channel.readOnly?{readOnly:true}:{}) };
@@ -437,6 +441,9 @@ export class SftpHub {
     this.sessions.delete(id as string);
     for (const [key] of this.preparedDrags) if (key.startsWith(`${id as string}\0`)) this.preparedDrags.delete(key);
     session.channel.close();
+  }
+  closeOwner(owner: SenderLike): void {
+    for (const [id, session] of this.sessions) if (session.owner === owner) this.close(owner, id);
   }
   closeAll(): void {
     for (const [id, session] of this.sessions) { this.sessions.delete(id); session.channel.close(); }

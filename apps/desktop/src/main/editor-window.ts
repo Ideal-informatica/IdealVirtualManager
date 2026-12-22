@@ -8,16 +8,16 @@ import type { SenderLike } from './console-hub';
 import type { SftpHub } from './sftp-hub';
 import { buildWebPreferences } from './window-options';
 
-type OpenDocument = { dto: EditorDocument; save(text: string): Promise<void>; saving: boolean };
+type OpenDocument = { dto: EditorDocument; save(text: string): Promise<void>; saving: boolean; owner: SenderLike };
 
 export class EditorWindow {
   private window?: BrowserWindow;
   private ready = false;
   private closingMain = false;
   private readonly docs = new Map<string, OpenDocument>();
-  private readonly opening = new Set<string>();
+  private readonly opening = new Map<string, SenderLike>();
 
-  constructor(private readonly hub: SftpHub, private readonly main: BrowserWindow, private readonly dataDir: string, private readonly devUrl?: string) {
+  constructor(private readonly hub: SftpHub, private readonly main: BrowserWindow, private readonly dataDir: string, private readonly devUrl?: string, private readonly isFileOwner: (sender: SenderLike) => boolean = () => false) {
     ipcMain.on(EDITOR_IPC.ready, e => {
       if (!this.window || e.sender !== this.window.webContents || e.senderFrame !== e.sender.mainFrame) return;
       this.ready = true;
@@ -34,7 +34,7 @@ export class EditorWindow {
       try {
         await doc.save(text);
         doc.dto.text = text;
-        if (!this.main.isDestroyed()) this.main.webContents.send(EDITOR_IPC.saved, doc.dto.sessionId, doc.dto.path);
+        if (!doc.owner.isDestroyed?.()) doc.owner.send(EDITOR_IPC.saved, doc.dto.sessionId, doc.dto.path);
         return null;
       } catch (err) {
         return err instanceof ValidationError ? err.message : 'Falha ao salvar. Confira a sessão SFTP e as permissões do arquivo.';
@@ -101,14 +101,22 @@ export class EditorWindow {
 
   checkSession(id: unknown) {
     if ([...this.docs.values()].some(d => d.dto.sessionId === id) ||
-        [...this.opening].some(key => key.startsWith(String(id) + '\0'))) {
+        [...this.opening.keys()].some(key => key.startsWith(String(id) + '\0'))) {
       this.focus();
       throw new ValidationError('Feche as abas deste servidor no editor antes de encerrar a sessão SFTP.');
     }
   }
 
+  checkOwner(owner: SenderLike) {
+    if ([...this.docs.values()].some(d => d.owner === owner) || [...this.opening.values()].includes(owner)) {
+      this.focus();
+      return false;
+    }
+    return true;
+  }
+
   async open(owner: SenderLike, sessionId: unknown, path: unknown) {
-    if ((owner as unknown) !== this.main.webContents || typeof sessionId !== 'string' || typeof path !== 'string' ||
+    if (((owner as unknown) !== this.main.webContents && !this.isFileOwner(owner)) || typeof sessionId !== 'string' || typeof path !== 'string' ||
         !posix.isAbsolute(path) || path.includes('\0') || path.split('/').includes('..')) throw new ValidationError('Arquivo inválido.');
     const target = posix.normalize(path);
     const fileName = posix.basename(target);
@@ -119,13 +127,14 @@ export class EditorWindow {
       this.focus();
     } else if (!this.opening.has(key)) {
       if (this.docs.size + this.opening.size >= 32) throw new ValidationError('Feche uma aba do editor para abrir outro arquivo.');
-      this.opening.add(key);
+      this.opening.set(key, owner);
       try {
         const { server, document, readOnly } = await this.hub.editDocument(owner, sessionId, target);
         const dto: EditorDocument = { id: randomUUID(), sessionId, server, path: target, fileName,
           text: document.text, eol: document.eol, bom: document.bom, ...(readOnly?{readOnly:true}:{}) };
+        if (owner.isDestroyed?.()) throw new ValidationError('Sessão encerrada.');
         if (!this.window) this.create();
-        this.docs.set(dto.id, { dto, save: document.save, saving: false });
+        this.docs.set(dto.id, { dto, save: document.save, saving: false, owner });
         if (this.ready) { this.window?.webContents.send(EDITOR_IPC.open, dto); this.focus(); }
       } finally { this.opening.delete(key); }
     }
