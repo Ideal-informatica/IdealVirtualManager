@@ -25,6 +25,9 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     plugins: [react()],
-    build: { rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') } },
+    build: { rollupOptions: { input: {
+      index: resolve(__dirname, 'src/renderer/index.html'),
+      'docker-files': resolve(__dirname, 'src/renderer/docker-files.html'),
+    } } },
   },
 });

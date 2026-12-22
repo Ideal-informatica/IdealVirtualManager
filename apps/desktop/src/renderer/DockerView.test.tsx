@@ -612,3 +612,26 @@ it('mantém imagem e volume em sessões independentes, preservando a pasta e fec
   fireEvent.click(screen.getByRole('button',{name:'Mostrar navegação lateral'}));
   expect(screen.getByRole('complementary',{name:'Pastas e arquivos'})).toBeTruthy();
 });
+
+it('mostra imediatamente a aba e permite abrir outra enquanto a conexão Docker continua pendente', async()=>{
+  let receive:(r:DockerFilesTabRequest)=>void=()=>undefined;
+  const docker = vi.fn(()=>new Promise<never>(()=>undefined));
+  const openSftp = vi.fn(()=>new Promise<never>(()=>undefined));
+  window.ivm={...original,docker,openSftp} as typeof window.ivm;
+  render(<DockerFilesWindow api={{subscribe:cb=>{receive=cb;return ()=>undefined;}}}/>);
+  expect(screen.getByRole('status').textContent).toContain('Abrindo origem');
+  receive({server:profile,target:{id,name:'Servidor lento',kind:'container',running:true}});
+  const tab=await screen.findByRole('tab',{name:/Servidor lento/});
+  expect(tab.getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByText(/Consultando montagens/)).toBeTruthy();
+  expect(await screen.findByText(/Abrindo arquivos no Docker/)).toBeTruthy();
+  expect(openSftp).toHaveBeenCalledTimes(1);
+  expect(docker).toHaveBeenCalledTimes(1);
+  receive({server:profile,target:{id:'dados',name:'Dados',kind:'volume'}});
+  const other=await screen.findByRole('tab',{name:/Dados/});
+  expect(other.getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('button',{name:'Abrir arquivos'})).toBeTruthy();
+  expect(screen.getAllByRole('tab')).toHaveLength(2);
+  fireEvent.click(tab);
+  expect(screen.getByText(/Abrindo arquivos no Docker/)).toBeTruthy();
+});

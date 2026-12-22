@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { ValidationError } from '@ivm/core';
+import type { Logger } from '@ivm/security';
 import { DOCKER_FILES_IPC, IPC_CHANNELS, type DockerFilesTabRequest, type DockerFilesTarget, type SshProfileDTO } from '@ivm/shared';
 import type { SenderLike } from './console-hub';
 import type { SftpHub } from './sftp-hub';
@@ -25,15 +26,17 @@ const fileChannels = new Set<string>(Object.entries(IPC_CHANNELS)
 export class DockerFilesWindow {
   private window?: BrowserWindow;
   private ready = false;
+  private createdAt = 0;
   private closingMain = false;
   private pending: DockerFilesTabRequest[] = [];
   private readonly profiles = new Set<string>();
 
   constructor(private readonly hub: SftpHub, private readonly main: BrowserWindow, private readonly dataDir: string,
     private readonly list: () => SshProfileDTO[], private readonly canClose: (sender: SenderLike) => boolean,
-    private readonly devUrl?: string) {
+    private readonly devUrl?: string, private readonly logger?: Pick<Logger, 'info'>) {
     ipcMain.on(DOCKER_FILES_IPC.ready, e => {
       if (!this.isOwner(e.sender) || e.senderFrame !== e.sender.mainFrame) return;
+      if (!this.ready && this.createdAt) this.logger?.info('Interface de arquivos Docker pronta', { elapsedMs: Math.round(performance.now() - this.createdAt) });
       this.ready = true;
       for (const request of this.pending.splice(0)) e.sender.send(DOCKER_FILES_IPC.open, request);
     });
@@ -51,6 +54,7 @@ export class DockerFilesWindow {
   }
 
   private create() {
+    this.createdAt = performance.now();
     const { restored, track } = windowLayout(this.dataDir, false, true);
     const icon = applicationIcon();
     const win = new BrowserWindow({
@@ -78,13 +82,18 @@ export class DockerFilesWindow {
     });
     win.once('closed', () => {
       this.hub.closeOwner(owner as unknown as SenderLike);
-      this.window = undefined; this.ready = false; this.pending = []; this.profiles.clear();
+      this.window = undefined; this.ready = false; this.createdAt = 0; this.pending = []; this.profiles.clear();
       if (this.closingMain && !this.main.isDestroyed()) setImmediate(() => { if (!this.main.isDestroyed()) this.main.close(); });
       this.closingMain = false;
     });
-    win.once('ready-to-show', () => { if (restored.isMaximized) win.maximize(); win.show(); win.focus(); });
-    const loading = this.devUrl ? win.loadURL(this.devUrl + '#docker-files')
-      : win.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'docker-files' });
+    // Exibe a janela nativa imediatamente. A interface tem uma página de entrada própria,
+    // com feedback de carregamento; não aguarda o primeiro paint nem a conexão remota.
+    if (restored.isMaximized) win.maximize();
+    win.show();
+    win.focus();
+    this.logger?.info('Janela de arquivos Docker exibida', { elapsedMs: Math.round(performance.now() - this.createdAt) });
+    const loading = this.devUrl ? win.loadURL(new URL('docker-files.html', this.devUrl).href)
+      : win.loadFile(join(__dirname, '../renderer/docker-files.html'));
     void loading.catch(() => {
       if (!win.isDestroyed()) { dialog.showErrorBox('Arquivos Docker', 'Não foi possível carregar o gerenciador.'); win.destroy(); }
     });
@@ -106,7 +115,8 @@ export class DockerFilesWindow {
       this.pending.push(request);
     }
     if (win.isMinimized()) win.restore();
-    if (win.isVisible()) win.focus();
+    if (!win.isVisible()) win.show();
+    win.focus();
     return null;
   }
 

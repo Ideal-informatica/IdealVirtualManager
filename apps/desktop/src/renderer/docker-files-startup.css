@@ -1,0 +1,5 @@
+html, body, #root { margin: 0; width: 100%; height: 100%; background: #171d26; }
+.docker-files-startup { min-height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; color: #dce5ef; background: #171d26; font: 14px system-ui, sans-serif; }
+.docker-files-spinner { width: 18px; height: 18px; border: 2px solid #3d5366; border-top-color: #6ab4e4; border-radius: 50%; animation: docker-files-startup-spin .8s linear infinite; }
+@keyframes docker-files-startup-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .docker-files-spinner { animation: none; } }

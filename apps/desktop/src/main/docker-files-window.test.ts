@@ -4,20 +4,23 @@ import type { SenderLike } from './console-hub';
 
 const handlers = vi.hoisted(()=>new Map<string,(event:unknown)=>void>());
 const windows = vi.hoisted(()=>[] as Array<{
-  webContents: SenderLike & {mainFrame:object}; emit(name:string):boolean; destroy():void; options:unknown;
+  webContents: SenderLike & {mainFrame:object}; emit(name:string):boolean; destroy():void; options:unknown; calls:string[]; isVisible():boolean;
 }>);
 vi.mock('electron', async()=>{
   const {EventEmitter}=await import('node:events');
   class FakeWindow extends EventEmitter {
     webContents=Object.assign(new EventEmitter(),{send:vi.fn(),setWindowOpenHandler:vi.fn(),mainFrame:{}});
     dead=false;
+    visible=false;
+    calls:string[]=[];
     constructor(public options:unknown){super();windows.push(this);}
     isDestroyed(){return this.dead;}
     removeMenu(){}
-    isVisible(){return true;}
+    isVisible(){return this.visible;}
+    show(){this.visible=true;this.calls.push('show');}
     isMinimized(){return false;}
-    focus(){}
-    async loadFile(){}
+    focus(){this.calls.push('focus');}
+    loadFile(path:string){this.calls.push('load:'+path);return new Promise<void>(()=>undefined);}
     destroy(){this.dead=true;this.emit('closed');}
   }
   return {BrowserWindow:FakeWindow,ipcMain:{on:(channel:string,cb:(event:unknown)=>void)=>handlers.set(channel,cb)},dialog:{showMessageBox:vi.fn(),showErrorBox:vi.fn()}};
@@ -40,6 +43,11 @@ describe('janela independente de arquivos Docker',()=>{
     expect(windows).toHaveLength(1);
     const win=windows[0]!;
     expect(win.options).toMatchObject({show:false,webPreferences:{contextIsolation:true,sandbox:true,additionalArguments:['--ivm-docker-files']}});
+    // Nenhum evento ready-to-show, carregamento da página ou conexão Docker foi concluído.
+    expect(win.isVisible()).toBe(true);
+    expect(win.calls[0]).toBe('show');
+    expect(win.calls.find(call=>call.startsWith('load:'))).toMatch(/renderer[\\/]docker-files\.html$/);
+    expect(win.calls.filter(call=>call.startsWith('load:'))).toHaveLength(1);
     expect(hub.isOwner(win.webContents)).toBe(true);
     handlers.get(DOCKER_FILES_IPC.ready)!({sender:main.webContents,senderFrame:{}});
     expect(win.webContents.send).not.toHaveBeenCalled();
