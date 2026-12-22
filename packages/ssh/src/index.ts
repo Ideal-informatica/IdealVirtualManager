@@ -409,7 +409,7 @@ export function runDocker(o: SshSystemInfoOptions, action: unknown, id: unknown,
         else resolve({ rows: dockerRows(output), logs: '' });
       } catch (error) { reject(error); }
     };
-    const timer = setTimeout(() => finish(new TimeoutError('Tempo esgotado. Atualize a lista antes de repetir a operação.')), action === 'backupContainer' || action === 'backupHost' ? 7200000 : input ? 300000 : 45000);
+    const timer = setTimeout(() => finish(new TimeoutError('Tempo esgotado. Atualize a lista antes de repetir a operação.')), action === 'backupContainer' || action === 'backupHost' || action === 'backupService' ? 7200000 : input ? 300000 : 45000);
     client.on('error', (e: Error) => finish(mapError(e, o.host, o.port)));
     client.on('close', () => finish(new ProviderUnavailableError('Conexão Docker encerrada. Atualize a lista.')));
     client.on('keyboard-interactive', (_name, _instructions, _lang, prompts, callback) => callback(prompts.map(() => o.password ?? '')));

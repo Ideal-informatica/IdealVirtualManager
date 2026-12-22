@@ -7,14 +7,14 @@ import { ValidationError } from '@ivm/core';
 import type { DockerResult } from '@ivm/shared';
 
 interface BackupMetadata { path: string; sha256: string; size: number; kind: string }
-export async function saveDockerBackup(plan: SftpOptions, action: 'backupContainer' | 'backupHost', id: unknown, input: unknown,
+export async function saveDockerBackup(plan: SftpOptions, action: 'backupContainer' | 'backupHost' | 'backupService', id: unknown, input: unknown,
   choose: (name: string) => Promise<{ canceled: boolean; filePath?: string }>): Promise<DockerResult> {
   const spec = input as Record<string, unknown> | null | undefined;
   if (!spec || !['local','remote'].includes(String(spec.destinationType))) throw new ValidationError('Destino de backup inválido.');
   const local = spec.destinationType === 'local';
   let target: string | undefined;
   if (local) {
-    const selection = await choose('IVM-' + (action === 'backupHost' ? 'servidor' : 'container') + '-' + new Date().toISOString().replace(/[:.]/g,'-') + '.tar.gz');
+    const selection = await choose('IVM-' + (action === 'backupHost' ? 'servidor' : action === 'backupService' ? 'servico' : 'container') + '-' + new Date().toISOString().replace(/[:.]/g,'-') + '.tar.gz');
     if (selection.canceled || !selection.filePath) return { rows: [], logs: JSON.stringify({ canceled: true }) };
     target = selection.filePath;
     try { await access(target); throw new ValidationError('Escolha um novo arquivo para não substituir um backup existente.'); }
@@ -24,7 +24,7 @@ export async function saveDockerBackup(plan: SftpOptions, action: 'backupContain
   const result = await runDocker(plan,action,id,undefined,spec);
   if (!local || !target) return result;
   const metadata = JSON.parse(result.logs) as BackupMetadata;
-  if (!metadata.path.startsWith('/') || !/^IVM-(?:container|servidor)-[a-zA-Z0-9_.-]+\.tar\.gz$/.test(posix.basename(metadata.path)) ||
+  if (!metadata.path.startsWith('/') || !/^IVM-(?:container|servidor|servico)-[a-zA-Z0-9_.-]+\.tar\.gz$/.test(posix.basename(metadata.path)) ||
       !/^[a-f0-9]{64}$/.test(metadata.sha256) || !Number.isSafeInteger(metadata.size) || metadata.size < 1) {
     throw new ValidationError('Resultado de backup inválido.');
   }

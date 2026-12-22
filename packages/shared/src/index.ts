@@ -66,16 +66,17 @@ export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id
 export type SshAvailability = 'online' | 'offline' | 'unknown';
 export type DockerList = 'containers' | 'images' | 'volumes' | 'networks' | 'services' | 'stacks';
 export type DockerAction = 'start' | 'stop' | 'restart';
-export type DockerManage = 'create' | 'edit' | 'remove' | 'readContainer' | 'deploy' | 'readProject' | 'loadProjectFile' | 'pull' | 'volume' | 'network' | 'readNetworks' | 'connectNetwork' | 'disconnectNetwork' | 'backupContainer' | 'backupHost';
+export type DockerManage = 'create' | 'edit' | 'remove' | 'readContainer' | 'deploy' | 'readProject' | 'loadProjectFile' | 'pull' | 'volume' | 'network' | 'readNetworks' | 'connectNetwork' | 'disconnectNetwork' | 'backupContainer' | 'backupHost' | 'backupService' | 'servicePower';
 export interface DockerSpec {
   name: string; kind?: 'compose' | 'stack'; yaml?: string; revision?: string; managed?: boolean;
   importRequired?: boolean; sourceCandidates?: string[]; sourcePath?: string; sourceHash?: string;
   image?: string; restart?: string; ports?: string; volumes?: string; env?: string; network?: string;
+  backupMode?: 'configuration' | 'data'; power?: 'start'|'stop'|'restart'; expectedReplicas?: number; desiredReplicas?: number;
   networkId?: string; networkTarget?: 'container' | 'service'; destination?: string; destinationType?: 'local' | 'remote';
 }
 export type DockerResourceAction = 'inspectContainer' | 'inspectService' | 'inspectImage' | 'inspectVolume' | 'inspectNetwork'
   | 'removeImage' | 'removeVolume' | 'removeNetwork';
-export interface DockerRequest { profileId: string; action: DockerList | DockerAction | 'logs' | 'serviceLogs' | 'scale' | DockerManage | DockerResourceAction; spec?: DockerSpec; id?: string; replicas?: number }
+export interface DockerRequest { profileId: string; action: DockerList | DockerAction | 'machineServices' | 'logs' | 'serviceLogs' | 'scale' | DockerManage | DockerResourceAction; spec?: DockerSpec; id?: string; replicas?: number }
 export interface DockerResult { rows: string[][]; logs: string }
 export interface SshProfileDTO {
   id: string; name: string; host: string; port: number; username: string; authType: 'password' | 'key';

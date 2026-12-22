@@ -14,6 +14,11 @@ const queries = {
 
 export function dockerCommand(action: unknown, id?: unknown, replicas?: unknown) {
   if (typeof action !== 'string') throw new ValidationError('Operação Docker inválida.');
+  if (action === 'machineServices') {
+    // Só managers podem listar serviços; hosts comuns e workers retornam lista vazia.
+    return "manager=$(" + cli + "info --format '{{.Swarm.ControlAvailable}}') || exit 1; if [ \"$manager\" = true ]; then " +
+      cli + 'service ls --no-trunc' + fields(['.ID','.Name','.Image','.Mode','.Replicas','.Ports']) + '; fi';
+  }
   if (Object.hasOwn(queries, action)) return cli + queries[action as keyof typeof queries];
   const resources = {
     inspectContainer: ['container inspect', /^[a-f0-9]{64}$/],

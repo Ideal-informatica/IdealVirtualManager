@@ -57,7 +57,7 @@ export function registerIpcHandlers(
       const req = payload as Record<string, unknown>;
       if (!req || typeof req.profileId !== "string") throw new IvmError("VALIDATION", "Perfil SSH inválido.");
       const plan = await need(extras).ssh.prepareSystemInfo({ profileId: req.profileId });
-      if (req.action === 'backupContainer' || req.action === 'backupHost')
+      if (req.action === 'backupContainer' || req.action === 'backupHost' || req.action === 'backupService')
         return saveDockerBackup(plan, req.action, req.id, req.spec, need(extras).dialogs.chooseDownloadPath);
       return runDocker(plan, req.action, req.id, req.replicas, req.spec);
     },
