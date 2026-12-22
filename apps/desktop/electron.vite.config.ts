@@ -12,7 +12,7 @@ export default defineConfig({
       rollupOptions: {
         // Dependência nativa opcional do ssh2; não deve ser resolvida pelo bundler.
         external: ['cpu-features'],
-        input: { index: resolve(__dirname, 'src/main/index.ts') },
+        input: { index: resolve(__dirname, 'src/main/index.ts'), 'docker-files-probe': resolve(__dirname, 'src/main/docker-files-probe.ts') },
       },
     },
   },
