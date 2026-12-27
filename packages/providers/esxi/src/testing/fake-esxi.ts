@@ -154,6 +154,12 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       case 'RetrieveServiceContent':
         return { status: 200, xml: wrap(`<RetrieveServiceContentResponse xmlns="urn:vim25"><returnval><rootFolder type="Folder">ha-folder-root</rootFolder><propertyCollector type="PropertyCollector">ha-property-collector</propertyCollector><viewManager type="ViewManager">ViewManager</viewManager><about><name>VMware ESXi</name><fullName>VMware ESXi ${apiVersion}.0 build-4564106</fullName><vendor>VMware, Inc.</vendor><version>${apiVersion}.0</version><build>4564106</build><apiType>HostAgent</apiType><apiVersion>${apiVersion}</apiVersion></about><sessionManager type="SessionManager">ha-sessionmgr</sessionManager><fileManager type="FileManager">ha-filemanager</fileManager><ovfManager type="OvfManager">ha-ovfmanager</ovfManager></returnval></RetrieveServiceContentResponse>`) };
       case 'SearchDatastore_Task': {
+        // Reproduz a validação SOAP do ESXi 6.5: todos os flags são exigidos em details.
+        const details=argId(/<details>([\s\S]*?)<\/details>/);
+        for(const flag of ['fileType','fileSize','modification','fileOwner']){
+          if(!new RegExp('<'+flag+'>(true|false|0|1)</'+flag+'>').test(details))
+            return {status:500,xml:fault('Required property '+flag+' is missing from data object of type FileQueryFlags','InvalidRequest')};
+        }
         const path=unesc(argId(/<datastorePath>([^<]*)<\/datastorePath>/)).replace(/^\[datastore1\]\s*/,'').replace(/\/$/,'');
         if(!datastoreFolders.has(path))return {status:500,xml:fault('Folder missing','FileNotFound')};
         const prefix=path?path+'/':'';

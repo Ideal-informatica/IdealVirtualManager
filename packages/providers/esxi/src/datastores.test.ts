@@ -22,6 +22,20 @@ const options=(name:string)=>({name,datastoreId:'c1:datastore-1',provisioning:'t
 beforeAll(async()=>{fake=await startFakeEsxi();temp=await mkdtemp(join(tmpdir(),'ivm-datastore-tests-'));});
 afterAll(async()=>{await fake.close();await rm(temp,{recursive:true,force:true});});
 
+it('ESXi 6.5 exige fileOwner em FileQueryFlags e aceita a consulta completa do explorador',async()=>{
+  const client=new VimClient({host:fake.host,port:fake.port,pin:fake.fingerprint});
+  await client.login(fake.user,fake.password);
+  try{
+    await expect(client.call('SearchDatastore_Task','HostDatastoreBrowser','browser-1',
+      '<datastorePath>[datastore1]</datastorePath><searchSpec><details><fileType>true</fileType><fileSize>true</fileSize><modification>true</modification></details></searchSpec>')).rejects.toThrow(/Required property fileOwner/);
+  }finally{await client.logout();}
+  const p=make();await p.connect();
+  try{
+    expect(await p.datastores.browse('c1:datastore-1','')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup',kind:'directory'})]));
+    expect(await p.datastores.browse('c1:datastore-1','backup')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup.vmx',kind:'file'})]));
+  }finally{await p.disconnect();}
+});
+
 it('lista pastas, tamanho e espaço, cria diretório, envia/baixa via HTTPS autenticado sem sobrescrever',async()=>{
   const p=make();await p.connect();
   expect(await p.datastores.listStores()).toEqual([{id:'c1:datastore-1',name:'datastore1',accessible:true,capacity:500*1024**3,freeSpace:200*1024**3}]);

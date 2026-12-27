@@ -61,8 +61,9 @@ export class EsxiDatastoreBrowser {
     }
   }
   private async entries(store:Store,path:string):Promise<DatastoreEntry[]>{
+    // ESXi 6.5 exige também fileOwner na serialização de FileQueryFlags, mesmo quando false.
     const result=await this.task('SearchDatastore_Task','HostDatastoreBrowser',store.browser,
-      '<datastorePath>'+esc(this.qualified(store,path))+'</datastorePath><searchSpec><details><fileType>true</fileType><fileSize>true</fileSize><modification>true</modification></details><sortFoldersFirst>true</sortFoldersFirst></searchSpec>');
+      '<datastorePath>'+esc(this.qualified(store,path))+'</datastorePath><searchSpec><details><fileType>true</fileType><fileSize>true</fileSize><modification>true</modification><fileOwner>false</fileOwner></details><sortFoldersFirst>true</sortFoldersFirst></searchSpec>');
     return asArray(get(result,'file')).flatMap(f=>{
       const raw=str(f,'path');if(!raw)return [];
       const folder=String(get(f,'@_type')??'').endsWith('FolderFileInfo');
