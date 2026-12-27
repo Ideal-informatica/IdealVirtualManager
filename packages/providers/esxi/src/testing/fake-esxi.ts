@@ -182,8 +182,17 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         registeredPaths.set(id,path);
         return {status:200,xml:task()};
       }
-      case 'CreateImportSpec':
+      case 'CreateImportSpec': {
+        // CommonParams precede os campos específicos; ambos os valores podem ser vazios.
+        const cisp=argId(/<cisp>([\s\S]*?)<\/cisp>/);
+        for(const field of ['locale','deploymentOption','entityName']){
+          if(!new RegExp('<'+field+'>[^<]*</'+field+'>|<'+field+'\\s*/>').test(cisp))
+            return {status:500,xml:fault('Required property '+field+' is missing from data object of type OvfCreateImportSpecParams','InvalidRequest')};
+        }
+        if(!/^<locale(?:>[^<]*<\/locale>|\s*\/>)<deploymentOption(?:>[^<]*<\/deploymentOption>|\s*\/>)/.test(cisp))
+          return {status:500,xml:fault('Invalid CommonParams order','InvalidRequest')};
         return {status:200,xml:wrap('<CreateImportSpecResponse xmlns="urn:vim25"><returnval><importSpec xsi:type="VirtualMachineImportSpec"><configSpec><name>imported</name></configSpec></importSpec><fileItem><deviceId>disk-1</deviceId><path>disk.vmdk</path><size>4</size><create>false</create></fileItem></returnval></CreateImportSpecResponse>')};
+      }
       case 'ImportVApp':
         if(!body.includes('<spec xsi:type="VirtualMachineImportSpec"')||!body.includes('<host type="HostSystem">ha-host</host>'))return {status:500,xml:fault('Invalid import spec','InvalidArgument')};
         return {status:200,xml:wrap('<ImportVAppResponse xmlns="urn:vim25"><returnval type="HttpNfcLease">lease-1</returnval></ImportVAppResponse>')};

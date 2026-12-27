@@ -4,6 +4,8 @@ import type { ConnectionInventoryDTO, InventoryDTO, VmDTO } from '@ivm/shared';
 import { Empty, StatusBadge } from '../components';
 import { CAPABILITY_LABELS, KIND_LABELS, POWER_LABELS, capabilityText } from '../labels';
 import type { VmActions } from '../vmActions';
+import { compareVmNames } from '../vm-order';
+import { DatastoreCatalog } from './DatastoreCatalog';
 
 interface Props {
   data: InventoryDTO | null;
@@ -11,18 +13,19 @@ interface Props {
   connectionId: string | null;
   actions: VmActions;
   onOpenVm: (connectionId: string, vmId: string) => void;
-  onDatastores?: (id:string)=>void;
+  serverTab?: 'vms'|'datastores';
+  onServerTab?: (tab:'vms'|'datastores')=>void;
   onContext: (e: MouseEvent, entry: ConnectionInventoryDTO, vm: VmDTO) => void;
 }
 
-export function InventoryView({ data, connectionId, actions, onOpenVm, onContext, onDatastores }: Props) {
+export function InventoryView({ data, connectionId, actions, onOpenVm, onContext, serverTab='vms', onServerTab }: Props) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const entries = useMemo(() => (data?.connections ?? []).filter((c) => !connectionId || c.connection.id === connectionId), [data, connectionId]);
   const rows = useMemo(() => entries.flatMap((entry) =>
     entry.hosts.flatMap((h) => h.vms.map((vm) => ({ entry, host: h, vm })))
       .filter(({ vm, host }) => !q || [vm.name, vm.id, host.name, vm.ipAddress ?? '', POWER_LABELS[vm.powerState]]
-        .some((s) => s.toLowerCase().includes(q)))), [entries, q]);
+        .some((s) => s.toLowerCase().includes(q)))).sort((a,b)=>compareVmNames(a.vm,b.vm)), [entries, q]);
 
   if (!data || entries.length === 0) return <Empty title="Inventário vazio">Cadastre uma conexão para listar as máquinas virtuais.</Empty>;
   const server = connectionId ? entries[0]!.connection : null;
@@ -35,7 +38,11 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
           {PLATFORM_LABELS[server.platform]} · {server.host}:{server.port} · <StatusBadge status={server.status} /> · {rows.length} máquina(s) virtual(is)
         </p>
       )}
-      {server?.platform==='esxi'&&<div className="row-actions"><button onClick={()=>onDatastores?.(server.id)}>Explorar datastores / Implantar VM</button></div>}
+      {server?.platform==='esxi'&&<nav className="tabs" aria-label="Recursos do servidor ESXi">
+        <button className={serverTab==='vms'?'active':''} aria-pressed={serverTab==='vms'} onClick={()=>onServerTab?.('vms')}>Máquinas virtuais</button>
+        <button className={serverTab==='datastores'?'active':''} aria-pressed={serverTab==='datastores'} onClick={()=>onServerTab?.('datastores')}>Datastores</button>
+      </nav>}
+      {server?.platform==='esxi'&&serverTab==='datastores'?<DatastoreCatalog key={server.id} connection={server}/>:<>
       {entries.map((e) => e.error && <p key={e.connection.id} role="alert" className="error-text">{e.connection.name}: {e.error}</p>)}
       <input type="search" placeholder="Buscar por nome, ID, host, IP ou estado" aria-label="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
       <table>
@@ -67,6 +74,7 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
           )}
         </details>
       ))}
+      </>}
     </section>
   );
 }

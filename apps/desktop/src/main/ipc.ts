@@ -2,6 +2,7 @@ import { runDocker } from '@ivm/ssh';
 import { createEsxiDatastoreHandler } from './esxi-datastore';
 import { saveDockerBackup } from './docker-backup';
 import type { DockerFilesWindow } from './docker-files-window';
+import type { EsxiDatastoreWindows } from './esxi-datastore-window';
 import type { EditorWindow } from './editor-window';
 import { createAvailabilityCheck } from './ssh-availability';
 import { IvmError } from '@ivm/core';
@@ -23,6 +24,7 @@ export interface IpcMainLike {
 }
 export interface IpcExtras {
   dockerFiles?: Pick<DockerFilesWindow, 'open' | 'isOwner' | 'allows'>;
+  esxiDatastoreWindows?: Pick<EsxiDatastoreWindows, 'open' | 'isOwner' | 'allows' | 'context' | 'run'>;
   editor?: Pick<EditorWindow, 'open' | 'checkSession'>;
   hub: ConsoleHub;
   ssh: SshService;
@@ -193,7 +195,12 @@ export function registerIpcHandlers(
       await need(extras).clipboard.write(p);
       return null;
     },
-    [IPC_CHANNELS.esxiDatastore]: (p,e) => datastore(need(e.sender),p),
+    [IPC_CHANNELS.esxiDatastoreWindowOpen]: (p,e) => need(need(extras).esxiDatastoreWindows).open(need(e.sender),p),
+    [IPC_CHANNELS.esxiDatastoreWindowContext]: (_p,e) => need(need(extras).esxiDatastoreWindows).context(need(e.sender)),
+    [IPC_CHANNELS.esxiDatastore]: (p,e) => {
+      const sender=need(e.sender);
+      return extras?.esxiDatastoreWindows ? extras.esxiDatastoreWindows.run(sender,p,()=>datastore(sender,p)) : datastore(sender,p);
+    },
     [IPC_CHANNELS.vmPower]: (p) => service.powerAction(p),
     [IPC_CHANNELS.vmDetails]: (p) => service.getVmDetails(p),
     [IPC_CHANNELS.vmDeviceOptions]: (p) => service.getVmDeviceOptions(p),
@@ -207,7 +214,8 @@ export function registerIpcHandlers(
 
   for (const [channel, route] of Object.entries(routes) as Array<[IpcChannel, (p: unknown, e: IpcEventLike) => unknown]>) {
     ipc.handle(channel, async (event, payload): Promise<IpcResult<unknown>> => {
-      if (!isTrusted(event.senderFrame?.url) || (event.sender && extras?.dockerFiles?.isOwner(event.sender) && !extras.dockerFiles.allows(channel, payload))) {
+      if (!isTrusted(event.senderFrame?.url) || (event.sender && extras?.dockerFiles?.isOwner(event.sender) && !extras.dockerFiles.allows(channel, payload)) ||
+        (event.sender && extras?.esxiDatastoreWindows?.isOwner(event.sender) && !extras.esxiDatastoreWindows.allows(event.sender,channel,payload))) {
         logger.warn('IPC recusado: remetente não confiável', { channel });
         return { ok: false, error: { code: 'PERMISSION', message: 'Origem não autorizada.' } };
       }

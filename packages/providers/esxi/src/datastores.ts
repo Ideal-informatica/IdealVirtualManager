@@ -226,7 +226,7 @@ export class EsxiDatastoreBrowser {
     const target=await this.vmTarget(),c=await this.direct();
     const result=await this.client.callFull('CreateImportSpec','OvfManager',requireMoid(c.ovfManager,'o gerenciador OVF'),
       '<ovfDescriptor>'+esc(xml)+'</ovfDescriptor><resourcePool type="ResourcePool">'+esc(target.pool)+'</resourcePool><datastore type="Datastore">'+esc(store.moid)+'</datastore>'+
-      '<cisp><entityName>'+esc(vmName(options.name))+'</entityName><hostSystem type="HostSystem">'+esc(target.host)+'</hostSystem>'+networkXml+'<diskProvisioning>'+options.provisioning+'</diskProvisioning></cisp>');
+      '<cisp><locale></locale><deploymentOption></deploymentOption><entityName>'+esc(vmName(options.name))+'</entityName><hostSystem type="HostSystem">'+esc(target.host)+'</hostSystem>'+networkXml+'<diskProvisioning>'+options.provisioning+'</diskProvisioning></cisp>');
     const rv=get(result.result,'returnval');
     const errors=asArray(get(rv,'error'));if(errors.length)throw new ValidationError('ESXi recusou o OVF: '+errors.map(e=>str(e,'localizedMessage')??'erro de compatibilidade').join('; '));
     const warnings=asArray(get(rv,'warning')).map(w=>str(w,'localizedMessage')??'Aviso de compatibilidade OVF.');

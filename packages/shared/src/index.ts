@@ -13,6 +13,8 @@ export const IPC_CHANNELS = {
   certificateTrust: 'ivm:certificate:trust',
   vmPower: 'ivm:vm:power',
   esxiDatastore: 'ivm:esxi:datastore',
+  esxiDatastoreWindowOpen: 'ivm:esxi:datastore:window:open',
+  esxiDatastoreWindowContext: 'ivm:esxi:datastore:window:context',
   snapshotsList: 'ivm:snapshots:list',
   snapshotsCreate: 'ivm:snapshots:create',
   snapshotsRevert: 'ivm:snapshots:revert',
@@ -61,7 +63,7 @@ export const IPC_SEND = {
   sshWrite: 'ivm:ssh:write', sshResize: 'ivm:ssh:resize', sshClose: 'ivm:ssh:close',
   sftpDragOut: 'ivm:sftp:dragOut',
 } as const;
-export const IPC_EVENTS = { esxiDatastoreProgress: 'ivm:esxi:datastore:progress', consoleData: 'ivm:console:data', consoleState: 'ivm:console:state', sshData: 'ivm:ssh:data', sshState: 'ivm:ssh:state', sftpProgress: 'ivm:sftp:progress', sftpDragError: 'ivm:sftp:dragError', sftpDragDone: 'ivm:sftp:dragDone' } as const;
+export const IPC_EVENTS = { esxiInventoryChanged: 'ivm:esxi:inventory:changed', esxiDatastoreProgress: 'ivm:esxi:datastore:progress', consoleData: 'ivm:console:data', consoleState: 'ivm:console:state', sshData: 'ivm:ssh:data', sshState: 'ivm:ssh:state', sftpProgress: 'ivm:sftp:progress', sftpDragError: 'ivm:sftp:dragError', sftpDragDone: 'ivm:sftp:dragDone' } as const;
 export interface ConsoleOpenDTO { id: string; viewOnly: boolean; title: string }
 export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id: string; type: 'closed'; reason: string };
 
@@ -259,6 +261,8 @@ export type EsxiDatastoreRequest =
 export interface EsxiPackageSelection extends VmPackageInfo { token:string; origin:'local'|'datastore'; datastoreId?:string; path?:string }
 export type EsxiDatastoreResponse=EsxiDatastore[]|DatastoreEntry[]|Network[]|EsxiPackageSelection|EsxiDeploymentResult|null;
 export interface EsxiDatastoreProgress extends DatastoreProgress { connectionId:string }
+export interface EsxiDatastoreWindowRequest { connectionId: string; datastoreId: string }
+export interface EsxiDatastoreWindowContext { connection: ConnectionDTO; datastore: EsxiDatastore; stores: EsxiDatastore[] }
 
 export interface IvmApi {
   editor?: EditorApi;
@@ -267,6 +271,9 @@ export interface IvmApi {
   fileIcon?(extension: string): Promise<string | null>;
   onEditorSaved?(cb: (session: string, path: string) => void): () => void;
   esxiDatastore?(input:EsxiDatastoreRequest):Promise<IpcResult<EsxiDatastoreResponse>>;
+  openEsxiDatastoreWindow?(input:EsxiDatastoreWindowRequest):Promise<IpcResult<null>>;
+  getEsxiDatastoreWindowContext?():Promise<IpcResult<EsxiDatastoreWindowContext>>;
+  onEsxiInventoryChanged?(cb:()=>void):()=>void;
   onEsxiDatastoreProgress?(cb:(progress:EsxiDatastoreProgress)=>void):()=>void;
   listConnections(): Promise<IpcResult<ConnectionDTO[]>>;
   createConnection(req: CreateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;

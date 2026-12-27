@@ -632,7 +632,7 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText('Nenhuma conexão cadastrada')).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Navegação principal' });
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Painel', 'Inventário', 'Datastores', 'Docker', 'Conexões']);
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Painel', 'Inventário', 'Docker', 'Conexões']);
     expect(screen.queryByRole('note')).toBeNull(); // sem conexões simuladas, sem aviso de demonstração
   });
 
@@ -802,6 +802,31 @@ describe('App', () => {
       expect(screen.getByRole('heading', { name: 'ESXi Lab' })).toBeTruthy(); // a tela continua
       await user.click(within(tree).getByRole('button', { name: 'Expandir ESXi Lab' }));
       expect(within(tree).getByRole('button', { name: 'lab-dc01' })).toBeTruthy();
+    });
+    it('ordena VMs naturalmente no inventário e na árvore e abre datastores pela seção ESXi',async()=>{
+      const sample=inv(true,'off');
+      const entry=sample.connections[0]!;
+      entry.connection={...entry.connection,tlsStatus:'trusted'};
+      const host=entry.hosts[0]!;
+      const vm=host.vms[0]!;
+      host.vms=['VM 10','VM 2','VM 1'].map((name,i)=>({...vm,name,id:'c1:'+i}));
+      const stores=[{id:'c1:ds1',name:'Storage 1',capacity:1000,freeSpace:800,accessible:true},
+        {id:'c1:ds2',name:'Storage 2',capacity:1000,freeSpace:400,accessible:true}];
+      const api=mockApi({getInventory:vi.fn(async()=>okR(sample)),esxiDatastore:vi.fn(async()=>okR(stores)),
+        openEsxiDatastoreWindow:vi.fn(async()=>okR(null))});
+      const user=userEvent.setup();render(<App/>);
+      const tree=await screen.findByLabelText('Árvore de inventário');
+      await user.click(await within(tree).findByRole('button',{name:/^ESXi Lab/}));
+      expect(within(tree).getAllByRole('button',{name:/^VM \d+$/}).map(b=>b.textContent)).toEqual(['VM 1','VM 2','VM 10']);
+      expect(within(await screen.findByRole('table')).getAllByRole('button',{name:/^VM \d+$/}).map(b=>b.textContent)).toEqual(['VM 1','VM 2','VM 10']);
+      expect(within(screen.getByRole('navigation',{name:'Navegação principal'})).queryByRole('button',{name:'Datastores'})).toBeNull();
+      await user.click(within(screen.getByRole('navigation',{name:'Recursos do servidor ESXi'})).getByRole('button',{name:'Datastores'}));
+      await user.click(await screen.findByRole('button',{name:'Abrir explorador de Storage 1'}));
+      await user.click(await screen.findByRole('button',{name:'Abrir explorador de Storage 2'}));
+      expect(api.openEsxiDatastoreWindow).toHaveBeenCalledWith({connectionId:'c1',datastoreId:'c1:ds1'});
+      expect(api.openEsxiDatastoreWindow).toHaveBeenCalledWith({connectionId:'c1',datastoreId:'c1:ds2'});
+      await user.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
+      expect(await within(await screen.findByRole('table')).findByRole('button',{name:'VM 1'})).toBeTruthy();
     });
     it('clicar na VM da árvore abre a página da VM', async () => {
       const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'off'))) });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DatastoreEntry, EsxiDatastore, EsxiDeploymentResult, Network } from '@ivm/core';
-import type { ConnectionDTO, EsxiDatastoreProgress, EsxiDatastoreRequest, EsxiPackageSelection } from '@ivm/shared';
+import type { EsxiDatastoreWindowContext, EsxiDatastoreProgress, EsxiDatastoreRequest, EsxiPackageSelection } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { focusItem, listIndex } from '../keyboard-navigation';
 import { SftpFileIcon } from './SftpFileIcon';
@@ -15,16 +15,13 @@ async function request<T>(req:EsxiDatastoreRequest):Promise<T>{
   if(!window.ivm.esxiDatastore)throw new Error('Atualize o aplicativo para acessar datastores.');
   return await unwrap(window.ivm.esxiDatastore(req)) as T;
 }
-export function DatastoreView({connections,requestedConnectionId,onChanged,onNotice}:{connections:ConnectionDTO[];requestedConnectionId:string|null;onChanged:()=>void;onNotice:(message:string)=>void}) {
-  const servers=connections.filter(c=>c.platform==='esxi'&&c.enabled);
-  const [serverId,setServerId]=useState(requestedConnectionId??'');
-  const [stores,setStores]=useState<EsxiDatastore[]>([]);
-  const [storeId,setStoreId]=useState('');
+export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
+  const server=context.connection, serverId=server.id, storeId=context.datastore.id;
+  const [stores,setStores]=useState<EsxiDatastore[]>(context.stores);
   const [path,setPath]=useState('');
   const [files,setFiles]=useState<DatastoreEntry[]>([]);
   const [query,setQuery]=useState('');
   const [selected,setSelected]=useState('');
-  const [loadingStores,setLoadingStores]=useState(false);
   const [loadingFiles,setLoadingFiles]=useState(false);
   const [busy,setBusy]=useState(false);
   const operation=useRef(false);
@@ -40,36 +37,20 @@ export function DatastoreView({connections,requestedConnectionId,onChanged,onNot
   const [networks,setNetworks]=useState<Network[]>([]);
   const [mapping,setMapping]=useState<Record<string,string>>({});
   const [menu,setMenu]=useState<{file:DatastoreEntry;x:number;y:number}>();
-  const server=servers.find(s=>s.id===serverId),store=stores.find(s=>s.id===storeId);
-  const writable=!!server&&!server.readOnly&&server.tlsStatus==='trusted';
-  const locked=busy||loadingStores||loadingFiles;
+  const store=stores.find(s=>s.id===storeId&&s.accessible);
+  const writable=!!store&&!server.readOnly&&server.tlsStatus==='trusted';
+  const locked=busy||loadingFiles;
   const current=files.find(f=>f.path===selected);
   const visible=files.filter(f=>f.name.toLowerCase().includes(query.toLowerCase()));
-  const lastRequested=useRef(requestedConnectionId);
-  useEffect(()=>{
-    if(busy||requestedConnectionId===lastRequested.current)return;
-    lastRequested.current=requestedConnectionId;
-    if(requestedConnectionId&&servers.some(s=>s.id===requestedConnectionId))setServerId(requestedConnectionId);
-  },[requestedConnectionId,busy,servers]);
-  useEffect(()=>{if(!serverId&&servers.length===1)setServerId(servers[0]!.id);},[serverId,servers]);
   useEffect(()=>window.ivm.onEsxiDatastoreProgress?.(p=>{if(p.connectionId===serverId)setProgress(p);}),[serverId]);
   useEffect(()=>{
-    let active=true;setStores([]);setStoreId('');setFiles([]);setPath('');setSelected('');setSource(undefined);setNewFolder(null);setResult(undefined);setError('');setLoadingStores(false);
-    if(!serverId||!server||server.tlsStatus!=='trusted')return;
-    setLoadingStores(true);
-    void request<EsxiDatastore[]>({action:'stores',connectionId:serverId}).then(list=>{
-      if(!active)return;setStores(list);setStoreId(list.find(s=>s.accessible)?.id??'');
-    }).catch(e=>{if(active)setError(errorMessage(e));}).finally(()=>{if(active)setLoadingStores(false);});
-    return()=>{active=false;};
-  },[serverId,server?.tlsStatus,server?.id]); // don't reset navigation for inventory polling
-  useEffect(()=>{
     let active=true;setFiles([]);setSelected('');setMenu(undefined);
-    if(!serverId||!storeId){setLoadingFiles(false);return;}
+    if(!store?.accessible){setLoadingFiles(false);return;}
     setLoadingFiles(true);setError('');
     void request<DatastoreEntry[]>({action:'browse',connectionId:serverId,datastoreId:storeId,path})
       .then(list=>{if(active)setFiles(list);}).catch(e=>{if(active)setError(errorMessage(e));}).finally(()=>{if(active)setLoadingFiles(false);});
     return()=>{active=false;};
-  },[serverId,storeId,path,revision]);
+  },[serverId,storeId,store?.accessible,path,revision]);
   function jump(next:string){if(!locked){setPath(next);setQuery('');setSelected('');setMenu(undefined);}}
   async function run(task:()=>Promise<void>){
     if(operation.current)return;operation.current=true;setBusy(true);setError('');setProgress(undefined);setResult(undefined);setMenu(undefined);
@@ -94,6 +75,7 @@ export function DatastoreView({connections,requestedConnectionId,onChanged,onNot
     void run(async()=>{await request<null>({action:'upload',connectionId:serverId,datastoreId:storeId,path,confirmed:true});reload(n=>n+1);});
   }
   function open(file:DatastoreEntry){
+    if(!store||locked)return;
     if(file.kind==='directory')jump(file.path);
     else if(isPackage(file)&&writable)void prepare(file);
   }
@@ -109,7 +91,7 @@ export function DatastoreView({connections,requestedConnectionId,onChanged,onNot
       const response=await request<EsxiDeploymentResult>({action:'deploy',connectionId:serverId,token:info.token,confirmed:true,options:{
         name:name.trim(),datastoreId:remoteVmx?info.datastoreId!:destination,provisioning,networks:info.networks.map(n=>({source:n,networkId:mapping[n]!}))
       }});
-      setResult(response);onNotice(response.message);reload(n=>n+1);onChanged();
+      setResult(response);reload(n=>n+1);
     });
   }
   function createFolder(){
@@ -119,29 +101,23 @@ export function DatastoreView({connections,requestedConnectionId,onChanged,onNot
   }
   function refreshStores(){
     void run(async()=>{const list=await request<EsxiDatastore[]>({action:'stores',connectionId:serverId});setStores(list);
-      if(!list.some(s=>s.id===storeId&&s.accessible)){setStoreId(list.find(s=>s.accessible)?.id??'');setPath('');}reload(n=>n+1);});
+      if(!list.some(s=>s.id===storeId&&s.accessible))setError('Este datastore está inacessível.');reload(n=>n+1);});
   }
   return <section className="esxi-datastore" aria-label="Explorador de datastores ESXi">
-    <header className="ds-header"><h2>Datastores ESXi</h2><label>Servidor ESXi<select aria-label="Servidor ESXi" value={serverId} disabled={busy} onChange={e=>setServerId(e.target.value)}>
-      <option value="">Selecionar servidor</option>{servers.map(s=><option key={s.id} value={s.id}>{s.name} · {s.host}</option>)}</select></label>
+    <header className="ds-header">
+      <div className="ds-title"><h2>{context.datastore.name}</h2><small>{server.name} · {server.host}</small></div>
+      <div className="ds-capacity"><small>{bytes(store?.freeSpace??null)} livres / {bytes(store?.capacity??null)}</small>
+        {store&&store.capacity!==null&&store.capacity>0&&store.freeSpace!==null&&<progress max={store.capacity} value={Math.max(0,store.capacity-store.freeSpace)}/>}</div>
       <button disabled={locked||!store||!writable} className="primary" onClick={()=>void prepare()}>Implantar do computador</button>
-      <button disabled={locked||!server||server.tlsStatus!=='trusted'} onClick={refreshStores} title="Atualizar datastores">↻ Atualizar</button></header>
-    {!servers.length&&<p>Nenhuma conexão ESXi ativa. Adicione uma conexão em Virtualização → Conexões.</p>}
-    {server?.tlsStatus==='pending'&&<p role="alert">Confirme o certificado TLS desse servidor em Conexões.</p>}
+      <button disabled={locked||server.tlsStatus!=='trusted'} onClick={refreshStores} title="Atualizar datastore">↻ Atualizar</button>
+    </header>
+    {!store&&<p role="alert">Armazenamento inacessível. Atualize para verificar a disponibilidade.</p>}
     {server?.readOnly&&<p className="warn">Somente leitura: navegação e download disponíveis.</p>}
     {error&&<div className="ds-error" role="alert">{error}<button aria-label="Fechar erro" onClick={()=>setError('')}>×</button></div>}
     {result&&<div className="ds-result" role="status"><strong>{result.message}</strong>{result.warnings.map((w,i)=><p key={i}>{w}</p>)}<button onClick={()=>setResult(undefined)}>Fechar</button></div>}
     {busy&&<div className="ds-progress" role="status"><strong>{progress?.phase??'Processando…'}</strong><span>{progress?.item??'Aguarde a resposta do ESXi.'}</span>
       {progress&&<><progress {...(progress.total!==null&&progress.total>0?{max:progress.total,value:progress.transferred}:{})}/><small>{bytes(progress.transferred)}{progress.total!==null?' / '+bytes(progress.total):''}</small></>}</div>}
-    <div className="ds-workspace">
-      <aside className="ds-storage" aria-label="Datastores disponíveis"><h3>Armazenamento</h3>
-        {loadingStores&&<p role="status">Consultando…</p>}
-        {stores.map(s=><button key={s.id} className="ds-store" aria-pressed={s.id===storeId} disabled={locked||!s.accessible} onClick={()=>{setStoreId(s.id);setPath('');setQuery('');}}>
-          <span><strong>{s.name}</strong><small>{s.accessible?'Disponível':'Inacessível'}</small></span>
-          {s.capacity!==null&&s.capacity>0&&s.freeSpace!==null&&<progress max={s.capacity} value={Math.max(0,s.capacity-s.freeSpace)}/>}
-          <small>{bytes(s.freeSpace)} livres / {bytes(s.capacity)}</small>
-        </button>)}
-      </aside>
+    <div className="ds-workspace ds-workspace-single">
       <section className="ds-files" aria-label="Arquivos do datastore">
         <div className="ds-toolbar">
           <button title="Pasta anterior" aria-label="Pasta anterior" disabled={locked||!path} onClick={()=>jump(parent(path))}>↑</button>
@@ -152,7 +128,7 @@ export function DatastoreView({connections,requestedConnectionId,onChanged,onNot
           <input type="search" aria-label="Buscar arquivos no datastore" placeholder="Buscar arquivo…" value={query} onChange={e=>setQuery(e.target.value)} />
         </div>
         <nav className="ds-breadcrumb" aria-label="Caminho do datastore">
-          <button disabled={locked||!store} onClick={()=>jump('')}>{store?.name??'Datastore'}</button>
+          <button disabled={locked||!store} onClick={()=>jump('')}>{context.datastore.name}</button>
           {path.split('/').filter(Boolean).map((part,i,a)=><span key={i}> / <button disabled={locked} onClick={()=>jump(a.slice(0,i+1).join('/'))}>{part}</button></span>)}
         </nav>
         {newFolder!==null&&<form className="ds-newfolder" onSubmit={e=>{e.preventDefault();createFolder();}}><label>Nome da pasta<input autoFocus value={newFolder} onChange={e=>setNewFolder(e.target.value)} required/></label><button type="submit" disabled={!newFolder.trim()||locked}>Criar</button><button type="button" onClick={()=>setNewFolder(null)}>Cancelar</button></form>}

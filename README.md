@@ -1,6 +1,6 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.6.3.38  
+**Versão de desenvolvimento:** 0.6.3.39  
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 
@@ -21,7 +21,7 @@ O projeto tem como plataformas-alvo:
 A disponibilidade de cada operação depende da plataforma, versão, permissões e estado do ambiente. A interface deve informar operações não suportadas ou ainda não implementadas em vez de simular sucesso.
 
 ### Datastores ESXi e implantação de máquinas
-- Em **Virtualização → Datastores**, ou pelo botão direito no servidor ESXi, escolha o host e navegue pelos arquivos e pastas de cada datastore; veja capacidade e espaço livre, crie pastas, envie e baixe arquivos com progresso. Não há exclusão, renomeação ou substituição automática de arquivos nesta versão.
+- Em **Virtualização → servidor ESXi → Datastores**, ou pelo botão direito no servidor, escolha o armazenamento e abra seu explorador em uma janela independente. Cada armazenamento tem sua própria janela, que pode ficar aberta enquanto se utiliza o inventário; veja capacidade e espaço livre, crie pastas, envie e baixe arquivos com progresso. Não há exclusão, renomeação ou substituição automática de arquivos nesta versão.
 - **Implantar do computador**: selecione o VMX de um backup completo, desligado, com seus VMDK e descritores relativos na mesma pasta; o IVM envia os arquivos para uma nova pasta e registra a máquina. Um VMDK isolado sem VMX não constitui uma máquina completa. Selecione OVF (com arquivos associados na mesma pasta) ou OVA (TAR USTAR de uma única VM) para importação via CreateImportSpec/ImportVApp/NFC, escolhendo nome, datastore, provisionamento e redes.
 - **Implantar selecionado**: registre um VMX existente diretamente no datastore (sem copiar/mover) ou importe OVF/OVA armazenado nele. Para OVA remoto, a preparação usa uma cópia temporária no PC; requer espaço suficiente. O backup de origem não é removido. A máquina permanece desligada após implantação.
 - Usa a sessão SOAP e certificado fixado do ESXi direto (HostAgent). Não requer SSH nem OVF Tool. Conexões somente leitura permitem apenas consulta e download. O ESXi valida compatibilidade de hardware, discos e permissões; revise as redes e dispositivos antes de ligar. Se o envio de uma pasta VMX falhar, os arquivos parciais ficam preservados para inspeção manual. OVF/OVA com múltiplas VMs, links, PAX ou dependências externas não são suportados. Não há validação da assinatura do manifesto OVF nesta versão.

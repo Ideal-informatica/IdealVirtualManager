@@ -44,3 +44,19 @@
 .ds-source {display:grid;gap:5px;border-bottom:1px solid var(--line);padding-bottom:8px;overflow-wrap:anywhere}
 .ds-source small {opacity:.8}
 @media(max-width:750px){.ds-workspace{grid-template-columns:160px minmax(0,1fr)}.ds-storage{padding:7px}.ds-header label{flex-wrap:wrap}}
+
+/* ESXi server catalog and independent native file explorer. */
+.ds-catalog { margin-top: 14px; min-width: 0; }
+.ds-catalog-toolbar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+.ds-catalog-toolbar h3 { margin:0; }
+.ds-usage { display:flex; align-items:center; gap:8px; min-width:100px; }
+.ds-usage progress,.ds-capacity progress { height:8px; width:100%; accent-color:#49b79a; }
+.ds-native-window { display:flex; height:100vh; min-height:0; padding:12px; box-sizing:border-box; overflow:hidden; }
+.ds-native-window > .esxi-datastore { width:100%; }
+.ds-workspace.ds-workspace-single { grid-template-columns:minmax(0,1fr); min-height:0; }
+.ds-title { flex:1; min-width:135px; overflow-wrap:anywhere; }
+.ds-title h2 { font-size:17px; }
+.ds-title small,.ds-capacity small { color:var(--gray); }
+.ds-capacity { display:grid; gap:5px; min-width:130px; }
+.ds-window-startup { padding:18px; color:var(--gray); }
+.ds-native-window .ds-error,.ds-native-window .ds-result { max-height:25vh; overflow:auto; overflow-wrap:anywhere; }

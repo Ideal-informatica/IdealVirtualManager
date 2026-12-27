@@ -2,16 +2,17 @@ import { useState, type MouseEvent } from 'react';
 import { PLATFORM_LABELS } from '@ivm/core';
 import type { InventoryDTO } from '@ivm/shared';
 import { POWER_LABELS } from './labels';
+import { compareVmNames } from './vm-order';
 
-export type View = 'dashboard' | 'connections' | 'inventory' | 'server' | 'vm' | 'docker' | 'datastores' | 'ssh' | 'about';
+export type View = 'dashboard' | 'connections' | 'inventory' | 'server' | 'vm' | 'docker' | 'ssh' | 'about';
 export type ContextTarget = { kind: 'server'; connectionId: string } | { kind: 'vm'; connectionId: string; vmId: string };
 
-const NAV: Array<['dashboard' | 'inventory' | 'connections' | 'docker' | 'datastores', string]> = [
-  ['dashboard', 'Painel'], ['inventory', 'Inventário'], ['datastores', 'Datastores'], ['docker', 'Docker'], ['connections', 'Conexões'],
+const NAV: Array<['dashboard' | 'inventory' | 'connections' | 'docker', string]> = [
+  ['dashboard', 'Painel'], ['inventory', 'Inventário'], ['docker', 'Docker'], ['connections', 'Conexões'],
 ];
 
 interface Props {
-  view: View; onNavigate: (v: 'dashboard' | 'inventory' | 'connections' | 'docker' | 'datastores') => void; inventory: InventoryDTO | null;
+  view: View; onNavigate: (v: 'dashboard' | 'inventory' | 'connections' | 'docker') => void; inventory: InventoryDTO | null;
   selectedConnectionId: string | null; selectedVmId: string | null;
   onSelectServer: (connectionId: string) => void; onSelectVm: (connectionId: string, vmId: string) => void;
   onContext: (e: MouseEvent, target: ContextTarget) => void;
@@ -53,7 +54,7 @@ export function Sidebar({ view, onNavigate, inventory, selectedConnectionId, sel
                 </div>
                 {isOpen(h.id) && (
                   <ul>
-                    {h.vms.map((vm) => (
+                    {[...h.vms].sort(compareVmNames).map((vm) => (
                       <li key={vm.id} title={POWER_LABELS[vm.powerState]}>
                         <span className={`dot dot-${vm.powerState}`} aria-hidden />{' '}
                         <button className={view === 'vm' && vm.id === selectedVmId ? 'vm-link sel' : 'vm-link'}

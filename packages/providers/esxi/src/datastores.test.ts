@@ -89,6 +89,16 @@ it('registra VMX remoto no lugar e envia backup local completo em pasta nova',as
   await p.disconnect();await ro.disconnect();
 },20000);
 
+it('reproduz os campos obrigatórios de OvfManagerCommonParams no ESXi 6.5',async()=>{
+  const client=new VimClient({host:fake.host,port:fake.port,pin:fake.fingerprint});
+  await client.login(fake.user,fake.password);
+  try{
+    const args='<ovfDescriptor>test</ovfDescriptor><resourcePool type="ResourcePool">ha-root-pool</resourcePool><datastore type="Datastore">datastore-1</datastore>';
+    await expect(client.call('CreateImportSpec','OvfManager','ha-ovfmanager',args+'<cisp><entityName>VM</entityName></cisp>')).rejects.toThrow(/Required property locale/);
+    await expect(client.call('CreateImportSpec','OvfManager','ha-ovfmanager',args+'<cisp><locale></locale><entityName>VM</entityName></cisp>')).rejects.toThrow(/Required property deploymentOption/);
+  }finally{await client.logout();}
+});
+
 it('importa OVF e OVA do computador e do datastore pelo fluxo NFC',async()=>{
   const p=make();await p.connect();
   const root=join(temp,'ovf');await mkdir(root);

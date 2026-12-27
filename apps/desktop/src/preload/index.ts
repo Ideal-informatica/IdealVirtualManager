@@ -13,6 +13,13 @@ const mainApi: IvmApi = {
     return () => { ipcRenderer.removeListener(EDITOR_IPC.saved, listener); };
   },
   esxiDatastore: req => invoke(IPC_CHANNELS.esxiDatastore,req),
+  openEsxiDatastoreWindow: req => invoke(IPC_CHANNELS.esxiDatastoreWindowOpen,req),
+  getEsxiDatastoreWindowContext: () => invoke(IPC_CHANNELS.esxiDatastoreWindowContext),
+  onEsxiInventoryChanged: cb => {
+    const listener=()=>cb();
+    ipcRenderer.on(IPC_EVENTS.esxiInventoryChanged,listener);
+    return ()=>ipcRenderer.removeListener(IPC_EVENTS.esxiInventoryChanged,listener);
+  },
   onEsxiDatastoreProgress: cb => {
     const listener=(_:unknown,progress:EsxiDatastoreProgress)=>cb(progress);
     ipcRenderer.on(IPC_EVENTS.esxiDatastoreProgress,listener);
@@ -135,5 +142,11 @@ const filesApi = {
   closeSftp: mainApi.closeSftp, onSftpProgress: mainApi.onSftpProgress, readClipboard: mainApi.readClipboard,
   writeClipboard: mainApi.writeClipboard,
 };
-const api = process.argv.includes('--ivm-editor') ? { editor } : process.argv.includes('--ivm-docker-files') ? filesApi : mainApi;
+// The datastore renderer has no general inventory, credential, console, SSH or Docker API.
+const datastoreApi = {
+  esxiDatastore: mainApi.esxiDatastore, getEsxiDatastoreWindowContext: mainApi.getEsxiDatastoreWindowContext,
+  onEsxiDatastoreProgress: mainApi.onEsxiDatastoreProgress, fileIcon: mainApi.fileIcon,
+};
+const api = process.argv.includes('--ivm-editor') ? { editor } : process.argv.includes('--ivm-docker-files') ? filesApi
+  : process.argv.includes('--ivm-esxi-datastore') ? datastoreApi : mainApi;
 contextBridge.exposeInMainWorld('ivm', api);

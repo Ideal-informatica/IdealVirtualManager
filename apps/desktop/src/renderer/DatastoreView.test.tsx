@@ -17,7 +17,8 @@ function setup(connection=host){
     return {ok:true,data};
   });
   window.ivm={...old,esxiDatastore:api};
-  render(<DatastoreView connections={[connection]} requestedConnectionId="c1" onChanged={vi.fn()} onNotice={vi.fn()}/>);
+  const datastore={id:"c1:ds",name:"storage",capacity:1000,freeSpace:800,accessible:true};
+  render(<DatastoreView context={{connection,datastore,stores:[datastore]}}/>);
   return api;
 }
 it('navega por teclado e implanta OVA remoto com confirmação e rede de destino',async()=>{

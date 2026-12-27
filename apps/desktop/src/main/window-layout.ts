@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { app, screen, type BrowserWindow } from 'electron';
 import { createDefaultWindowState, parseWindowState, restoreWindowState } from './window-state';
 
@@ -13,8 +14,9 @@ export function applicationIcon() {
   return iconCandidates.find((candidate) => existsSync(candidate));
 }
 
-export function windowLayout(dataDir: string, editor = false, dockerFiles = false) {
-  const windowStatePath = join(dataDir, dockerFiles ? 'docker-files-window-state.json' : editor ? 'editor-window-state.json' : 'window-state.json');
+export function windowLayout(dataDir: string, editor = false, dockerFiles = false, datastoreKey?: string) {
+  const datastoreState = datastoreKey ? 'esxi-datastore-' + createHash('sha256').update(datastoreKey).digest('hex').slice(0, 32) + '-window-state.json' : undefined;
+  const windowStatePath = join(dataDir, datastoreState ?? (dockerFiles ? 'docker-files-window-state.json' : editor ? 'editor-window-state.json' : 'window-state.json'));
   const primary = screen.getPrimaryDisplay();
   const workAreas = [primary.workArea, ...screen.getAllDisplays().filter(d => d.id !== primary.id).map(d => d.workArea)];
   const defaultState = createDefaultWindowState(primary.workArea, editor ? { width: 1050, height: 720 } : undefined);
