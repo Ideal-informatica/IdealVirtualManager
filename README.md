@@ -1,6 +1,6 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.6.3.37  
+**Versão de desenvolvimento:** 0.6.3.38  
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 

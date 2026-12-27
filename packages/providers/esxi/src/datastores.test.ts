@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { EsxiProvider, VimClient } from './index';
 import { startFakeEsxi, type FakeEsxi } from './testing/fake-esxi';
 import { datastorePath, ovaIndex, ovfInfo, packageMember } from './vm-package';
+import { str, isMoRef } from './xml';
 let fake:FakeEsxi;
 let temp:string;
 const ovf='<Envelope xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1"><NetworkSection><Network ovf:name="source-net"/></NetworkSection><VirtualSystem ovf:id="appliance"><Name>Appliance</Name></VirtualSystem></Envelope>';
@@ -34,6 +35,25 @@ it('ESXi 6.5 exige fileOwner em FileQueryFlags e aceita a consulta completa do e
     expect(await p.datastores.browse('c1:datastore-1','')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup',kind:'directory'})]));
     expect(await p.datastores.browse('c1:datastore-1','backup')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup.vmx',kind:'file'})]));
   }finally{await p.disconnect();}
+});
+
+it('preserva a referência longa da tarefa HostAgent e consulta seu estado sem truncar',async()=>{
+  const client=new VimClient({host:fake.host,port:fake.port,pin:fake.fingerprint});
+  await client.login(fake.user,fake.password);
+  const p=make();await p.connect();
+  try{
+    const result=await client.call('SearchDatastore_Task','HostDatastoreBrowser','browser-1',
+      '<datastorePath>[datastore1]</datastorePath><searchSpec><details><fileType>true</fileType><fileSize>true</fileSize><modification>true</modification><fileOwner>false</fileOwner></details></searchSpec>');
+    const id=str(result,'returnval')!;
+    expect(id.length).toBeGreaterThan(64);
+    expect(isMoRef(id)).toBe(true);
+    expect((await p.getTask(id)).id).toBe(id);
+    expect((await p.getTask('c1:'+id)).state).toBe('succeeded');
+    expect(isMoRef('x'.repeat(513))).toBe(false);
+    expect(isMoRef('invalid<id>')).toBe(false);
+    await expect(p.getTask('invalid<id>')).rejects.toThrow(/Identificador de tarefa inválido/);
+    expect(await p.datastores.browse('c1:datastore-1','backup')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup.vmx',kind:'file'})]));
+  }finally{await p.disconnect();await client.logout();}
 });
 
 it('lista pastas, tamanho e espaço, cria diretório, envia/baixa via HTTPS autenticado sem sobrescrever',async()=>{
