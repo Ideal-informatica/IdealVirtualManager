@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { EsxiDatastore, EsxiDeploymentOptions, EsxiDeploymentResult, Network } from '@ivm/core';
-import type { ConnectionDTO, EsxiDatastoreProgress, EsxiDatastoreRequest, EsxiPackageSelection } from '@ivm/shared';
+import type { ConnectionDTO, EsxiDatastoreProgress, EsxiDatastoreRequest, EsxiPackageSelection, EsxiRecentImport } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { datastoreBytes, EsxiDeploymentDialog } from './EsxiDeploymentDialog';
 
@@ -23,6 +23,10 @@ export function EsxiLocalImport({ connection, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<'prepare'|'deploy'>('prepare');
   const [source, setSource] = useState<EsxiPackageSelection>();
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const [history,setHistory]=useState<EsxiRecentImport[]>([]);
+  const [historyLoading,setHistoryLoading]=useState(false);
+  const [historyError,setHistoryError]=useState('');
   const [stores, setStores] = useState<EsxiDatastore[]>([]);
   const [networks, setNetworks] = useState<Network[]>([]);
   const [progress, setProgress] = useState<EsxiDatastoreProgress>();
@@ -35,11 +39,24 @@ export function EsxiLocalImport({ connection, onChanged }: Props) {
     active.current = true; setBusy(true); setError(''); setResult(undefined); setProgress(undefined);
     try { await task(); } catch(e) { setError(errorMessage(e)); } finally { active.current = false; setBusy(false); setProgress(undefined); }
   }
-  function prepare() {
+  async function showRecent() {
+    if(!writable||historyLoading)return;
+    setHistoryOpen(true);setHistoryLoading(true);setHistoryError('');
+    try{setHistory(await request<EsxiRecentImport[]>({action:'recentLocal',connectionId:id}));}
+    catch(e){setHistoryError(errorMessage(e));}
+    finally{setHistoryLoading(false);}
+  }
+  async function removeRecent(recentId:string) {
+    setHistoryLoading(true);setHistoryError('');
+    try{setHistory(await request<EsxiRecentImport[]>({action:'removeRecent',connectionId:id,recentId}));}
+    catch(e){setHistoryError(errorMessage(e));}
+    finally{setHistoryLoading(false);}
+  }
+  function prepare(recentId?:string) {
     if (!writable || active.current) return;
-    setStage('prepare');
+    setStage('prepare');setHistoryOpen(false);
     void run(async () => {
-      const info = await request<EsxiPackageSelection|null>({ action:'selectLocal', connectionId:id });
+      const info = await request<EsxiPackageSelection|null>(recentId?{action:'selectRecent',connectionId:id,recentId}:{ action:'selectLocal', connectionId:id });
       if (!info) return;
       const list = await request<EsxiDatastore[]>({ action:'stores', connectionId:id });
       const nets = info.networks.length ? await request<Network[]>({ action:'networks', connectionId:id }) : [];
@@ -55,7 +72,15 @@ export function EsxiLocalImport({ connection, onChanged }: Props) {
     });
   }
   return <>
-    <button ref={button} className="primary esxi-import-button" disabled={!writable || busy || !!source} onClick={prepare} title={writable ? 'Importar OVA, OVF ou backup VMX do computador' : 'Requer conexão confiável e permissão de escrita'}>Importar OVA</button>
+    <div className="esxi-import-actions"><button ref={button} className="primary esxi-import-button" disabled={!writable || busy || !!source} onClick={()=>prepare()} title={writable ? 'Importar OVA, OVF ou backup VMX do computador' : 'Requer conexão confiável e permissão de escrita'}>Importar OVA</button><button disabled={!writable||busy||!!source} onClick={()=>void showRecent()} title="Reutilizar um arquivo importado anteriormente">Recentes ▾</button></div>
+    {historyOpen&&<div className="ds-overlay"><section className="ds-deploy ds-recent-dialog" role="dialog" aria-modal="true" aria-label="Importações recentes">
+      <header><h3>Importações recentes</h3><button aria-label="Fechar recentes" onClick={()=>setHistoryOpen(false)}>×</button></header>
+      {historyError&&<p role="alert" className="error-text">{historyError}</p>}
+      {historyLoading?<p role="status">Consultando histórico…</p>:!history.length?<p className="muted">Nenhum arquivo no histórico.</p>:<ul className="ds-recent-list">
+        {history.map(f=><li key={f.id}><button className="ds-recent-file" onClick={()=>prepare(f.id)} title={f.path}><strong>{f.name}</strong><small>{f.path}</small><small>{f.importedAt?'Importado em '+new Date(f.importedAt).toLocaleString('pt-BR'):'Selecionado em '+new Date(f.selectedAt).toLocaleString('pt-BR')}</small></button><button title="Remover apenas do histórico" aria-label={'Remover '+f.name+' do histórico'} onClick={()=>void removeRecent(f.id)}>×</button></li>)}
+      </ul>}
+      <footer><button onClick={()=>setHistoryOpen(false)}>Fechar</button><button className="primary" onClick={()=>prepare()}>Selecionar outro arquivo</button></footer>
+    </section></div>}
     {source && <EsxiDeploymentDialog key={source.token} source={source} serverName={connection.name} stores={stores} networks={networks} locked={!writable || busy} onCancel={dismiss} onDeploy={deploy}/>}
     {(busy || error || result) && <div className="ds-overlay"><section className="ds-deploy" role="dialog" aria-modal="true" aria-label={busy ? 'Importação em andamento' : 'Resultado da importação'}>
       <header><h3>{busy ? stage === 'prepare' ? 'Preparando importação' : 'Importando máquina virtual' : error ? 'Não foi possível importar' : 'Importação concluída'}</h3>{!busy && <button onClick={dismiss} aria-label="Fechar resultado">×</button>}</header>

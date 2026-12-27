@@ -4,11 +4,12 @@ import { ValidationError, type DatastoreProgress, type EsxiDeploymentOptions } f
 import type { EsxiPackageSource } from '@ivm/provider-esxi';
 import type { IvmService } from '@ivm/service';
 import { IPC_EVENTS, type EsxiPackageSelection } from '@ivm/shared';
+import type { EsxiImportHistory } from './esxi-import-history';
 import type { SenderLike } from './console-hub';
 
 interface Dialogs {
   chooseUploadFiles():Promise<{canceled:boolean;filePaths:string[]}>;
-  chooseVmPackage?():Promise<{canceled:boolean;filePaths:string[]}>;
+  chooseVmPackage?(defaultPath?:string):Promise<{canceled:boolean;filePaths:string[]}>;
   chooseDownloadPath(name:string):Promise<{canceled:boolean;filePath?:string}>;
 }
 const object=(v:unknown):Record<string,unknown>=>{
@@ -24,13 +25,14 @@ function confirmed(v:unknown){if(v!==true)throw new ValidationError('Confirme a 
 function deployment(v:unknown):EsxiDeploymentOptions{
   const o=object(v);const provisioning=o.provisioning;
   if(provisioning!=='thin'&&provisioning!=='thick')throw new ValidationError('Provisionamento inválido.');
+  if(o.ignoreIso!==undefined&&typeof o.ignoreIso!=='boolean')throw new ValidationError('Opção de ISO inválida.');
   if(!Array.isArray(o.networks)||o.networks.length>128)throw new ValidationError('Mapeamento de redes inválido.');
   return {datastoreId:string(o.datastoreId,256),name:string(o.name,80),provisioning,
-    networks:o.networks.map(v=>{const m=object(v);return {source:string(m.source,512),networkId:string(m.networkId,256)};})};
+    networks:o.networks.map(v=>{const m=object(v);return {source:string(m.source,512),networkId:string(m.networkId,256)};}),...(o.ignoreIso===undefined?{}:{ignoreIso:o.ignoreIso})};
 }
 
-/** Local files can only be chosen by the native dialog, never arbitrary paths sent by the renderer. */
-export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialogs) {
+/** Local files come from a native dialog or an opaque id in local history. */
+export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialogs,history?:EsxiImportHistory) {
   const selected=new WeakMap<SenderLike,Map<string,{connectionId:string;source:EsxiPackageSource;expires:number}>>();
   return async (owner:SenderLike,payload:unknown)=>{
     const req=object(payload),id=string(req.connectionId,256);
@@ -49,6 +51,7 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
       for(const [key,value] of map)if(value.connectionId===id||value.expires<Date.now())map.delete(key);
       if(map.size>=20)map.clear();
       map.set(token,{connectionId:id,source,expires:Date.now()+30*60*1000});
+      if(source.kind==='local')history?.record(source.path);
       return {...info,token,origin:source.kind,...(source.kind==='datastore'?{datastoreId:source.datastoreId,path:source.path}:{})};
     };
     switch(action){
@@ -70,11 +73,19 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
         if(selection.canceled||!selection.filePath)return null;
         return service.esxiDatastore(id,action,false,true,p=>p.datastores.download(store(),path(),selection.filePath!,progress));
       }
+      case 'recentLocal':return history?.list()??[];
+      case 'removeRecent':history?.remove(string(req.recentId,64));return history?.list()??[];
+      case 'selectRecent':{
+        const local=history?.resolve(string(req.recentId,64));
+        if(!local)throw new ValidationError('Arquivo não encontrado no histórico. Selecione-o novamente.');
+        return remember({kind:'local',path:local});
+      }
       case 'selectLocal':{
         const dialog=dialogs();
-        const selection=await (dialog.chooseVmPackage?.()??dialog.chooseUploadFiles());
+        const selection=await (dialog.chooseVmPackage?.(history?.defaultPath())??dialog.chooseUploadFiles());
         if(selection.canceled||!selection.filePaths.length)return null;
         if(selection.filePaths.length!==1)throw new ValidationError('Selecione apenas um arquivo VMX, OVF ou OVA.');
+        history?.rememberFolder(selection.filePaths[0]!);
         return remember({kind:'local',path:selection.filePaths[0]!});
       }
       case 'inspectRemote':return remember({kind:'datastore',datastoreId:store(),path:path()});
@@ -83,7 +94,9 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
         const token=string(req.token,64),map=selected.get(owner),source=map?.get(token);
         if(!source||source.connectionId!==id||source.expires<Date.now())throw new ValidationError('Selecione novamente a origem da máquina.');
         map!.delete(token);
-        return service.esxiDatastore(id,action,true,true,p=>p.datastores.deploy(source.source,options,progress));
+        const result=await service.esxiDatastore(id,action,true,true,p=>p.datastores.deploy(source.source,options,progress));
+        if(source.source.kind==='local')history?.record(source.source.path,true);
+        return result;
       }
       default:throw new ValidationError('Operação de datastore desconhecida.');
     }

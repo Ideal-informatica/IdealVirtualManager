@@ -1,4 +1,5 @@
 import { runDocker } from '@ivm/ssh';
+import type { EsxiImportHistory } from './esxi-import-history';
 import { createEsxiDatastoreHandler } from './esxi-datastore';
 import { saveDockerBackup } from './docker-backup';
 import type { DockerFilesWindow } from './docker-files-window';
@@ -23,6 +24,7 @@ export interface IpcMainLike {
   on?(channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => void): void;
 }
 export interface IpcExtras {
+  esxiImportHistory?: EsxiImportHistory;
   dockerFiles?: Pick<DockerFilesWindow, 'open' | 'isOwner' | 'allows'>;
   esxiDatastoreWindows?: Pick<EsxiDatastoreWindows, 'open' | 'isOwner' | 'allows' | 'context' | 'run'>;
   editor?: Pick<EditorWindow, 'open' | 'checkSession'>;
@@ -30,7 +32,7 @@ export interface IpcExtras {
   ssh: SshService;
   sshHub: SshHub;
   sftpHub: SftpHub;
-  dialogs: { chooseVmPackage?(): Promise<{ canceled: boolean; filePaths: string[] }>; chooseUploadFiles(): Promise<{ canceled: boolean; filePaths: string[] }>; chooseDownloadPath(defaultName: string): Promise<{ canceled: boolean; filePath?: string }>; chooseDownloadDirectory(): Promise<{ canceled: boolean; filePaths: string[] }>; confirmOverwrite(message: string): Promise<boolean>; openFile(localPath: string): Promise<string>; confirmExecutable(fileName: string): Promise<boolean> };
+  dialogs: { chooseVmPackage?(defaultPath?:string): Promise<{ canceled: boolean; filePaths: string[] }>; chooseUploadFiles(): Promise<{ canceled: boolean; filePaths: string[] }>; chooseDownloadPath(defaultName: string): Promise<{ canceled: boolean; filePath?: string }>; chooseDownloadDirectory(): Promise<{ canceled: boolean; filePaths: string[] }>; confirmOverwrite(message: string): Promise<boolean>; openFile(localPath: string): Promise<string>; confirmExecutable(fileName: string): Promise<boolean> };
   clipboard: { read(): string | Promise<string>; write(text: string): void | Promise<void> };
 }
 
@@ -46,7 +48,7 @@ export function registerIpcHandlers(
 ): void {
   const need = <T,>(v: T | undefined): T => { if (!v) throw new IvmError('UNSUPPORTED_OPERATION', 'Recurso indisponível neste contexto.'); return v; };
   const checkAvailability = createAvailabilityCheck();
-  const datastore=createEsxiDatastoreHandler(service,()=>need(extras).dialogs);
+  const datastore=createEsxiDatastoreHandler(service,()=>need(extras).dialogs,extras?.esxiImportHistory);
   const routes: Record<IpcChannel, (payload: unknown, event: IpcEventLike) => unknown> = {
     [IPC_CHANNELS.connectionsList]: () => service.listConnections(),
     [IPC_CHANNELS.connectionsCreate]: (p) => service.createConnection(p),

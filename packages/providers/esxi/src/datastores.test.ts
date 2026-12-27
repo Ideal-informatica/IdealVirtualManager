@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EsxiProvider, VimClient } from './index';
 import { startFakeEsxi, type FakeEsxi } from './testing/fake-esxi';
-import { datastorePath, ovaIndex, ovfInfo, packageMember } from './vm-package';
+import { datastorePath, ovaIndex, ovfInfo, packageMember, withoutIsoMedia } from './vm-package';
 import { str, isMoRef, isNfcLeaseRef } from './xml';
 let fake:FakeEsxi;
 let temp:string;
@@ -58,7 +58,7 @@ it('preserva a referência longa da tarefa HostAgent e consulta seu estado sem t
 
 it('lista pastas, tamanho e espaço, cria diretório, envia/baixa via HTTPS autenticado sem sobrescrever',async()=>{
   const p=make();await p.connect();
-  expect(await p.datastores.listStores()).toEqual([{id:'c1:datastore-1',name:'datastore1',accessible:true,capacity:500*1024**3,freeSpace:200*1024**3}]);
+  expect(await p.datastores.listStores()).toEqual([{id:'c1:datastore-1',name:'datastore1',accessible:true,capacity:500*1024**3,freeSpace:200*1024**3,uncommitted:400*1024**3}]);
   expect(await p.datastores.browse('c1:datastore-1','')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup',kind:'directory'}),expect.objectContaining({name:'install.iso',size:3})]));
   await p.datastores.mkdir('c1:datastore-1','','New Folder');
   const file=join(temp,'space test.txt');await writeFile(file,'hello');
@@ -131,8 +131,9 @@ it('importa OVF e OVA do computador e do datastore pelo fluxo NFC',async()=>{
   expect(fake.stats.fileOps.filter(url=>url.startsWith('/nfc/'))).toHaveLength(2);
   expect(fake.stats.methods.filter(m=>m==='HttpNfcLeaseComplete')).toHaveLength(4);
   const bad=join(temp,'incomplete.ovf');await writeFile(bad,ovf);
-  await expect(p.datastores.deploy({kind:'local',path:bad},options('Incompleta'),()=>undefined)).rejects.toThrow();
-  expect(fake.stats.methods).toContain('HttpNfcLeaseAbort');
+  const leases=fake.nfcLeaseIds.length;
+  await expect(p.datastores.deploy({kind:'local',path:bad},options('Incompleta'),()=>undefined)).rejects.toThrow(/Arquivo necessário.*disk.vmdk/);
+  expect(fake.nfcLeaseIds).toHaveLength(leases);
   await p.disconnect();
 },30000);
 
@@ -152,3 +153,30 @@ it('recusa travessia de caminhos, pacotes malformados e NFC fora do host confiá
     await expect(client.uploadLeaseFile(url,Readable.from(['disk']),4,false,()=>undefined)).rejects.toThrow(/host confiável/);
   await client.logout();
 });
+
+it('estima crescimento por datastore quando o HostAgent omite summary.uncommitted',async()=>{
+  fake.omitDatastoreUncommitted=true;
+  const p=make();await p.connect();
+  try{expect((await p.datastores.listStores())[0]?.uncommitted).toBe(fake.vms.size*20*1024**3);}
+  finally{fake.omitDatastoreUncommitted=false;await p.disconnect();}
+});
+
+it('diagnostica FileNotFound no lease e importa sem ISO externo sem alterar disco ou descritor original',async()=>{
+  const xml=ovf.replace('</VirtualSystem>', '<VirtualHardwareSection xmlns:rasd="urn:rasd"><Item ovf:required="false"><rasd:ResourceType>15</rasd:ResourceType><rasd:ResourceSubType>vmware.cdrom.iso</rasd:ResourceSubType><rasd:HostResource>[old-datastore] missing.iso</rasd:HostResource></Item><Item><rasd:ResourceType>17</rasd:ResourceType><rasd:HostResource>ovf:/disk/disk1</rasd:HostResource></Item></VirtualHardwareSection></VirtualSystem>');
+  const filtered=withoutIsoMedia(xml);
+  expect(filtered.removed).toBe(1);
+  expect(filtered.xml).not.toContain('vmware.cdrom.iso');
+  expect(filtered.xml).toContain('ovf:/disk/disk1');
+  expect(filtered.xml).toContain('xmlns:rasd="urn:rasd"');
+  const folder=join(temp,'iso-test');await mkdir(folder);
+  const path=join(folder,'backup.ova');const original=Buffer.concat([tar('machine.ovf',Buffer.from(xml)),tar('disk.vmdk',Buffer.from('disk')),Buffer.alloc(1024)]);
+  await writeFile(path,original);
+  const p=make();await p.connect();
+  try{
+    await expect(p.datastores.deploy({kind:'local',path},options('Com ISO'),()=>undefined)).rejects.toThrow(/FileNotFound.*missing.iso/);
+    expect(fake.stats.methods).toContain('HttpNfcLeaseAbort');
+    const done=await p.datastores.deploy({kind:'local',path},{...options('Sem ISO'),ignoreIso:true},()=>undefined);
+    expect(done.warnings.join(' ')).toContain('CD/DVD');
+    expect(await readFile(path)).toEqual(original);
+  }finally{await p.disconnect();}
+},30000);

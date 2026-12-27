@@ -10,6 +10,7 @@ import { buildCsp } from './csp';
 import { ConsoleHub } from './console-hub';
 import { SshHub } from './ssh-hub';
 import { DockerFilesWindow } from './docker-files-window';
+import { EsxiImportHistory } from './esxi-import-history';
 import { EsxiDatastoreWindows } from './esxi-datastore-window';
 import { EditorWindow } from './editor-window';
 import { SftpHub } from './sftp-hub';
@@ -103,8 +104,8 @@ async function main(): Promise<void> {
   registerFileIcons(win, sender => dockerFiles.isOwner(sender) || esxiDatastoreWindows.isOwner(sender));
   win.on('closed', () => { dockerFiles.destroy(); esxiDatastoreWindows.destroy(); });
   win.on('close', event => { if (!esxiDatastoreWindows.closeBeforeExit() || !editor.closeBeforeExit() || !dockerFiles.closeBeforeExit()) event.preventDefault(); });
-  const extras = { hub, ssh, sshHub, sftpHub, editor, dockerFiles, esxiDatastoreWindows, dialogs: {
-    chooseVmPackage: () => dialog.showOpenDialog(win, { title: 'Importar OVA, OVF ou VMX', properties: ['openFile'], filters: [{name:'Appliances OVA / OVF e backups VMX',extensions:['ova','ovf','vmx']}] }),
+  const extras = { hub, ssh, sshHub, sftpHub, editor, dockerFiles, esxiDatastoreWindows, esxiImportHistory:new EsxiImportHistory(dataDir), dialogs: {
+    chooseVmPackage: (defaultPath?:string) => dialog.showOpenDialog(win, { ...(defaultPath?{defaultPath}:{}), title: 'Importar OVA, OVF ou VMX', properties: ['openFile'], filters: [{name:'Appliances OVA / OVF e backups VMX',extensions:['ova','ovf','vmx']}] }),
     chooseUploadFiles: () => dialog.showOpenDialog({ title: 'Selecionar arquivos para enviar', properties: ['openFile', 'multiSelections'] }),
     chooseDownloadPath: async (defaultName: string) => { const result = await dialog.showSaveDialog({ title: 'Salvar arquivo remoto', defaultPath: defaultName }); return { canceled: result.canceled, filePath: result.filePath }; },
     chooseDownloadDirectory: () => dialog.showOpenDialog({ title: 'Selecionar pasta para os downloads', properties: ['openDirectory', 'createDirectory'] }),

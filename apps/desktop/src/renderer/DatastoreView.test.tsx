@@ -3,6 +3,7 @@ import { afterEach,expect,it,vi } from 'vitest';
 import type { ConnectionDTO, EsxiDatastoreRequest, EsxiDatastoreResponse, IpcResult } from '@ivm/shared';
 import { DatastoreView } from './views/DatastoreView';
 import { EsxiLocalImport } from './views/EsxiLocalImport';
+import { DatastoreCatalog, datastoreForecast } from './views/DatastoreCatalog';
 const old=window.ivm;
 afterEach(()=>{cleanup();vi.restoreAllMocks();window.ivm=old;});
 const host:ConnectionDTO={id:'c1',name:'ESXi',platform:'esxi',host:'192.168.1.2',port:443,username:'root',readOnly:false,enabled:true,tlsStatus:'trusted',hasSecret:true,status:'connected',createdAt:'',updatedAt:''};
@@ -13,6 +14,8 @@ function setup(connection=host, local=false){
     if(req.action==='browse')data=req.path===''?[{name:'backup',path:'backup',kind:'directory',size:null,modifiedAt:null}]:[{name:'vm.ova',path:'backup/vm.ova',kind:'file',size:100,modifiedAt:null}];
     if(req.action==='inspectRemote')data={name:'vm.ova',format:'ova',origin:'datastore',token:'remote',path:req.path,datastoreId:req.datastoreId,networks:['origem']};
     if(req.action==='networks')data=[{id:'c1:net',name:'VM Network',connectionId:'c1'}];
+    if(req.action==='recentLocal')data=[{id:'recent',name:'saved.ova',path:'/backups/saved.ova',selectedAt:'2026-12-27T00:00:00Z',importedAt:'2026-12-27T00:01:00Z'}];
+    if(req.action==='selectRecent')data={name:'saved.ova',format:'ova',origin:'local',token:'recent-token',networks:[]};
     if(req.action==='selectLocal')data={name:'saved.vmx',format:'vmx',origin:'local',token:'local',networks:[]};
     if(req.action==='deploy')data={message:'Máquina criada',warnings:[]};
     return {ok:true,data};
@@ -35,7 +38,7 @@ it('navega por teclado e implanta OVA remoto com confirmação e rede de destino
   fireEvent.click(screen.getByRole('button',{name:'Implantar'}));
   expect(api.mock.calls.some(([r])=>r.action==='deploy')).toBe(false);
   confirm.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:'Implantar'}));
-  await waitFor(()=>expect(api).toHaveBeenCalledWith({connectionId:'c1',action:'deploy',token:'remote',confirmed:true,options:{datastoreId:'c1:ds',name:'vm',provisioning:'thin',networks:[{source:'origem',networkId:'c1:net'}]}}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith({connectionId:'c1',action:'deploy',token:'remote',confirmed:true,options:{datastoreId:'c1:ds',name:'vm',provisioning:'thin',ignoreIso:true,networks:[{source:'origem',networkId:'c1:net'}]}}));
   expect(await screen.findByText('Máquina criada')).toBeTruthy();
 });
 it('implanta VMX vindo do seletor de arquivos, usando apenas token da origem',async()=>{
@@ -56,4 +59,26 @@ it('mantém as operações de escrita desabilitadas em uma conexão somente leit
 it('bloqueia importações locais em conexões somente leitura',()=>{
   setup({...host,readOnly:true},true);
   expect((screen.getByRole('button',{name:'Importar OVA'}) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('seleciona um arquivo do histórico sem solicitar o seletor nativo e permite configurar novo nome',async()=>{
+  const api=setup(host,true);
+  fireEvent.click(screen.getByRole('button',{name:'Recentes ▾'}));
+  fireEvent.click(await screen.findByRole('button',{name:/^saved\.ova/}));
+  await screen.findByRole('dialog',{name:'Importar OVA'});
+  fireEvent.change(screen.getByLabelText('Nome da máquina'),{target:{value:'Nova VM'}});
+  expect(api).toHaveBeenCalledWith({action:'selectRecent',connectionId:'c1',recentId:'recent'});
+  expect(api.mock.calls.some(([r])=>r.action==='selectLocal')).toBe(false);
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button',{name:'Importar'}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith(expect.objectContaining({action:'deploy',token:'recent-token',options:expect.objectContaining({name:'Nova VM',ignoreIso:true})})));
+});
+it('mostra previsão acima da capacidade e mantém ausência de dados como desconhecida',async()=>{
+  const base={id:'c1:ds',name:'storage',capacity:1000,freeSpace:200,accessible:true};
+  expect(datastoreForecast({...base,uncommitted:400})).toEqual({used:800,projected:1200,remaining:-200});
+  expect(datastoreForecast(base)?.projected).toBeNull();
+  window.ivm={...old,esxiDatastore:vi.fn(async()=>({ok:true as const,data:[{...base,uncommitted:400}]}))};
+  render(<DatastoreCatalog connection={host}/>);
+  expect(await screen.findByText('Excede a capacidade',{exact:false})).toBeTruthy();
+  expect(screen.getByText('Faltariam 200 B')).toBeTruthy();
 });

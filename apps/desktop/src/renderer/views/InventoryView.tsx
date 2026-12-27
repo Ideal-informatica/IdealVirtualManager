@@ -47,6 +47,7 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
       </nav>}
       {server?.platform==='esxi'&&serverTab==='datastores'?<DatastoreCatalog key={server.id} connection={server}/>:<>
       {entries.map((e) => e.error && <p key={e.connection.id} role="alert" className="error-text">{e.connection.name}: {e.error}</p>)}
+      <p className="muted">Dica: clique no nome para abrir a VM ou use o botão direito do mouse para ver todas as ações.</p>
       <input type="search" placeholder="Buscar por nome, ID, host, IP ou estado" aria-label="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
       <table>
         <thead><tr><th>Nome</th><th>Tipo</th><th>Estado</th><th>IP</th><th>Host/Nó</th><th>Plataforma</th><th>Ações</th></tr></thead>
@@ -62,7 +63,6 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
           {rows.length === 0 && <tr><td colSpan={7} className="muted">Nenhum resultado.</td></tr>}
         </tbody>
       </table>
-      <p className="muted">Dica: clique no nome para abrir a VM ou use o botão direito do mouse para ver todas as ações.</p>
 
       </>}
     </section>

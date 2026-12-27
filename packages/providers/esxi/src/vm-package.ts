@@ -4,6 +4,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ValidationError, type VmPackageFormat } from '@ivm/core';
 import { asArray, get, parseXml } from './xml';
+import { XMLBuilder, XMLParser } from 'fast-xml-parser';
 
 export const MAX_DESCRIPTOR=4*1024*1024;
 export function datastorePath(value:unknown,root=true):string {
@@ -35,6 +36,35 @@ export function ovfInfo(xml:string) {
   const networks=asArray(get(envelope,'NetworkSection','Network')).map(n=>get(n,'@_name')).filter((n):n is string=>typeof n==='string'&&!!n);
   if(new Set(networks).size!==networks.length||networks.length>128)throw new ValidationError('Redes do OVF inválidas.');
   return networks;
+}
+/** Edit only the in-memory descriptor, not the OVA/OVF or its virtual disks.
+ * Remove ISO-backed CD/DVD Items from the standard VirtualHardwareSection.
+ * Namespace prefixes, attributes and unrelated device order are preserved. */
+export function withoutIsoMedia(xml:string):{xml:string;removed:number} {
+  ovfInfo(xml);
+  const opts={preserveOrder:true,ignoreAttributes:false,attributeNamePrefix:'@_',parseTagValue:false,parseAttributeValue:false,trimValues:false,commentPropName:'#comment'};
+  type Node=Record<string,unknown>;
+  function children(nodes:Node[],local:string):Node[][] {
+    return nodes.flatMap(n=>Object.entries(n).flatMap(([key,value])=>key.split(':').at(-1)===local&&Array.isArray(value)?[value as Node[]]:[]));
+  }
+  function value(nodes:Node[],name:string):string {
+    return children(nodes,name).flatMap(n=>n.map(v=>typeof v['#text']==='string'?v['#text']:'')).join('').trim();
+  }
+  const doc=new XMLParser(opts).parse(xml) as Node[];
+  let removed=0;
+  for(const envelope of children(doc,'Envelope'))for(const system of children(envelope,'VirtualSystem')){
+    for(const hardware of children(system,'VirtualHardwareSection')){
+      for(let i=hardware.length-1;i>=0;i--){
+        const item=children([hardware[i]!],'Item')[0];
+        if(!item)continue;
+        const resource=value(item,'ResourceType'),subtype=value(item,'ResourceSubType'),host=value(item,'HostResource');
+        if((resource==='15'||resource==='16')&&(/iso/i.test(subtype)||/\.iso(?:$|[?&#])/i.test(host)||/^ovf:\/file\//i.test(host)||/^\[/.test(host))){
+          hardware.splice(i,1);removed++;
+        }
+      }
+    }
+  }
+  return {xml:removed?new XMLBuilder({...opts,suppressEmptyNode:false}).build(doc):xml,removed};
 }
 export function packageMember(value:string):string {
   let path:string;

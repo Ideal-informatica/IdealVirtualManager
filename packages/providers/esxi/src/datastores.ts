@@ -9,7 +9,7 @@ import { PermissionError, ProviderUnavailableError, TimeoutError, ValidationErro
 import type { VimClient } from './vim-client';
 import { asArray, esc, get, str, text, deepFind, isMoRef, isNfcLeaseRef } from './xml';
 import { childPath, datastorePath, descriptorFile, fileName, inspectVmxFolder, localMember, ovaIndex, ovfInfo, packageFormat,
-  packageMember, parentPath, readDescriptor, regularFile, remoteOvaDescriptor } from './vm-package';
+  packageMember, parentPath, readDescriptor, regularFile, remoteOvaDescriptor, withoutIsoMedia } from './vm-package';
 
 type Progress=(p:DatastoreProgress)=>void;
 export type EsxiPackageSource={kind:'local';path:string}|{kind:'datastore';datastoreId:string;path:string};
@@ -36,13 +36,39 @@ export class EsxiDatastoreBrowser {
   private async direct(){const c=await this.client.serviceContent();if(c.apiType!=='HostAgent')throw new ValidationError('O explorador está disponível para conexões diretas ao host ESXi.');return c;}
   private async stores():Promise<Store[]>{
     await this.direct();
-    return (await this.client.listObjects('Datastore',['name','browser','summary.capacity','summary.freeSpace','summary.accessible'])).map(o=>({
+    return (await this.client.listObjects('Datastore',['name','browser','summary.capacity','summary.freeSpace','summary.accessible','summary.uncommitted'])).map(o=>({
       id:this.connectionId+':'+o.id,moid:o.id,browser:text(o.props.browser)??'',name:text(o.props.name)??o.id,
-      capacity:number(o.props['summary.capacity']),freeSpace:number(o.props['summary.freeSpace']),accessible:text(o.props['summary.accessible'])!=='false'
+      capacity:number(o.props['summary.capacity']),freeSpace:number(o.props['summary.freeSpace']),uncommitted:number(o.props['summary.uncommitted']),accessible:text(o.props['summary.accessible'])!=='false'
     }));
   }
   async listStores():Promise<EsxiDatastore[]>{
-    return (await this.stores()).map(({id,name,capacity,freeSpace,accessible})=>({id,name,capacity,freeSpace,accessible}));
+    const stores=await this.stores();
+    // Some standalone ESXi releases omit summary.uncommitted. Derive it from
+    // the per-datastore VM storage breakdown, never from whole-VM totals.
+    const missing=new Set(stores.filter(s=>s.accessible&&s.uncommitted==null).map(s=>s.moid));
+    if(missing.size){
+      try{
+        const vms=await this.client.listObjects('VirtualMachine',['datastore','storage.perDatastoreUsage']);
+        const sums=new Map([...missing].map(id=>[id,0]));
+        const unknown=new Set<string>();
+        for(const vm of vms){
+          const raw=vm.props['storage.perDatastoreUsage'];
+          const usage=asArray(get(raw,'VirtualMachineUsageOnDatastore')??(get(raw,'datastore')?raw:undefined));
+          const references=asArray(get(vm.props.datastore,'ManagedObjectReference')??vm.props.datastore).map(text).filter((id):id is string=>!!id);
+          const reported=new Set<string>();
+          for(const u of usage){
+            const id=text(get(u,'datastore'));if(!id||!missing.has(id))continue;
+            reported.add(id);
+            const n=number(get(u,'uncommitted')),total=(sums.get(id)??0)+(n??0);
+            if(n===null||!Number.isSafeInteger(total))unknown.add(id);else sums.set(id,total);
+          }
+          if(references.length){for(const id of references)if(missing.has(id)&&!reported.has(id))unknown.add(id);}
+          else if(!usage.length){for(const id of missing)unknown.add(id);}
+        }
+        for(const s of stores)if(missing.has(s.moid)&&!unknown.has(s.moid))s.uncommitted=sums.get(s.moid)??null;
+      }catch{/* Keep unknown instead of displaying a misleading zero. */}
+    }
+    return stores.map(({id,name,capacity,freeSpace,accessible,uncommitted})=>({id,name,capacity,freeSpace,accessible,uncommitted:accessible?uncommitted??null:null}));
   }
   private async store(id:string):Promise<Store>{
     const moid=this.unprefix(id);const store=(await this.stores()).find(s=>s.moid===moid);
@@ -214,7 +240,8 @@ export class EsxiDatastoreBrowser {
     }finally{if(stage)await rm(stage,{recursive:true,force:true});}
   }
   private async importOvf(store:Store,xml:string,openFile:(path:string)=>Promise<{size:number|null;stream:Readable}>,options:EsxiDeploymentOptions,progress:Progress):Promise<EsxiDeploymentResult>{
-    const networks=ovfInfo(xml);const mappings=options.networks;
+    const adjusted=options.ignoreIso?withoutIsoMedia(xml):{xml,removed:0};
+    const networks=ovfInfo(adjusted.xml);const mappings=options.networks;
     if(mappings.length!==networks.length||networks.some(n=>mappings.filter(m=>m.source===n).length!==1))
       throw new ValidationError('Mapeie todas as redes declaradas no OVF.');
     const available=await this.client.listObjects('Network',['name']);
@@ -225,16 +252,28 @@ export class EsxiDatastoreBrowser {
     }).join('');
     const target=await this.vmTarget(),c=await this.direct();
     const result=await this.client.callFull('CreateImportSpec','OvfManager',requireMoid(c.ovfManager,'o gerenciador OVF'),
-      '<ovfDescriptor>'+esc(xml)+'</ovfDescriptor><resourcePool type="ResourcePool">'+esc(target.pool)+'</resourcePool><datastore type="Datastore">'+esc(store.moid)+'</datastore>'+
+      '<ovfDescriptor>'+esc(adjusted.xml)+'</ovfDescriptor><resourcePool type="ResourcePool">'+esc(target.pool)+'</resourcePool><datastore type="Datastore">'+esc(store.moid)+'</datastore>'+
       '<cisp><locale></locale><deploymentOption></deploymentOption><entityName>'+esc(vmName(options.name))+'</entityName><hostSystem type="HostSystem">'+esc(target.host)+'</hostSystem>'+networkXml+'<diskProvisioning>'+options.provisioning+'</diskProvisioning></cisp>');
     const rv=get(result.result,'returnval');
     const errors=asArray(get(rv,'error'));if(errors.length)throw new ValidationError('ESXi recusou o OVF: '+errors.map(e=>str(e,'localizedMessage')??'erro de compatibilidade').join('; '));
     const warnings=asArray(get(rv,'warning')).map(w=>str(w,'localizedMessage')??'Aviso de compatibilidade OVF.');
+    if(adjusted.removed)warnings.push('Foram ignoradas '+adjusted.removed+' unidade(s) CD/DVD com mídia ISO; o arquivo de origem e os discos virtuais foram preservados.');
     // Preserve the typed import specification exactly as generated by the trusted ESXi; the generic XML parser loses namespaces.
     const spec=result.text.match(/<importSpec\b([^>]*)>([\s\S]*?)<\/importSpec>/);
     if(!spec||!get(rv,'importSpec'))throw new ProviderUnavailableError('O ESXi não gerou uma especificação de importação.');
     const items=asArray(get(rv,'fileItem')).map(item=>({path:str(item,'path')??'',deviceId:str(item,'deviceId')??'',size:number(get(item,'size')),create:str(item,'create')==='true'}));
     for(const item of items){packageMember(item.path);if(!item.deviceId)throw new ValidationError('O OVF possui item de importação inválido.');}
+    // Check files and sizes before creating the VM/lease. A missing VMDK must
+    // not leave behind a partially deployed machine on the target host.
+    for(const item of items){
+      let source:{size:number|null;stream:Readable}|undefined;
+      try{source=await openFile(item.path);}
+      catch{throw new ValidationError('Arquivo necessário ao OVF/OVA não encontrado ou inacessível: '+item.path);}
+      finally{source?.stream.destroy();}
+      const size=source.size??item.size;
+      if(size===null||!Number.isSafeInteger(size)||size<=0||(item.size!==null&&item.size>0&&item.size!==size))
+        throw new ValidationError('Tamanho do arquivo OVF não corresponde ao descritor: '+item.path);
+    }
     progress({phase:'Preparando importação OVF',item:options.name,transferred:0,total:null});
     const lease=requireMoid(str(await this.client.call('ImportVApp','ResourcePool',target.pool,
       '<spec'+spec[1]+(spec[1]?.includes('xmlns:vim25=')?'':' xmlns:vim25="urn:vim25"')+'>'+spec[2]+'</spec><folder type="Folder">'+esc(target.folder)+'</folder><host type="HostSystem">'+esc(target.host)+'</host>'),'returnval'),'a sessão NFC',isNfcLeaseRef);
@@ -245,7 +284,14 @@ export class EsxiDatastoreBrowser {
         const obj=await this.client.getObject('HttpNfcLease',lease,['state','info','error']);
         const state=text(obj?.props.state);
         if(state==='ready'){info=obj?.props.info;break;}
-        if(state==='error'||state==='done')throw new ProviderUnavailableError('ESXi não iniciou a importação: '+(text(deepFind(obj?.props.error,'localizedMessage'))??state));
+        if(state==='error'||state==='done'){
+          const fault=obj?.props.error;
+          const detail=text(deepFind(fault,'localizedMessage'))??state;
+          const file=text(deepFind(fault,'file'));
+          const missing=/FileNotFound/i.test(detail)||JSON.stringify(fault??{}).includes('FileNotFound');
+          throw new ProviderUnavailableError('ESXi não iniciou a importação: '+detail+(file?' · Arquivo: '+file:'')+
+            (missing?' · Verifique o datastore de destino, mídias ISO vinculadas e tarefas anteriores. '+(options.ignoreIso?'A opção de ignorar ISO foi aplicada.':'Tente importar com a opção de ignorar mídias ISO.')+' Se persistir, consulte /var/log/hostd.log no ESXi.':''));
+        }
         if(Date.now()>deadline)throw new TimeoutError('Tempo esgotado preparando a importação OVF.');
         await delay(this.poll);
       }

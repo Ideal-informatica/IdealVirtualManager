@@ -23,6 +23,7 @@ export interface FakeEsxi {
   console: FakeConsole;
   expireSessions(): void;
   failTasks: boolean;
+  omitDatastoreUncommitted: boolean;
   hangRequests: boolean;
   close(): Promise<void>;
 }
@@ -68,7 +69,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const datastoreFiles=new Map<string,Buffer>([['backup/backup.vmx',Buffer.from('config.version = "8"')],['backup/disk.vmdk',Buffer.from('disk')],['install.iso',Buffer.from('ISO')]]);
   const datastoreFolders=new Set(['','backup']);
   const nfcUploaded:Buffer[]=[];const registeredPaths=new Map<string,string>();
-  const nfcLeaseIds:string[]=[];let activeLease:string|null=null;let nfcPath='';
+  const nfcLeaseIds:string[]=[];let activeLease:string|null=null;let nfcPath='';let importHasIso=false;
   const sessions = new Set<string>();
   const tasks = new Map<string, { polls: number; error: boolean; result?: string }>();
   let seq = 0;
@@ -111,6 +112,8 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       add('config.hardware.memoryMB', sval('int', vm.memoryMB));
       add('config.annotation', vm.annotation ? sval('string', vm.annotation) : null);
       add('config.files.vmPathName', sval('string', registeredPaths.get(id)??`[datastore1] ${vm.name}/${vm.name}.vmx`));
+      add('datastore','<val xsi:type="ArrayOfManagedObjectReference"><ManagedObjectReference type="Datastore">datastore-1</ManagedObjectReference></val>');
+      add('storage.perDatastoreUsage','<val xsi:type="ArrayOfVirtualMachineUsageOnDatastore"><VirtualMachineUsageOnDatastore><datastore type="Datastore">datastore-1</datastore><committed>1024</committed><uncommitted>21474836480</uncommitted></VirtualMachineUsageOnDatastore></val>');
       add('summary.quickStats.overallCpuUsage', vm.power === 'poweredOn' ? sval('int', 250) : null);
       add('summary.quickStats.guestMemoryUsage', vm.power === 'poweredOn' ? sval('int', 1024) : null);
       add('config.hardware.device', `<val xsi:type="ArrayOfVirtualDevice">${vm.devices.join('')}</val>`);
@@ -120,7 +123,8 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
     } else if(type==='ComputeResource'){
       add('resourcePool','<val type="ResourcePool" xsi:type="ManagedObjectReference">ha-root-pool</val>');
     } else if(type==='HttpNfcLease'){
-      add('state',sval('string','ready'));
+      add('state',sval('string',importHasIso?'error':'ready'));
+      if(importHasIso)add('error','<val xsi:type="LocalizedMethodFault"><fault xsi:type="FileNotFound"><file>[old-datastore] missing.iso</file></fault><localizedMessage>A general system error occurred: vim.fault.FileNotFound</localizedMessage></val>');
       add('info','<val xsi:type="HttpNfcLeaseInfo"><deviceUrl><key>disk-1</key><importKey>disk-1</importKey><url>https://*:'+server.port+nfcPath+'</url></deviceUrl><leaseTimeout>60</leaseTimeout></val>');
     } else if (type === 'HostSystem') {
       add('parent','<val type="ComputeResource" xsi:type="ManagedObjectReference">ha-compute</val>');
@@ -130,6 +134,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       add('summary.quickStats.overallCpuUsage', sval('int', 3600)); add('summary.quickStats.overallMemoryUsage', sval('int', 12288));
     } else if (type === 'Datastore') {
       add('name', sval('string', 'datastore1')); add('browser', '<val type="HostDatastoreBrowser" xsi:type="ManagedObjectReference">browser-1</val>'); add('summary.accessible', sval('boolean', true));
+      if(!server.omitDatastoreUncommitted)add('summary.uncommitted',sval('long',400*1024**3));
       add('summary.capacity', sval('long', 500 * 1024 ** 3)); add('summary.freeSpace', sval('long', 200 * 1024 ** 3));
     } else if (type === 'Network') {
       add('name', sval('string', id === 'network-2' ? 'externa' : 'VM Network'));
@@ -184,6 +189,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         return {status:200,xml:task()};
       }
       case 'CreateImportSpec': {
+        importHasIso=unesc(argId(/<ovfDescriptor>([\s\S]*?)<\/ovfDescriptor>/)).includes('vmware.cdrom.iso');
         // CommonParams precede os campos específicos; ambos os valores podem ser vazios.
         const cisp=argId(/<cisp>([\s\S]*?)<\/cisp>/);
         for(const field of ['locale','deploymentOption','entityName']){
@@ -369,7 +375,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const server: FakeEsxi = {
     host: '127.0.0.1', port: (httpServer.address() as AddressInfo).port,
     fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, datastoreFiles, datastoreFolders, nfcUploaded, nfcLeaseIds, stats, defaultDevices, console: consoleState,
-    expireSessions: () => sessions.clear(), failTasks: false, hangRequests: false,
+    expireSessions: () => sessions.clear(), failTasks: false, omitDatastoreUncommitted:false, hangRequests: false,
     close: () => new Promise((r) => { httpServer.closeAllConnections(); httpServer.close(() => r()); }),
   };
   return server;

@@ -48,6 +48,8 @@ it('mantém uma janela nativa por datastore, restringe IPC, evita fechar em tran
   expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'other',action:'stores'})).toBe(false);
   expect(manager.allows(first.webContents,IPC_CHANNELS.vmPower,{})).toBe(false);
   expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'c1',action:'selectLocal'})).toBe(false);
+  expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'c1',action:'recentLocal'})).toBe(false);
+  expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'c1',action:'selectRecent',recentId:'x'})).toBe(false);
   expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'c1',action:'deploy',options:{datastoreId:'other:ds'}})).toBe(false);
   await expect(manager.run(first.webContents,{...b,action:'upload'},async()=>null)).rejects.toThrow();
   let done!:()=>void;
