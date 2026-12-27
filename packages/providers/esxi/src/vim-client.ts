@@ -74,7 +74,6 @@ export class VimClient {
   private content: ServiceContent | null = null;
   private creds: { user: string; pass: string } | null = null;
   private relogin:Promise<void>|undefined;
-  private legacyNfcProperties=false;
 
   constructor(private readonly o: VimClientOptions) {}
 
@@ -141,6 +140,10 @@ export class VimClient {
       return { result: r.result, text: r.text };
     } catch (err) {
       if (!(err instanceof SessionExpired)) throw err;
+      // NFC references belong to the session that created them. A fresh login
+      // cannot recover an outstanding lease; report the native session failure.
+      if(thisType==='HttpNfcLease'||thisType==='PropertyCollector'&&args.includes('<obj type="HttpNfcLease">'))
+        throw new AuthenticationError('A sessão de importação NFC do ESXi expirou. Confira as tarefas do host antes de repetir.');
       if (!this.creds) throw new AuthenticationError('Sessão expirada no ESXi. Conecte novamente.');
       this.o.logger?.info('sessão ESXi expirada; refazendo login');
       // Simultaneous read-only metrics and deployment requests must not replace
@@ -283,45 +286,6 @@ export class VimClient {
       for (const ps of asArray(get(oc, 'propSet'))) { const name = str(ps, 'name'); if (name) props[name] = get(ps, 'val'); }
       return { type: String(get(oc, 'obj', '@_type') ?? type), id: str(oc, 'obj') ?? '', props };
     });
-  }
-
-  /** Native PropertyCollector retrieval of a session-scoped NFC lease (vSphere >=4.1).
-   * Older HostAgents may only implement RetrieveProperties correctly. Read the
-   * exact lease returned by ImportVApp; do not confuse a missing state with initialization. */
-  async leaseProperties(id:string,paths:string[],signal?:AbortSignal):Promise<Record<string,unknown>>{
-    const c=await this.serviceContent();
-    const spec='<specSet><propSet><type>HttpNfcLease</type>'+paths.map(p=>'<pathSet>'+p+'</pathSet>').join('')+
-      '</propSet><objectSet><obj type="HttpNfcLease">'+esc(id)+'</obj><skip>false</skip></objectSet></specSet>';
-    const collect=(values:unknown)=>{
-      const obj=asArray(values).find(o=>str(o,'obj')===id);
-      if(!obj)return undefined;
-      const props:Record<string,unknown>={};
-      for(const ps of asArray(get(obj,'propSet'))){const name=str(ps,'name');if(name)props[name]=get(ps,'val');}
-      return {props,missing:asArray(get(obj,'missingSet'))};
-    };
-    let found:ReturnType<typeof collect>;
-    if(!this.legacyNfcProperties){
-      try{
-        const rv=get(await this.call('RetrievePropertiesEx','PropertyCollector',c.propertyCollector,spec+'<options/>',signal),'returnval');
-        found=collect(get(rv,'objects'));
-        const token=str(rv,'token');
-        if(token)await this.call('CancelRetrievePropertiesEx','PropertyCollector',c.propertyCollector,'<token>'+esc(token)+'</token>');
-      }catch(e){
-        if(!(e instanceof UnsupportedOperationError))throw e;
-        this.legacyNfcProperties=true;
-      }
-      if(found&&found.props[paths[0]!]!==undefined)return found.props;
-    }
-    // A legacy query is useful if an old HostAgent omits the object/property
-    // from RetrievePropertiesEx. It is still a native, read-only SOAP operation.
-    const legacy=collect(get(await this.call('RetrieveProperties','PropertyCollector',c.propertyCollector,spec,signal),'returnval'));
-    if(legacy&&legacy.props[paths[0]!]!==undefined){this.legacyNfcProperties=true;return legacy.props;}
-    const observed=legacy??found;
-    const missing=observed?.missing.find(m=>str(m,'path')===paths[0]);
-    const fault=get(missing,'fault');
-    if(fault)throw mapFault(str(fault,'localizedMessage')??'Propriedade NFC indisponível: '+paths[0],get(fault,'fault')??fault);
-    if(!observed)throw new ProviderUnavailableError('O ESXi não retornou o objeto da sessão NFC solicitada.');
-    return observed.props;
   }
 
   /** Todos os objetos de um tipo (VirtualMachine, HostSystem, Datastore, Network...) via ContainerView recursivo. */

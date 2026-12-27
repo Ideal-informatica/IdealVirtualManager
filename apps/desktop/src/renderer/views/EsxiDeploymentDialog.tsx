@@ -23,7 +23,7 @@ export function EsxiDeploymentDialog({ source, serverName, stores, networks, pre
   const accessible = stores.filter(s => s.accessible);
   const [name, setName] = useState(source.name.replace(/\.(?:vmx|ovf|ova)$/i, ''));
   const [destination, setDestination] = useState(accessible.some(s => s.id === preferredDestination) ? preferredDestination! : accessible.length === 1 ? accessible[0]!.id : '');
-  const [ignoreIso,setIgnoreIso]=useState(true);
+  const [ignoreIso,setIgnoreIso]=useState(false);
   const [provisioning, setProvisioning] = useState<'thin'|'thick'>('thin');
   const [mapping,setMapping] = useState<Record<string,string>>(() => Object.fromEntries(source.networks.map(n => [n, networks.find(l => l.name === n)?.id ?? (networks.length === 1 ? networks[0]!.id : '')])));
   const remoteVmx = source.origin === 'datastore' && source.format === 'vmx';
@@ -43,7 +43,7 @@ export function EsxiDeploymentDialog({ source, serverName, stores, networks, pre
     {source.format === 'vmx' && local && <p className="warn">A pasta que contém o VMX e seus discos será copiada para uma nova pasta no datastore. Use um backup completo de uma VM desligada.</p>}
     {source.format !== 'vmx' && <><label>Provisionamento de discos<select value={provisioning} onChange={e => setProvisioning(e.target.value as 'thin'|'thick')} disabled={locked}><option value="thin">Thin (dinâmico)</option><option value="thick">Thick (pré-alocado)</option></select></label>
       <label className="ds-iso-option"><input type="checkbox" checked={ignoreIso} onChange={e=>setIgnoreIso(e.target.checked)} disabled={locked}/> Ignorar mídias ISO de CD/DVD</label>
-      <small className="muted">Evita referências a ISOs indisponíveis. As unidades CD/DVD com ISO são omitidas da nova VM; o OVA/OVF e os discos VMDK originais não são alterados.</small>
+      <small className="muted">Por padrão, o descritor original é enviado ao ESXi. Marque somente se precisar omitir unidades CD/DVD que referenciam ISOs indisponíveis.</small>
       {!!source.networks.length && <fieldset><legend>Mapeamento de redes</legend>{source.networks.map(n => <label key={n}>{n}<select value={mapping[n] ?? ''} onChange={e => setMapping(m => ({ ...m, [n]:e.target.value }))} disabled={locked}><option value="">Selecionar rede de destino</option>{networks.map(net => <option key={net.id} value={net.id}>{net.name}</option>)}</select></label>)}</fieldset>}
       {source.format === 'ova' && !local && <p className="warn">O OVA remoto será preparado temporariamente no computador. É necessário espaço local para o arquivo completo.</p>}</>}
     <small className="muted">A máquina permanecerá desligada após a implantação.</small>

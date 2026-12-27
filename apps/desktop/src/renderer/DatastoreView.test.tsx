@@ -36,7 +36,7 @@ it('navega por teclado e implanta OVA remoto sem confirmação redundante e com 
   await screen.findByRole('dialog',{name:'Implantar máquina virtual'});
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button',{name:'Implantar'}));
-  await waitFor(()=>expect(api).toHaveBeenCalledWith({connectionId:'c1',action:'deploy',token:'remote',confirmed:true,options:{datastoreId:'c1:ds',name:'vm',provisioning:'thin',ignoreIso:true,networks:[{source:'origem',networkId:'c1:net'}]}}));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith({connectionId:'c1',action:'deploy',token:'remote',confirmed:true,options:{datastoreId:'c1:ds',name:'vm',provisioning:'thin',ignoreIso:false,networks:[{source:'origem',networkId:'c1:net'}]}}));
   expect(await screen.findByText('Máquina criada')).toBeTruthy();
   expect(confirm).not.toHaveBeenCalled();
 });
@@ -73,7 +73,7 @@ it('seleciona um arquivo do histórico sem solicitar o seletor nativo e permite 
   expect(api.mock.calls.some(([r])=>r.action==='selectLocal')).toBe(false);
   vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button',{name:'Importar'}));
-  await waitFor(()=>expect(api).toHaveBeenCalledWith(expect.objectContaining({action:'deploy',token:'recent-token',options:expect.objectContaining({name:'Nova VM',ignoreIso:true})})));
+  await waitFor(()=>expect(api).toHaveBeenCalledWith(expect.objectContaining({action:'deploy',token:'recent-token',options:expect.objectContaining({name:'Nova VM',ignoreIso:false})})));
 });
 it('mostra previsão acima da capacidade e mantém ausência de dados como desconhecida',async()=>{
   const base={id:'c1:ds',name:'storage',capacity:1000,freeSpace:200,accessible:true};
@@ -135,6 +135,6 @@ it('exibe percentual de preparação do servidor separado dos bytes enviados',as
   expect(screen.getByText('Transferência ainda não iniciada')).toBeTruthy();
   expect(screen.getByRole('progressbar',{name:'Preparação no ESXi'})).toHaveProperty('value',42);
   view.rerender(<EsxiTransferProgress progress={{...progress,initializationProgress:null}} fallback="" onCancel={()=>undefined}/>);
-  expect(screen.getByText('Preparação: percentual não informado pelo ESXi')).toBeTruthy();
+  expect(screen.getByText('Preparação nativa em andamento')).toBeTruthy();
   expect(screen.getByRole('button',{name:'Cancelar importação'})).toHaveProperty('disabled',false);
 });

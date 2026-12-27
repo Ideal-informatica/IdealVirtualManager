@@ -300,40 +300,43 @@ it('consulta tarefas nativas de outro cliente com usuário, progresso e horário
 });
 
 
-it('lê estado NFC pela consulta nativa Ex, mostra preparação e só envia após ready',async()=>{
+it('restaura a consulta original da sessão NFC e não aborta preparação após dois minutos',async()=>{
   const path=join(temp,'prepare-nfc.ova');await writeFile(path,ova());
-  const p=make();await p.connect();
-  fake.nfcInitializationSteps=[0,33,null,72,100];fake.omitLegacyNfcState=true;
+  const p=make();await p.connect();fake.nfcInitializationSteps=[0,33,null,72,100];
   const preparation:(number|null)[]=[];const uploads=fake.nfcUploaded.length;
   const realNow=Date.now;let offset=0;const clock=vi.spyOn(Date,'now').mockImplementation(()=>realNow()+offset);
   try{
-    const before=fake.stats.methods.length;
+    const before=fake.stats.methods.length,requests=fake.stats.soapSessions.length;
     await p.datastores.deploy({kind:'local',path},options('Preparando NFC'),event=>{
       if(event.initializationProgress!==undefined){
         preparation.push(event.initializationProgress);
-        if(event.initializationProgress===33)offset=121000; // pass former two-minute cutoff without sleeping
+        if(preparation.length===3)offset=121000;
         expect(fake.nfcUploaded).toHaveLength(uploads);
       }
     });
-    expect(preparation).toEqual([null,0,33,null,72,100]);
+    expect(preparation).toEqual([null,null,null,null,null,null]);
     const methods=fake.stats.methods.slice(before);
-    expect(methods.filter(m=>m==='RetrievePropertiesEx')).toHaveLength(7);
+    expect(methods).not.toContain('RetrievePropertiesEx');
     expect(methods).toContain('HttpNfcLeaseComplete');
+    const polls=fake.stats.soapSessions.slice(requests).filter(r=>r.type==='HttpNfcLease');
+    expect(polls).toHaveLength(6);
+    expect(polls.every(r=>r.method==='RetrieveProperties')).toBe(true);
     expect(fake.nfcUploaded).toHaveLength(uploads+1);
-  }finally{clock.mockRestore();fake.nfcInitializationSteps=[];fake.omitLegacyNfcState=false;await p.disconnect();}
+    expect(fake.stats.ovfDescriptors.at(-1)).toBe(ovf);
+  }finally{clock.mockRestore();fake.nfcInitializationSteps=[];await p.disconnect();}
 });
 
-it('usa RetrieveProperties legado se o HostAgent não implementar Ex',async()=>{
-  const path=join(temp,'legacy-nfc.ova');await writeFile(path,ova());
-  const p=make();await p.connect();fake.legacyNfcOnly=true;fake.nfcInitializationSteps=[10,70];
+it('não refaz login nem tenta reutilizar uma referência NFC quando a sessão expira',async()=>{
+  const path=join(temp,'expired-nfc.ova');await writeFile(path,ova());
+  const p=make();await p.connect();fake.nfcInitializationSteps=[10,70];
   try{
-    const before=fake.stats.methods.length;
-    const values:(number|null)[]=[];
-    await p.datastores.deploy({kind:'local',path},options('NFC legado'),event=>{if(event.initializationProgress!==undefined)values.push(event.initializationProgress);});
-    expect(values).toEqual([null,10,70]);
-    expect(fake.stats.methods.slice(before).filter(m=>m==='RetrievePropertiesEx')).toHaveLength(1);
-    expect(fake.stats.methods.slice(before)).toContain('HttpNfcLeaseComplete');
-  }finally{fake.legacyNfcOnly=false;fake.nfcInitializationSteps=[];await p.disconnect();}
+    const before=fake.stats.logins,uploads=fake.nfcUploaded.length;
+    await expect(p.datastores.deploy({kind:'local',path},options('NFC expirada'),event=>{
+      if(event.initializationProgress!==undefined)fake.expireSessions();
+    })).rejects.toThrow(/sessão de importação NFC do ESXi expirou/);
+    expect(fake.stats.logins).toBe(before);
+    expect(fake.nfcUploaded).toHaveLength(uploads);
+  }finally{fake.nfcInitializationSteps=[];await p.disconnect();}
 });
 
 it('distingue resposta sem estado de uma sessão realmente inicializando',async()=>{
@@ -350,11 +353,11 @@ it('distingue resposta sem estado de uma sessão realmente inicializando',async(
 it('cancela a preparação NFC antes de transferir qualquer disco',async()=>{
   const path=join(temp,'cancel-nfc-preparation.ova');await writeFile(path,ova());
   const p=make();await p.connect();fake.nfcInitializationSteps=[1,2,3,4,5];
-  const controller=new AbortController(),reason=new Error('cancelamento durante preparação');
+  const controller=new AbortController(),reason=new Error('cancelamento durante preparação');let preparation=0;
   try{
     const uploads=fake.nfcUploaded.length,before=fake.stats.methods.length;
     await expect(p.datastores.deploy({kind:'local',path},options('Cancelar NFC'),event=>{
-      if(event.initializationProgress===2)controller.abort(reason);
+      if(event.initializationProgress!==undefined&&++preparation===3)controller.abort(reason);
     },controller.signal)).rejects.toBe(reason);
     const methods=fake.stats.methods.slice(before);
     expect(methods).toContain('HttpNfcLeaseAbort');

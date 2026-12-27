@@ -1,10 +1,17 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.7  
+**Versão de desenvolvimento:** 0.7.8  
+
+### Novidades 0.7.8
+
+- OVF/OVA: restaura a sequência SOAP original de importação utilizada desde 0.7.1: consultas de inventário sequenciais, CreateImportSpec, ImportVApp, RetrieveProperties da sessão NFC e envio pelos URLs fornecidos pelo ESXi.
+- Cada implantação utiliza uma sessão nativa exclusiva durante a operação, sem compartilhar o cookie da sessão com as consultas automáticas de inventário, métricas e TaskManager. A sessão é encerrada quando a operação termina. Referências NFC não são reutilizadas após expiração da sessão.
+- O descritor OVF original é utilizado por padrão. A omissão de unidades CD/DVD com ISO é somente uma opção explícita. Mantidos o cancelamento, o buffer de transferência, o histórico e a correção fileOwner.
+- A espera apresenta a etapa real de preparação, sem inventar percentual de transferência; o progresso de tarefas continua disponível pelo TaskManager.
 
 ### Novidades 0.7.7
 
-- Importação OVF/OVA: consulta nativa da sessão NFC via PropertyCollector/RetrievePropertiesEx, com compatibilidade com RetrieveProperties. O estado de preparação e seu percentual real (quando informado) são exibidos; as informações dos discos são lidas só quando a sessão estiver pronta.
+- Importação OVF/OVA: tentativa de aperfeiçoar a leitura da sessão NFC com RetrievePropertiesEx (retirada em 0.7.8 em favor da consulta original RetrieveProperties).
 - Enquanto o ESXi confirma o estado de inicialização, a importação aguarda a decisão do host ou cancelamento do usuário, sem abortar automaticamente após 120 segundos. Estados ausentes/inválidos não são tratados como uma espera normal.
 - Importação sem confirmação redundante do navegador: o botão Importar/Implantar do formulário é a confirmação explícita; validações e permissões continuam ativas.
 
