@@ -66,6 +66,7 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
       return {...info,token,origin:source.kind,...(source.kind==='datastore'?{datastoreId:source.datastoreId,path:source.path}:{})};
     };
     switch(action){
+      case 'serverTasks':return service.esxiDatastore(id,action,false,false,p=>p.datastores.recentTasks());
       case 'tasks':return service.listEsxiTasks(id);
       case 'hostMetrics':return service.esxiDatastore(id,action,false,false,p=>p.datastores.hostMetrics());
       case 'importStores':return service.esxiDatastore(id,action,false,false,p=>p.datastores.importStores());

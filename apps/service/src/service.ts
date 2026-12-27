@@ -307,7 +307,7 @@ export class IvmService {
       const result=await this.withProvider(conn,provider=>{
         if(!(provider instanceof EsxiProvider))throw new ValidationError('O explorador exige o provedor ESXi real.');
         return fn(provider,p=>{if(job)this.esxiTasks.progress(job,p);});
-      },!exclusive&&this.datastoreOperations.has(conn.id));
+      },action==='serverTasks'||!exclusive&&this.datastoreOperations.has(conn.id));
       const cancelled=!!(result&&typeof result==='object'&&'cancelled' in result&&result.cancelled===true);
       if(job)this.esxiTasks.update(job,cancelled?'cancelled':'succeeded');
       if(exclusive||write)this.record('datastore.'+action,'success',correlationId,conn);

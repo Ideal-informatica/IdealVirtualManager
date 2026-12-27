@@ -11,6 +11,7 @@ import { ConnectionsView } from './views/ConnectionsView';
 import { DashboardView } from './views/DashboardView';
 import { InventoryView, type ServerTab } from './views/InventoryView';
 import { SshView } from './views/SshView';
+import { EsxiTasksView } from './views/EsxiTasksView';
 import { AboutView } from './views/AboutView';
 import { VmPage } from './views/VmDetailPanel';
 
@@ -137,6 +138,7 @@ export function App() {
           <SshView prefill={sshPrefill} onPrefillUsed={clearPrefill} isActiveView={view === 'ssh'} workspaceMode={sshMode} onWorkspaceModeChange={setSshMode} onNotice={setNotice} onError={setError} />
         </div>
       </main>
+      {!loading&&(view==='server'||view==='vm')&&pageEntry?.connection.platform==='esxi'&&!pageEntry.simulated&&<EsxiTasksView key={pageEntry.connection.id} connection={pageEntry.connection}/>}
       {actions.dialogs}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={closeMenu} />}
     </div>

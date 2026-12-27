@@ -13,7 +13,7 @@ const MAX_RESPONSE = 32 * 1024 * 1024;
 
 export interface ServiceContent {
   rootFolder: string; propertyCollector: string; sessionManager: string; viewManager: string;
-  fileManager: string; ovfManager: string;
+  fileManager: string; ovfManager: string; taskManager: string;
   fullName: string; version: string; build: string; apiVersion: string; apiType: string;
 }
 export interface MoProps { type: string; id: string; props: Record<string, unknown> }
@@ -54,16 +54,18 @@ export class VimClient {
 
   constructor(private readonly o: VimClientOptions) {}
 
-  private async post(body: string, action: string): Promise<{ status: number; text: string; cookies: string[] }> {
-    const timeout = this.o.timeoutMs ?? 30000;
+  private async post(body: string, action: string, signal?:AbortSignal): Promise<{ status: number; text: string; cookies: string[] }> {
+    signal?.throwIfAborted();
+    const timeout = Math.min(this.o.timeoutMs ?? 30000,signal?5000:30000);
     const socket = await connectPinned(this.o.host, this.o.port, this.o.pin, Math.min(timeout, 10000));
+    if(signal?.aborted){socket.destroy();signal.throwIfAborted();}
     // Agent de uso único: entrega o socket JÁ verificado (pin) ao cliente HTTP. Keep-alive evita o meio-fechamento do TLS.
     class OneShotAgent extends http.Agent { override createConnection() { return socket; } }
     const agent = new OneShotAgent({ keepAlive: true, maxSockets: 1 });
     const done = () => { agent.destroy(); socket.destroy(); };
     return new Promise((resolve, reject) => {
       const req = http.request({
-        method: 'POST', host: this.o.host, port: this.o.port, path: '/sdk', agent,
+        method: 'POST', host: this.o.host, port: this.o.port, path: '/sdk', agent, signal,
         headers: {
           'Content-Type': 'text/xml; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
           SOAPAction: `"${action}"`, ...(this.cookie ? { Cookie: this.cookie } : {}),
@@ -82,15 +84,15 @@ export class VimClient {
         res.on('error', (e) => { done(); reject(e); });
       });
       req.setTimeout(timeout, () => req.destroy(new TimeoutError(`O ESXi não respondeu em ${Math.round(timeout / 1000)} s.`)));
-      req.on('error', (err) => { done(); reject(err instanceof IvmError ? err : new ProviderUnavailableError(`Falha de comunicação com o ESXi: ${err.message}`, { cause: err })); });
+      req.on('error', (err) => { done(); reject(signal?.aborted?signal.reason:err instanceof IvmError ? err : new ProviderUnavailableError(`Falha de comunicação com o ESXi: ${err.message}`, { cause: err })); });
       req.end(body);
     });
   }
 
-  private async rawCall(method: string, thisType: string, thisId: string, args: string): Promise<{ result: Xml; cookies: string[]; text: string }> {
+  private async rawCall(method: string, thisType: string, thisId: string, args: string, signal?:AbortSignal): Promise<{ result: Xml; cookies: string[]; text: string }> {
     const body = `${ENVELOPE_OPEN}<${method} xmlns="urn:vim25"><_this type="${thisType}">${esc(thisId)}</_this>${args}</${method}>${ENVELOPE_CLOSE}`;
     const t0 = Date.now();
-    const res = await this.post(body, `urn:vim25/${this.apiVersion}`);
+    const res = await this.post(body, `urn:vim25/${this.apiVersion}`,signal);
     this.o.logger?.debug('vim call', { method, status: res.status, ms: Date.now() - t0 });
     let doc: Xml;
     try { doc = parseXml(res.text); } catch (e) {
@@ -105,11 +107,13 @@ export class VimClient {
   }
 
   /** Chamada autenticada; sessão expirada => novo login e UMA repetição (a operação não chegou a ser executada). */
-  async callFull(method: string, thisType: string, thisId: string, args = ''): Promise<{ result: Xml; text: string }> {
+  async callFull(method: string, thisType: string, thisId: string, args = '', signal?:AbortSignal): Promise<{ result: Xml; text: string }> {
+    signal?.throwIfAborted();
     if(this.relogin)await this.relogin;
+    signal?.throwIfAborted();
     const cookie=this.cookie;
     try {
-      const r = await this.rawCall(method, thisType, thisId, args);
+      const r = await this.rawCall(method, thisType, thisId, args,signal);
       return { result: r.result, text: r.text };
     } catch (err) {
       if (!(err instanceof SessionExpired)) throw err;
@@ -123,7 +127,7 @@ export class VimClient {
         await this.relogin;
       }
       try {
-        const r = await this.rawCall(method, thisType, thisId, args);
+        const r = await this.rawCall(method, thisType, thisId, args,signal);
         return { result: r.result, text: r.text };
       } catch (e2) {
         if (e2 instanceof SessionExpired) throw new AuthenticationError('Sessão expirada no ESXi. Conecte novamente.');
@@ -131,8 +135,8 @@ export class VimClient {
       }
     }
   }
-  async call(method: string, thisType: string, thisId: string, args = ''): Promise<Xml> {
-    return (await this.callFull(method, thisType, thisId, args)).result;
+  async call(method: string, thisType: string, thisId: string, args = '', signal?:AbortSignal): Promise<Xml> {
+    return (await this.callFull(method, thisType, thisId, args,signal)).result;
   }
 
   async serviceContent(): Promise<ServiceContent> {
@@ -144,7 +148,7 @@ export class VimClient {
     this.content = {
       rootFolder: str(rv, 'rootFolder') ?? '', propertyCollector: str(rv, 'propertyCollector') ?? '',
       sessionManager: str(rv, 'sessionManager') ?? '', viewManager: str(rv, 'viewManager') ?? '',
-      fileManager: str(rv, 'fileManager') ?? '', ovfManager: str(rv, 'ovfManager') ?? '',
+      fileManager: str(rv, 'fileManager') ?? '', ovfManager: str(rv, 'ovfManager') ?? '', taskManager: str(rv, 'taskManager') ?? '',
       fullName: str(rv, 'about', 'fullName') ?? 'VMware ESXi', version: str(rv, 'about', 'version') ?? '',
       build: str(rv, 'about', 'build') ?? '', apiVersion, apiType: str(rv, 'about', 'apiType') ?? '',
     };
@@ -225,6 +229,25 @@ export class VimClient {
     const encoded=path.split('/').map(encodeURIComponent).join('/');
     return '/folder/'+encoded+'?dcPath=ha-datacenter&dsName='+encodeURIComponent(datastore);
   }
+  async probeDatastorePath(datastore:string,path:string,signal?:AbortSignal):Promise<number>{
+    signal?.throwIfAborted();
+    if(!this.cookie)throw new AuthenticationError('Sessão ESXi não autenticada.');
+    const socket=await connectPinned(this.o.host,this.o.port,this.o.pin,3500);
+    class ProbeAgent extends http.Agent { override createConnection(){return socket;} }
+    const agent=new ProbeAgent({keepAlive:true,maxSockets:1});
+    try{
+      signal?.throwIfAborted();
+      return await new Promise<number>((resolve,reject)=>{
+        const req=http.request({method:'GET',host:this.o.host,port:this.o.port,path:this.folderUrl(datastore,path),agent,signal,
+          headers:{Cookie:this.cookie!}},res=>{
+          // Only the status is needed; never download a disk or HTML directory listing.
+          const code=res.statusCode??0;resolve(code);res.destroy();
+        });
+        req.setTimeout(3500,()=>req.destroy(new TimeoutError('Consulta direta ao caminho sem resposta.')));
+        req.on('error',reject);req.end();
+      });
+    }finally{agent.destroy();socket.destroy();}
+  }
   async readDatastoreFile(datastore:string,path:string,signal?:AbortSignal) {
     return this.fileRequest('GET',this.folderUrl(datastore,path),undefined,signal);
   }
@@ -246,10 +269,10 @@ export class VimClient {
       type:create?'application/octet-stream':'application/x-vnd.vmware-streamVmdk',...(create?{headers:{Overwrite:'t'}}:{})},signal);
   }
 
-  async retrieve(type: string, paths: string[], objectSet: string): Promise<MoProps[]> {
+  async retrieve(type: string, paths: string[], objectSet: string, signal?:AbortSignal): Promise<MoProps[]> {
     const c = await this.serviceContent();
     const spec = `<specSet><propSet><type>${type}</type>${paths.map((p) => `<pathSet>${p}</pathSet>`).join('')}</propSet>${objectSet}</specSet>`;
-    const r = await this.call('RetrieveProperties', 'PropertyCollector', c.propertyCollector, spec);
+    const r = await this.call('RetrieveProperties', 'PropertyCollector', c.propertyCollector, spec,signal);
     return asArray(get(r, 'returnval')).map((oc) => {
       const props: Record<string, unknown> = {};
       for (const ps of asArray(get(oc, 'propSet'))) { const name = str(ps, 'name'); if (name) props[name] = get(ps, 'val'); }
@@ -280,8 +303,8 @@ export class VimClient {
     return (await this.callFull('RetrieveProperties', 'PropertyCollector', c.propertyCollector, spec)).text;
   }
 
-  async getObject(type: string, id: string, paths: string[]): Promise<MoProps | null> {
-    const r = await this.retrieve(type, paths, `<objectSet><obj type="${type}">${esc(id)}</obj></objectSet>`);
+  async getObject(type: string, id: string, paths: string[], signal?:AbortSignal): Promise<MoProps | null> {
+    const r = await this.retrieve(type, paths, `<objectSet><obj type="${type}">${esc(id)}</obj></objectSet>`,signal);
     return r[0] ?? null;
   }
 }

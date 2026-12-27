@@ -25,6 +25,8 @@ export interface FakeEsxi {
   failTasks: boolean;
   omitDatastoreUncommitted: boolean;
   hangRequests: boolean;
+  folderProbeUnsupported: boolean;
+  rejectUnfilteredRootSearch: boolean;
   nfcSize: number;
   close(): Promise<void>;
 }
@@ -72,7 +74,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const nfcUploaded:Buffer[]=[];const registeredPaths=new Map<string,string>();
   const nfcLeaseIds:string[]=[];let activeLease:string|null=null;let nfcPath='';let importHasIso=false;
   const sessions = new Set<string>();
-  const tasks = new Map<string, { polls: number; error: boolean; result?: string }>();
+  const tasks = new Map<string, { polls: number; error: boolean; result?: string; method:string; target:string }>();
   let seq = 0;
   const stats = { requests: 0, methods: [] as string[], mutations: [] as string[], logins: 0, fileOps: [] as string[] };
   const MUTATING = /^(?!Search).*Task$|^ShutdownGuest$|^RebootGuest$/;
@@ -145,12 +147,19 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       add('summary.capacity', sval('long', 500 * 1024 ** 3)); add('summary.freeSpace', sval('long', 200 * 1024 ** 3));
     } else if (type === 'Network') {
       add('name', sval('string', id === 'network-2' ? 'externa' : 'VM Network'));
+    } else if(type==='TaskManager'){
+      add('recentTask','<val xsi:type="ArrayOfManagedObjectReference">'+[...tasks.keys()].map(id=>'<ManagedObjectReference type="Task">'+esc(id)+'</ManagedObjectReference>').join('')+'</val>');
     } else if (type === 'Task') {
       const t = tasks.get(id); if (!t) return '';
       t.polls += 1;
       const state = t.polls < 2 ? 'running' : t.error ? 'error' : 'success';
       add('info.state', `<val xsi:type="TaskInfoState">${state}</val>`);
       add('info.descriptionId', sval('string', 'fake.task')); add('info.result', t.result ?? null);
+      add('info.name',sval('string',t.method));add('info.entityName',sval('string',t.target));
+      add('info.reason','<val xsi:type="TaskReasonUser"><userName>root</userName></val>');
+      add('info.queueTime',sval('dateTime','2026-12-27T08:00:00Z'));add('info.startTime',sval('dateTime','2026-12-27T08:00:01Z'));
+      add('info.completeTime',state==='running'?null:sval('dateTime','2026-12-27T08:00:03Z'));
+      add('info.progress',sval('int',state==='running'?42:100));
       add('info.error', state === 'error' ? '<val xsi:type="LocalizedMethodFault"><fault xsi:type="GenericVmConfigFault"></fault><localizedMessage>Falha simulada no ESXi</localizedMessage></val>' : null);
     }
     return out.join('');
@@ -162,10 +171,10 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const handle = (method: string, body: string, setCookie: (c: string) => void): { status: number; xml: string } => {
     const argId = (re: RegExp) => body.match(re)?.[1] ?? '';
     const thisId = argId(/<_this type="[^"]+">([^<]+)<\/_this>/);
-    const task = (error = false, result?: string) => { const number = ++seq; const id = method.startsWith('SearchDatastore') ? `haTask-5f5be28c-3e2dbeab-1234-123456789012-datastorebrowser-vim.host.DatastoreBrowser.search-${number}` : method === 'RegisterVM_Task' ? `haTask-ha-folder-vm-vim.Folder.registerVm-123456789012345678901234567890-${number}` : `task-${number}`; tasks.set(id, { polls: 0, error: error || server.failTasks, ...(result ? { result } : {}) }); return wrap(`<${method}Response xmlns="urn:vim25"><returnval type="Task">${id}</returnval></${method}Response>`); };
+    const task = (error = false, result?: string) => { const number = ++seq; const id = method.startsWith('SearchDatastore') ? `haTask-5f5be28c-3e2dbeab-1234-123456789012-datastorebrowser-vim.host.DatastoreBrowser.search-${number}` : method === 'RegisterVM_Task' ? `haTask-ha-folder-vm-vim.Folder.registerVm-123456789012345678901234567890-${number}` : `task-${number}`; tasks.set(id, { polls: 0, error: error || server.failTasks,method,target:vms.get(thisId)?.name??thisId, ...(result ? { result } : {}) }); return wrap(`<${method}Response xmlns="urn:vim25"><returnval type="Task">${id}</returnval></${method}Response>`); };
     switch (method) {
       case 'RetrieveServiceContent':
-        return { status: 200, xml: wrap(`<RetrieveServiceContentResponse xmlns="urn:vim25"><returnval><rootFolder type="Folder">ha-folder-root</rootFolder><propertyCollector type="PropertyCollector">ha-property-collector</propertyCollector><viewManager type="ViewManager">ViewManager</viewManager><about><name>VMware ESXi</name><fullName>VMware ESXi ${apiVersion}.0 build-4564106</fullName><vendor>VMware, Inc.</vendor><version>${apiVersion}.0</version><build>4564106</build><apiType>HostAgent</apiType><apiVersion>${apiVersion}</apiVersion></about><sessionManager type="SessionManager">ha-sessionmgr</sessionManager><fileManager type="FileManager">ha-filemanager</fileManager><ovfManager type="OvfManager">ha-ovfmanager</ovfManager></returnval></RetrieveServiceContentResponse>`) };
+        return { status: 200, xml: wrap(`<RetrieveServiceContentResponse xmlns="urn:vim25"><returnval><rootFolder type="Folder">ha-folder-root</rootFolder><propertyCollector type="PropertyCollector">ha-property-collector</propertyCollector><viewManager type="ViewManager">ViewManager</viewManager><about><name>VMware ESXi</name><fullName>VMware ESXi ${apiVersion}.0 build-4564106</fullName><vendor>VMware, Inc.</vendor><version>${apiVersion}.0</version><build>4564106</build><apiType>HostAgent</apiType><apiVersion>${apiVersion}</apiVersion></about><sessionManager type="SessionManager">ha-sessionmgr</sessionManager><taskManager type="TaskManager">ha-taskmgr</taskManager><fileManager type="FileManager">ha-filemanager</fileManager><ovfManager type="OvfManager">ha-ovfmanager</ovfManager></returnval></RetrieveServiceContentResponse>`) };
       case 'SearchDatastore_Task': {
         // Reproduz a validação SOAP do ESXi 6.5: todos os flags são exigidos em details.
         const details=argId(/<details>([\s\S]*?)<\/details>/);
@@ -175,9 +184,12 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         }
         const path=unesc(argId(/<datastorePath>([^<]*)<\/datastorePath>/)).replace(/^\[datastore1\]\s*/,'').replace(/\/$/,'');
         if(!datastoreFolders.has(path))return {status:500,xml:fault('Folder missing','FileNotFound')};
+        const pattern=unesc(argId(/<matchPattern>([^<]*)<\/matchPattern>/));
+        if(!path&&!pattern&&server.rejectUnfilteredRootSearch)return {status:500,xml:fault('Full root search disabled for regression test','InvalidRequest')};
+        const matches=(name:string)=>!pattern||name.toLowerCase()===pattern.toLowerCase();
         const prefix=path?path+'/':'';
-        const folders=[...datastoreFolders].filter(f=>f!==path&&f.startsWith(prefix)&&!f.slice(prefix.length).includes('/'));
-        const files=[...datastoreFiles].filter(([f])=>f.startsWith(prefix)&&!f.slice(prefix.length).includes('/'));
+        const folders=[...datastoreFolders].filter(f=>f!==path&&f.startsWith(prefix)&&!f.slice(prefix.length).includes('/')&&matches(f.slice(prefix.length)));
+        const files=[...datastoreFiles].filter(([f])=>f.startsWith(prefix)&&!f.slice(prefix.length).includes('/')&&matches(f.slice(prefix.length)));
         return {status:200,xml:task(false,'<val xsi:type="HostDatastoreBrowserSearchResults"><folderPath>'+esc(path)+'</folderPath>'+
           folders.map(f=>'<file xsi:type="FolderFileInfo"><path>'+esc(f.slice(prefix.length))+'</path></file>').join('')+
           files.map(([f,b])=>'<file xsi:type="FileInfo"><path>'+esc(f.slice(prefix.length))+'</path><fileSize>'+b.length+'</fileSize></file>').join('')+'</val>')};
@@ -232,7 +244,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         const type = argId(/<propSet><type>([^<]+)<\/type>/);
         const paths = [...body.matchAll(/<pathSet>([^<]+)<\/pathSet>/g)].map((m) => m[1]!);
         const view = body.match(/<obj type="ContainerView">view-([A-Za-z]+)</);
-        const ids = view ? idsOfType(view[1]!) : [argId(/<obj type="[^"]+">([^<]+)<\/obj>/)];
+        const ids = view ? idsOfType(view[1]!) : [...body.matchAll(/<obj type="[^"]+">([^<]+)<\/obj>/g)].map(m=>m[1]!);
         if(type==='HttpNfcLease'&&(!activeLease||ids.length!==1||unesc(ids[0]??'')!==activeLease))return {status:500,xml:fault('Invalid lease reference','ManagedObjectNotFound')};
         const rv = ids.map((id) => ({ id, p: propsFor(type, id, paths) })).filter((x) => x.p !== '').map((x) => `<returnval><obj type="${type}">${x.id}</obj>${x.p}</returnval>`).join('');
         return { status: 200, xml: wrap(`<RetrievePropertiesResponse xmlns="urn:vim25">${rv}</RetrievePropertiesResponse>`) };
@@ -352,6 +364,8 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         const path=decodeURIComponent(url.pathname.slice('/folder/'.length));
         if(url.searchParams.get('dsName')!=='datastore1'||url.searchParams.get('dcPath')!=='ha-datacenter'){res.writeHead(400);res.end();return;}
         if(req.method==='GET'){
+          if(server.folderProbeUnsupported&&!path.includes('/')||server.folderProbeUnsupported&&path.endsWith('/')){res.writeHead(405);res.end();return;}
+          if(datastoreFolders.has(path.replace(/\/$/,''))){res.writeHead(200,{'Content-Type':'text/html'});res.end('<html>Datastore directory</html>');return;}
           const file=datastoreFiles.get(path);if(!file){res.writeHead(404);res.end();return;}
           res.writeHead(200,{'Content-Length':file.length});res.end(file);return;
         }
@@ -383,7 +397,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const server: FakeEsxi = {
     host: '127.0.0.1', port: (httpServer.address() as AddressInfo).port,
     fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, datastoreFiles, datastoreFolders, nfcUploaded, nfcLeaseIds, stats, defaultDevices, console: consoleState,
-    expireSessions: () => sessions.clear(), failTasks: false, omitDatastoreUncommitted:false, hangRequests: false,nfcSize:4,
+    expireSessions: () => sessions.clear(), failTasks: false, omitDatastoreUncommitted:false, hangRequests: false,folderProbeUnsupported:false,rejectUnfilteredRootSearch:false,nfcSize:4,
     close: () => new Promise((r) => { httpServer.closeAllConnections(); httpServer.close(() => r()); }),
   };
   return server;

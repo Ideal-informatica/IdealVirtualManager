@@ -1,13 +1,18 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.4  
+**Versão de desenvolvimento:** 0.7.5  
+
+### Novidades 0.7.5
+
+- OVA/OVF: consulta direta ao caminho no datastore, sem listar os metadados de toda a raiz. Em caso de incompatibilidade, consulta filtrada e limitada; não inicia importação quando a verificação não é conclusiva.
+- ESXi: painel inferior recolhível de tarefas nativas (TaskManager), sincronizado com operações de outros clientes, com estado, usuário, progresso e horários do próprio servidor.
 
 ### Novidades 0.7.4
 
 - ESXi: relógio de atividade com segundos e consultas leves de CPU/RAM a cada segundo enquanto a aba Informações está aberta.
 - Importação: fases de preparação e espera NFC com tempo decorrido; seleção de datastore sem recalcular a previsão de provisionamento.
 - Validação de conflitos de pasta antes da importação; a renomeação do inventário não movimenta arquivos de VMs registradas.
-- Aba Tarefas com histórico local, estados, duração e registro de fases das operações iniciadas pelo IVM.
+- Histórico local das operações do IVM e registro de fases das importações.
 
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager

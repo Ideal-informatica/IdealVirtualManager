@@ -48,3 +48,13 @@ export interface EsxiTaskEntry {
   progress?: DatastoreProgress;
   log: { at: string; message: string }[];
 }
+
+
+/** Recent native TaskManager entries, including tasks started outside the IVM. */
+export interface EsxiServerTask {
+  id: string; descriptionId: string; target: string | null; user: string | null;
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  queueTime: string | null; startedAt: string | null; finishedAt: string | null;
+  progress: number | null; message: string | null;
+}
+export interface EsxiServerTasks { observedAt: string; tasks: EsxiServerTask[] }

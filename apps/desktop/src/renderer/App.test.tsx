@@ -825,7 +825,7 @@ describe('App', () => {
       await user.click(await within(tree).findByRole('button',{name:/^ESXi Lab/}));
       expect(within(tree).getAllByRole('button',{name:/^VM \d+$/}).map(b=>b.textContent)).toEqual(['VM 1','VM 2','VM 10']);
       await user.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
-      expect(within(await screen.findByRole('table')).getAllByRole('button',{name:/^VM \d+$/}).map(b=>b.textContent)).toEqual(['VM 1','VM 2','VM 10']);
+      expect(within(await within(screen.getByRole('main')).findByRole('table')).getAllByRole('button',{name:/^VM \d+$/}).map(b=>b.textContent)).toEqual(['VM 1','VM 2','VM 10']);
       expect(within(screen.getByRole('navigation',{name:'Navegação principal'})).queryByRole('button',{name:'Datastores'})).toBeNull();
       await user.click(within(screen.getByRole('navigation',{name:'Recursos do servidor ESXi'})).getByRole('button',{name:'Datastores'}));
       await user.click(await screen.findByRole('button',{name:'Abrir explorador de Storage 1'}));
@@ -833,7 +833,7 @@ describe('App', () => {
       expect(api.openEsxiDatastoreWindow).toHaveBeenCalledWith({connectionId:'c1',datastoreId:'c1:ds1'});
       expect(api.openEsxiDatastoreWindow).toHaveBeenCalledWith({connectionId:'c1',datastoreId:'c1:ds2'});
       await user.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
-      expect(await within(await screen.findByRole('table')).findByRole('button',{name:'VM 1'})).toBeTruthy();
+      expect(await within(await within(screen.getByRole('main')).findByRole('table')).findByRole('button',{name:'VM 1'})).toBeTruthy();
     });
     it('importa OVA pelo cabeçalho ESXi e consulta capacidades na lista de conexões',async()=>{
       const sample=inv(true,'off');

@@ -233,3 +233,39 @@ it('reutiliza a referência HostSystem e apenas consulta as métricas leves',asy
     expect(fake.stats.methods.slice(before)).toEqual(['RetrieveProperties']);
   }finally{await p.disconnect();}
 });
+
+it('importa OVA local sem executar pesquisa de toda a raiz do datastore',async()=>{
+  const path=join(temp,'direct-probe.ova');await writeFile(path,ova());
+  const p=make();await p.connect();
+  fake.rejectUnfilteredRootSearch=true;
+  try{
+    const before=fake.stats.methods.length;
+    await p.datastores.deploy({kind:'local',path},options('DNS Server-1'),()=>undefined);
+    expect(fake.stats.methods.slice(before)).not.toContain('SearchDatastore_Task');
+  }finally{fake.rejectUnfilteredRootSearch=false;await p.disconnect();}
+});
+it('usa pesquisa filtrada em hosts sem GET de pasta e recusa conflitos sem iniciar NFC',async()=>{
+  const path=join(temp,'fallback-probe.ova');await writeFile(path,ova());
+  const p=make();await p.connect();
+  fake.folderProbeUnsupported=true;fake.rejectUnfilteredRootSearch=true;
+  try{
+    const before=fake.stats.methods.length,leases=fake.nfcLeaseIds.length;
+    await expect(p.datastores.deploy({kind:'local',path},options('backup'),()=>undefined)).rejects.toThrow(/Já existe uma pasta/);
+    expect(fake.nfcLeaseIds.length).toBe(leases);
+    await p.datastores.deploy({kind:'local',path},options('Fallback VM'),()=>undefined);
+    expect(fake.stats.methods.slice(before)).toContain('SearchDatastore_Task');
+  }finally{fake.folderProbeUnsupported=false;fake.rejectUnfilteredRootSearch=false;await p.disconnect();}
+});
+it('consulta tarefas nativas de outro cliente com usuário, progresso e horários reais do TaskManager',async()=>{
+  const other=new VimClient({host:fake.host,port:fake.port,pin:fake.fingerprint});
+  await other.login(fake.user,fake.password);
+  const p=make();await p.connect();
+  try{
+    const ref=str(await other.call('SearchDatastore_Task','HostDatastoreBrowser','browser-1',
+      '<datastorePath>[datastore1]</datastorePath><searchSpec><details><fileType>false</fileType><fileSize>false</fileSize><modification>false</modification><fileOwner>false</fileOwner></details></searchSpec>'),'returnval')!;
+    const first=await p.datastores.recentTasks();
+    expect(first.tasks.find(t=>t.id===ref)).toMatchObject({state:'running',user:'root',progress:42,startedAt:'2026-12-27T08:00:01Z',finishedAt:null});
+    const second=await p.datastores.recentTasks();
+    expect(second.tasks.find(t=>t.id===ref)).toMatchObject({state:'succeeded',finishedAt:'2026-12-27T08:00:03Z'});
+  }finally{await other.logout();await p.disconnect();}
+});

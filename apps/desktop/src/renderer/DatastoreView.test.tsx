@@ -110,3 +110,19 @@ it('formata o tempo ligado com dias, horas, minutos e segundos',async()=>{
   expect(uptime(boot,Date.parse(boot)+1000)).toBe('0d 00:00:01');
   expect(uptime(null,Date.now())).toBe('—');
 });
+
+it('mostra tarefas do TaskManager no painel recolhível e não usa histórico local',async()=>{
+  const {EsxiTasksView}=await import('./views/EsxiTasksView');
+  localStorage.removeItem('ivm.esxi.tasks.visible');
+  const api=vi.fn(async()=>({ok:true as const,data:{observedAt:'2026-12-27T08:00:01Z',tasks:[{id:'haTask-123',descriptionId:'VirtualMachine.powerOn',target:'DNS Server',user:'outro-admin',state:'running' as const,queueTime:'2026-12-27T08:00:00Z',startedAt:'2026-12-27T08:00:01Z',finishedAt:null,progress:42,message:null}]}}));
+  window.ivm={...old,esxiDatastore:api};
+  render(<EsxiTasksView connection={host}/>);
+  expect(await screen.findByText('outro-admin')).toBeTruthy();
+  expect(screen.getByText('Ligar VM')).toBeTruthy();
+  expect(screen.getByText('42%')).toBeTruthy();
+  expect(api).toHaveBeenCalledWith({action:'serverTasks',connectionId:'c1'});
+  fireEvent.click(screen.getByRole('button',{name:'Ocultar tarefas'}));
+  expect(screen.queryByRole('table',{name:'Tarefas nativas do servidor ESXi'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Mostrar tarefas'})).toBeTruthy();
+  localStorage.removeItem('ivm.esxi.tasks.visible');
+});

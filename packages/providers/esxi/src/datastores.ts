@@ -1,3 +1,5 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import { redactString } from '@ivm/security';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { link, mkdtemp, realpath, rm, statfs } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -5,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { PermissionError, ProviderUnavailableError, TimeoutError, ValidationError, type DatastoreEntry,
-  type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type EsxiHostInfo, type EsxiHostMetrics, type VmPackageInfo } from '@ivm/core';
+  type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type EsxiHostInfo, type EsxiHostMetrics, type EsxiServerTask, type EsxiServerTasks, type VmPackageInfo } from '@ivm/core';
 import type { VimClient } from './vim-client';
 import { asArray, esc, get, str, text, deepFind, isMoRef, isNfcLeaseRef } from './xml';
 import { childPath, datastorePath, descriptorFile, fileName, inspectVmxFolder, localMember, ovaIndex, ovfInfo, packageFormat,
@@ -106,6 +108,29 @@ export class EsxiDatastoreBrowser {
       {capacity:stores.reduce((n,s)=>n+s.capacity!,0),freeSpace:stores.reduce((n,s)=>n+s.freeSpace!,0)}:null;
     return {product:c.fullName,version:c.version,build:c.build,apiVersion:c.apiVersion,observedAt:new Date().toISOString(),hosts,storage};
   }
+  async recentTasks():Promise<EsxiServerTasks>{
+    const c=await this.direct();
+    const manager=requireMoid(c.taskManager,'o gerenciador nativo de tarefas');
+    const obj=await this.client.getObject('TaskManager',manager,['recentTask']);
+    if(!obj)throw new ProviderUnavailableError('O ESXi não retornou o TaskManager.');
+    const raw=obj.props.recentTask;
+    const refs=[...new Set(asArray(get(raw,'ManagedObjectReference')??raw).map(text).filter((id):id is string=>!!id&&isMoRef(id)))].slice(0,200);
+    const fields=['info.descriptionId','info.name','info.entityName','info.reason','info.state','info.queueTime','info.startTime','info.completeTime','info.progress','info.error','info.description'];
+    const states:Record<string,EsxiServerTask['state']>={queued:'queued',running:'running',success:'succeeded',error:'failed'};
+    const date=(v:unknown)=>{const s=text(v);return s&&Number.isFinite(Date.parse(s))?s:null;};
+    const safe=(s:string|undefined)=>s?redactString(s).slice(0,1500):null;
+    const rows=refs.length?await this.client.retrieve('Task',fields,refs.map(id=>'<objectSet><obj type="Task">'+esc(id)+'</obj></objectSet>').join('')):[];
+    const tasks:EsxiServerTask[]=rows.filter(o=>refs.includes(o.id)).map(o=>{
+      const p=o.props,error=p['info.error'],state=states[text(p['info.state'])??'']??'unknown';
+      const progress=number(p['info.progress']);
+      return {id:o.id,descriptionId:safe(text(p['info.descriptionId'])??text(p['info.name']))??'Tarefa ESXi',
+        target:safe(text(p['info.entityName'])),user:safe(text(get(p['info.reason'],'userName'))),
+        state:state==='failed'&&/RequestCanceled|TaskCanceled/.test(JSON.stringify(error??{}))?'cancelled':state,
+        queueTime:date(p['info.queueTime']),startedAt:date(p['info.startTime']),finishedAt:date(p['info.completeTime']),
+        progress:progress!==null&&progress<=100?progress:null,message:safe(text(deepFind(error,'localizedMessage'))??text(get(p['info.description'],'message')))};
+    });
+    return {observedAt:new Date().toISOString(),tasks};
+  }
   private async store(id:string):Promise<Store>{
     const moid=this.unprefix(id);await this.direct();
     const o=await this.client.getObject('Datastore',moid,['name','browser','summary.capacity','summary.freeSpace','summary.accessible']);
@@ -116,16 +141,17 @@ export class EsxiDatastoreBrowser {
     return store;
   }
   private qualified(store:Store,path:string){return '['+store.name+']'+(path?' '+path:'');}
-  private async task(method:string,type:string,id:string,args:string){
-    const task=requireMoid(str(await this.client.call(method,type,id,args),'returnval'),'a tarefa de '+method);
+  private async task(method:string,type:string,id:string,args:string,signal?:AbortSignal){
+    const task=requireMoid(str(await this.client.call(method,type,id,args,signal),'returnval'),'a tarefa de '+method);
     const deadline=Date.now()+120000;
     for(;;){
-      const result=await this.client.getObject('Task',task,['info.state','info.error','info.result']);
+      signal?.throwIfAborted();
+      const result=await this.client.getObject('Task',task,['info.state','info.error','info.result'],signal);
       const p=result?.props;
       if(text(p?.['info.state'])==='success')return p?.['info.result'];
       if(text(p?.['info.state'])==='error')throw new ProviderUnavailableError('O ESXi recusou a tarefa: '+(text(deepFind(p?.['info.error'],'localizedMessage'))??'sem detalhes'));
       if(Date.now()>deadline)throw new TimeoutError('A tarefa ESXi não terminou a tempo. Confira as tarefas no host antes de repetir.');
-      await delay(this.poll);
+      if(signal)await wait(this.poll,undefined,{signal});else await delay(this.poll);
     }
   }
   private async entries(store:Store,path:string):Promise<DatastoreEntry[]>{
@@ -237,7 +263,7 @@ export class EsxiDatastoreBrowser {
       if(source.kind==='datastore'){const store=await this.store(source.datastoreId);return this.register(store,datastorePath(source.path,false),name,progress,signal);}
       const store=await this.store(options.datastoreId);
       progress({phase:'Verificando pasta de destino',item:name,transferred:0,total:null});
-      await this.checkDestination(store,name,signal);
+      // MakeDirectory below is the atomic conflict check for a VMX restore.
       progress({phase:'Analisando backup VMX',item:name,transferred:0,total:null});
       const backup=await inspectVmxFolder(source.path);
       const total=backup.files.reduce((n,f)=>n+f.size,0);
@@ -295,14 +321,32 @@ export class EsxiDatastoreBrowser {
   }
   private async checkDestination(store:Store,name:string,signal?:AbortSignal){
     signal?.throwIfAborted();
-    const entries=await this.entries(store,'');
+    const conflict=()=>{throw new ValidationError('Já existe uma pasta ou arquivo no destino ['+store.name+'] '+name+'. Nenhum arquivo foi alterado. Escolha outro nome (por exemplo '+name.slice(0,76)+'-2).');};
+    const quick=AbortSignal.timeout(5000);
+    const probeSignal=signal?AbortSignal.any([signal,quick]):quick;
+    // GET the exact path and its directory form. Both must return 404 before
+    // treating it as absent; permission/redirect/timeout are not evidence.
+    const codes=await Promise.all([name,name+'/'].map(path=>this.client.probeDatastorePath(store.name,path,probeSignal).catch(()=>0)));
     signal?.throwIfAborted();
-    const names=new Set(entries.map(e=>e.name.toLowerCase()));
-    if(names.has(name.toLowerCase())){
-      const base=name.slice(0,72);let suffix=2;while(names.has((base+'-'+suffix).toLowerCase()))suffix++;
-      const suggested=base+'-'+suffix;
-      throw new ValidationError('Já existe uma pasta ou arquivo no destino ['+store.name+'] '+name+'. Nenhum arquivo foi alterado. Escolha outro nome, por exemplo '+suggested+'.');
+    if(codes.some(code=>code>=200&&code<300))conflict();
+    if(codes.every(code=>code===404))return;
+    // Compatibility fallback, matching only the requested name; no VMDK
+    // metadata or full-root scan. Never fail open if the server is slow.
+    const deadline=AbortSignal.timeout(8000);
+    const searchSignal=signal?AbortSignal.any([signal,deadline]):deadline;
+    let result:unknown;
+    try{
+      result=await this.task('SearchDatastore_Task','HostDatastoreBrowser',store.browser,
+        '<datastorePath>'+esc(this.qualified(store,''))+'</datastorePath><searchSpec><details><fileType>false</fileType><fileSize>false</fileSize><modification>false</modification><fileOwner>false</fileOwner></details><searchCaseInsensitive>true</searchCaseInsensitive><matchPattern>'+esc(name)+'</matchPattern></searchSpec>',searchSignal);
+    }catch(e){
+      signal?.throwIfAborted();
+      if(deadline.aborted||e instanceof TimeoutError)throw new TimeoutError('O ESXi não confirmou se a pasta de destino está livre. A importação não foi iniciada; verifique o datastore e tente novamente.');
+      throw e;
     }
+    signal?.throwIfAborted();
+    if(!result||text(get(result,'folderPath'))===undefined)throw new ProviderUnavailableError('O ESXi não retornou um resultado válido para a verificação do destino.');
+    if(asArray(get(result,'file')).some(f=>str(f,'path')?.replace(/\/$/,'').toLowerCase()===name.toLowerCase()))conflict();
+
   }
   private async importOvf(store:Store,xml:string,openFile:(path:string)=>Promise<{size:number|null;stream:Readable}>,options:EsxiDeploymentOptions,progress:Progress,signal?:AbortSignal):Promise<EsxiDeploymentResult>{
     signal?.throwIfAborted();
