@@ -215,13 +215,15 @@ export class VimClient {
     await this.fileRequest('PUT',this.folderUrl(datastore,path),{stream,size,type:'application/octet-stream',progress,headers:{'If-None-Match':'*'}});
   }
   async uploadLeaseFile(url:string,stream:Readable,size:number,create:boolean,progress:(bytes:number)=>void) {
-    // NFC URLs returned by standalone ESXi may contain "*". Never follow a different host.
+    // Standalone ESXi can return https://*/ha-nfc/...; other hosts use /nfc/.
+    // Both remain confined to the same pinned HTTPS origin.
     const host=this.o.host.includes(':')?'['+this.o.host.replace(/^\[|\]$/g,'')+']':this.o.host;
     const expected=new URL('https://'+host+':'+this.o.port);
     const target=new URL(url);
     if(target.hostname==='*'){target.hostname=expected.hostname;if(!target.port)target.port=expected.port;}
     if(target.protocol!=='https:'||target.hostname!==expected.hostname||target.port!==expected.port||
-       target.username||target.password||target.hash||!target.pathname.startsWith('/nfc/'))
+       target.username||target.password||target.hash||
+       !(target.pathname.startsWith('/nfc/')||target.pathname.startsWith('/ha-nfc/')))
       throw new ValidationError('O ESXi devolveu uma URL de transferência fora do host confiável.');
     await this.fileRequest(create?'PUT':'POST',target.pathname+target.search,{stream,size,progress,
       type:create?'application/octet-stream':'application/x-vnd.vmware-streamVmdk',...(create?{headers:{Overwrite:'t'}}:{})});

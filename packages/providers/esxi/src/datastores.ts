@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { PermissionError, ProviderUnavailableError, TimeoutError, ValidationError, type DatastoreEntry,
   type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type VmPackageInfo } from '@ivm/core';
 import type { VimClient } from './vim-client';
-import { asArray, esc, get, str, text, deepFind, isMoRef } from './xml';
+import { asArray, esc, get, str, text, deepFind, isMoRef, isNfcLeaseRef } from './xml';
 import { childPath, datastorePath, descriptorFile, fileName, inspectVmxFolder, localMember, ovaIndex, ovfInfo, packageFormat,
   packageMember, parentPath, readDescriptor, regularFile, remoteOvaDescriptor } from './vm-package';
 
@@ -16,9 +16,9 @@ export type EsxiPackageSource={kind:'local';path:string}|{kind:'datastore';datas
 type Store=EsxiDatastore & {moid:string;browser:string};
 const number=(x:unknown)=>{const t=text(x);const n=t===undefined?NaN:Number(t);return Number.isSafeInteger(n)&&n>=0?n:null;};
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
-function requireMoid(v:string|undefined,what:string){
+function requireMoid(v:string|undefined,what:string,valid=isMoRef){
   if(!v)throw new ProviderUnavailableError('O ESXi não informou '+what+'.');
-  if(!isMoRef(v))throw new ProviderUnavailableError('O ESXi informou uma referência inválida para '+what+' ('+v.length+' caracteres).');
+  if(!valid(v))throw new ProviderUnavailableError('O ESXi informou uma referência inválida para '+what+' ('+v.length+' caracteres).');
   return v;
 }
 function vmName(value:string){
@@ -237,7 +237,7 @@ export class EsxiDatastoreBrowser {
     for(const item of items){packageMember(item.path);if(!item.deviceId)throw new ValidationError('O OVF possui item de importação inválido.');}
     progress({phase:'Preparando importação OVF',item:options.name,transferred:0,total:null});
     const lease=requireMoid(str(await this.client.call('ImportVApp','ResourcePool',target.pool,
-      '<spec'+spec[1]+(spec[1]?.includes('xmlns:vim25=')?'':' xmlns:vim25="urn:vim25"')+'>'+spec[2]+'</spec><folder type="Folder">'+esc(target.folder)+'</folder><host type="HostSystem">'+esc(target.host)+'</host>'),'returnval'),'a sessão NFC');
+      '<spec'+spec[1]+(spec[1]?.includes('xmlns:vim25=')?'':' xmlns:vim25="urn:vim25"')+'>'+spec[2]+'</spec><folder type="Folder">'+esc(target.folder)+'</folder><host type="HostSystem">'+esc(target.host)+'</host>'),'returnval'),'a sessão NFC',isNfcLeaseRef);
     let heartbeat:ReturnType<typeof setInterval>|undefined,beat:Promise<unknown>|undefined,leaseError:unknown,percent=0,activeStream:Readable|undefined,complete=false;
     try{
       const deadline=Date.now()+120000;let info:unknown;

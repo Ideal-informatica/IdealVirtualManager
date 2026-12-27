@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { EsxiProvider, VimClient } from './index';
 import { startFakeEsxi, type FakeEsxi } from './testing/fake-esxi';
 import { datastorePath, ovaIndex, ovfInfo, packageMember } from './vm-package';
-import { str, isMoRef } from './xml';
+import { str, isMoRef, isNfcLeaseRef } from './xml';
 let fake:FakeEsxi;
 let temp:string;
 const ovf='<Envelope xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1"><NetworkSection><Network ovf:name="source-net"/></NetworkSection><VirtualSystem ovf:id="appliance"><Name>Appliance</Name></VirtualSystem></Envelope>';
@@ -99,6 +99,16 @@ it('reproduz os campos obrigatórios de OvfManagerCommonParams no ESXi 6.5',asyn
   }finally{await client.logout();}
 });
 
+it('aceita somente a forma de referência NFC emitida pela sessão HostAgent além dos IDs convencionais',()=>{
+  const scoped='session[12345678-1234-1234-1234-123456789012]12345678-1234-1234-1234-123456789012';
+  expect(scoped.length).toBe(81);
+  expect(isMoRef(scoped)).toBe(false); // não amplia a validação de datastore/rede/tarefas
+  expect(isNfcLeaseRef(scoped)).toBe(true);
+  expect(isNfcLeaseRef('lease-1')).toBe(true);
+  for(const invalid of ['', 'session[]abc','session[abc]','session[abc]a<id>','session[abc]a&b','session[abc]a b','session[abc]a\n','session['+'x'.repeat(512)+']a','session[abc][def]ghi'])
+    expect(isNfcLeaseRef(invalid)).toBe(false);
+});
+
 it('importa OVF e OVA do computador e do datastore pelo fluxo NFC',async()=>{
   const p=make();await p.connect();
   const root=join(temp,'ovf');await mkdir(root);
@@ -115,6 +125,10 @@ it('importa OVF e OVA do computador e do datastore pelo fluxo NFC',async()=>{
     await p.datastores.deploy(source,options('Appliance '+i),()=>undefined);
   }
   expect(fake.nfcUploaded.map(b=>b.toString())).toEqual(['disk','disk','disk','disk']);
+  expect(fake.nfcLeaseIds).toHaveLength(4);
+  expect(fake.nfcLeaseIds.every(id=>id.length===81&&isNfcLeaseRef(id))).toBe(true);
+  expect(fake.stats.fileOps.filter(url=>url.startsWith('/ha-nfc/'))).toHaveLength(2);
+  expect(fake.stats.fileOps.filter(url=>url.startsWith('/nfc/'))).toHaveLength(2);
   expect(fake.stats.methods.filter(m=>m==='HttpNfcLeaseComplete')).toHaveLength(4);
   const bad=join(temp,'incomplete.ovf');await writeFile(bad,ovf);
   await expect(p.datastores.deploy({kind:'local',path:bad},options('Incompleta'),()=>undefined)).rejects.toThrow();
@@ -131,6 +145,10 @@ it('recusa travessia de caminhos, pacotes malformados e NFC fora do host confiá
   const client=new VimClient({host:fake.host,port:fake.port,pin:fake.fingerprint});
   await client.login(fake.user,fake.password);
   const {Readable}=await import('node:stream');
-  await expect(client.uploadLeaseFile('https://untrusted.example/nfc/secret',Readable.from(['disk']),4,false,()=>undefined)).rejects.toThrow(/host confiável/);
+  for(const url of ['https://untrusted.example/nfc/secret','https://untrusted.example/ha-nfc/secret',
+    'http://'+fake.host+':'+fake.port+'/ha-nfc/secret','https://'+fake.host+':'+fake.port+'/sdk',
+    'https://'+fake.host+':'+fake.port+'/ha-nfc/../sdk','https://user@'+fake.host+':'+fake.port+'/ha-nfc/secret',
+    'https://'+fake.host+':'+fake.port+'/ha-nfc/secret#fragment'])
+    await expect(client.uploadLeaseFile(url,Readable.from(['disk']),4,false,()=>undefined)).rejects.toThrow(/host confiável/);
   await client.logout();
 });

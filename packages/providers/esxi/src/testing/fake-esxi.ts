@@ -1,4 +1,4 @@
-import { X509Certificate } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import selfsigned from 'selfsigned';
@@ -17,7 +17,7 @@ interface Alloc { reservation: number; limit: number; level: string; shares: num
 export interface FakeEsxi {
   host: string; port: number; fingerprint: string; user: string; password: string;
   vms: Map<string, FakeVm>;
-  datastoreFiles: Map<string, Buffer>; datastoreFolders: Set<string>; nfcUploaded: Buffer[];
+  datastoreFiles: Map<string, Buffer>; datastoreFolders: Set<string>; nfcUploaded: Buffer[]; nfcLeaseIds: string[];
   stats: { requests: number; methods: string[]; mutations: string[]; logins: number; fileOps: string[] };
   defaultDevices(name: string, id: string): string[];
   console: FakeConsole;
@@ -68,6 +68,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const datastoreFiles=new Map<string,Buffer>([['backup/backup.vmx',Buffer.from('config.version = "8"')],['backup/disk.vmdk',Buffer.from('disk')],['install.iso',Buffer.from('ISO')]]);
   const datastoreFolders=new Set(['','backup']);
   const nfcUploaded:Buffer[]=[];const registeredPaths=new Map<string,string>();
+  const nfcLeaseIds:string[]=[];let activeLease:string|null=null;let nfcPath='';
   const sessions = new Set<string>();
   const tasks = new Map<string, { polls: number; error: boolean; result?: string }>();
   let seq = 0;
@@ -120,7 +121,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       add('resourcePool','<val type="ResourcePool" xsi:type="ManagedObjectReference">ha-root-pool</val>');
     } else if(type==='HttpNfcLease'){
       add('state',sval('string','ready'));
-      add('info','<val xsi:type="HttpNfcLeaseInfo"><deviceUrl><key>disk-1</key><importKey>disk-1</importKey><url>https://*:'+server.port+'/nfc/disk-1</url></deviceUrl><leaseTimeout>60</leaseTimeout></val>');
+      add('info','<val xsi:type="HttpNfcLeaseInfo"><deviceUrl><key>disk-1</key><importKey>disk-1</importKey><url>https://*:'+server.port+nfcPath+'</url></deviceUrl><leaseTimeout>60</leaseTimeout></val>');
     } else if (type === 'HostSystem') {
       add('parent','<val type="ComputeResource" xsi:type="ManagedObjectReference">ha-compute</val>');
       add('name', sval('string', 'esxi-lab-01.local'));
@@ -195,8 +196,15 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       }
       case 'ImportVApp':
         if(!body.includes('<spec xsi:type="VirtualMachineImportSpec"')||!body.includes('<host type="HostSystem">ha-host</host>'))return {status:500,xml:fault('Invalid import spec','InvalidArgument')};
-        return {status:200,xml:wrap('<ImportVAppResponse xmlns="urn:vim25"><returnval type="HttpNfcLease">lease-1</returnval></ImportVAppResponse>')};
+        // The standalone HostAgent uses a session-scoped MoRef of exactly 81 characters.
+        activeLease='session['+randomUUID()+']'+randomUUID();
+        nfcLeaseIds.push(activeLease);
+        // Exercise both NFC endpoints; direct ESXi commonly uses /ha-nfc/.
+        nfcPath=(nfcLeaseIds.length%2===1?'/ha-nfc/':'/nfc/')+randomUUID()+'/disk-1.vmdk';
+        return {status:200,xml:wrap('<ImportVAppResponse xmlns="urn:vim25"><returnval type="HttpNfcLease">'+activeLease+'</returnval></ImportVAppResponse>')};
       case 'HttpNfcLeaseProgress':case 'HttpNfcLeaseComplete':case 'HttpNfcLeaseAbort':
+        if(!activeLease||unesc(thisId)!==activeLease)return {status:500,xml:fault('Invalid lease reference','ManagedObjectNotFound')};
+        if(method!=='HttpNfcLeaseProgress'){activeLease=null;nfcPath='';}
         return {status:200,xml:wrap('<'+method+'Response xmlns="urn:vim25"/>')};
       case 'Login': {
         const u = argId(/<userName>([^<]*)<\/userName>/); const p = unesc(argId(/<password>([^<]*)<\/password>/));
@@ -212,6 +220,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         const paths = [...body.matchAll(/<pathSet>([^<]+)<\/pathSet>/g)].map((m) => m[1]!);
         const view = body.match(/<obj type="ContainerView">view-([A-Za-z]+)</);
         const ids = view ? idsOfType(view[1]!) : [argId(/<obj type="[^"]+">([^<]+)<\/obj>/)];
+        if(type==='HttpNfcLease'&&(!activeLease||ids.length!==1||unesc(ids[0]??'')!==activeLease))return {status:500,xml:fault('Invalid lease reference','ManagedObjectNotFound')};
         const rv = ids.map((id) => ({ id, p: propsFor(type, id, paths) })).filter((x) => x.p !== '').map((x) => `<returnval><obj type="${type}">${x.id}</obj>${x.p}</returnval>`).join('');
         return { status: 200, xml: wrap(`<RetrievePropertiesResponse xmlns="urn:vim25">${rv}</RetrievePropertiesResponse>`) };
       }
@@ -316,10 +325,12 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       const method = body.match(/<(\w+) xmlns="urn:vim25">/)?.[1] ?? '';
       stats.methods.push(method);
       const hdr: Record<string, string | string[]> = { 'Content-Type': 'text/xml; charset=utf-8' };
-      if(req.url?.startsWith('/folder/')||req.url?.startsWith('/nfc/')){
+      if(req.url?.startsWith('/folder/')||req.url?.startsWith('/nfc/')||req.url?.startsWith('/ha-nfc/')){
         const sid=(req.headers.cookie??'').match(/vmware_soap_session="?([^";]+)/)?.[1];
         if(!sid||!sessions.has(sid)){res.writeHead(403);res.end();return;}
-        if(req.url.startsWith('/nfc/')){
+        if(req.url.startsWith('/nfc/')||req.url.startsWith('/ha-nfc/')){
+          if(!activeLease||req.url!==nfcPath){res.writeHead(404);res.end();return;}
+          stats.fileOps.push(req.url);
           if(req.method!=='POST'||req.headers['content-type']!=='application/x-vnd.vmware-streamVmdk'){res.writeHead(400);res.end();return;}
           nfcUploaded.push(Buffer.concat(chunks));res.writeHead(200);res.end();return;
         }
@@ -357,7 +368,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
 
   const server: FakeEsxi = {
     host: '127.0.0.1', port: (httpServer.address() as AddressInfo).port,
-    fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, datastoreFiles, datastoreFolders, nfcUploaded, stats, defaultDevices, console: consoleState,
+    fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, datastoreFiles, datastoreFolders, nfcUploaded, nfcLeaseIds, stats, defaultDevices, console: consoleState,
     expireSessions: () => sessions.clear(), failTasks: false, hangRequests: false,
     close: () => new Promise((r) => { httpServer.closeAllConnections(); httpServer.close(() => r()); }),
   };

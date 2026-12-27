@@ -5,6 +5,14 @@ export type Xml = Record<string, unknown>;
 /** Referências SOAP são identificadores opacos; tarefas HostAgent incluem o objeto, o método e a sequência. */
 export const isMoRef = (value: unknown): boolean => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,512}$/.test(value);
 
+/** HostAgent returns a session-scoped HttpNfcLease, e.g. session[UUID]UUID (81 chars).
+ * Keep the value opaque and round-trip it unchanged. Only this server-issued lease
+ * accepts the bracketed form; other datastore/VM/task identifiers stay restricted. */
+export const isNfcLeaseRef = (value: unknown): boolean =>
+  isMoRef(value) || (typeof value === 'string' && value.length <= 512 &&
+    /^session\[[A-Za-z0-9._:-]+\][A-Za-z0-9._:-]+$/.test(value));
+
+
 export const esc = (s: string): string =>
   // eslint-disable-next-line no-control-regex
   s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
