@@ -11,7 +11,7 @@ import type { Logger } from '@ivm/security';
 import { buildDeviceChanges, extractRawDevices } from './devices';
 import { VimClient } from './vim-client';
 import { EsxiDatastoreBrowser } from './datastores';
-import { asArray, deepFind, esc, get, isObj, str, text } from './xml';
+import { asArray, deepFind, esc, get, isObj, isMoRef, str, text } from './xml';
 
 export interface EsxiProviderOptions {
   connection: Connection; secret: string; logger?: Logger; now?: () => Date;
@@ -385,7 +385,9 @@ export class EsxiProvider implements Provider {
   }
 
   async getTask(taskId: string): Promise<Task> {
-    const id = this.moid(taskId);
+    // Diferentemente dos IDs comuns de VM, uma tarefa do ESXi direto pode exceder 64 caracteres.
+    const id = taskId.startsWith(this.conn.id + ':') ? taskId.slice(this.conn.id.length + 1) : taskId;
+    if (!isMoRef(id)) throw new ValidationError('Identificador de tarefa inválido.');
     const o = await this.client.getObject('Task', id, ['info.state', 'info.error', 'info.descriptionId']);
     if (!o) throw new NotFoundError('Tarefa não encontrada no ESXi.');
     const state = TASK_STATE[text(o.props['info.state']) ?? ''] ?? 'running';

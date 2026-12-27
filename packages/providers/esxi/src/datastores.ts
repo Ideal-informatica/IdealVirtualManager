@@ -7,17 +7,20 @@ import { pipeline } from 'node:stream/promises';
 import { PermissionError, ProviderUnavailableError, TimeoutError, ValidationError, type DatastoreEntry,
   type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type VmPackageInfo } from '@ivm/core';
 import type { VimClient } from './vim-client';
-import { asArray, esc, get, str, text, deepFind } from './xml';
+import { asArray, esc, get, str, text, deepFind, isMoRef } from './xml';
 import { childPath, datastorePath, descriptorFile, fileName, inspectVmxFolder, localMember, ovaIndex, ovfInfo, packageFormat,
   packageMember, parentPath, readDescriptor, regularFile, remoteOvaDescriptor } from './vm-package';
 
-const MOID=/^[A-Za-z0-9._-]{1,64}$/;
 type Progress=(p:DatastoreProgress)=>void;
 export type EsxiPackageSource={kind:'local';path:string}|{kind:'datastore';datastoreId:string;path:string};
 type Store=EsxiDatastore & {moid:string;browser:string};
 const number=(x:unknown)=>{const t=text(x);const n=t===undefined?NaN:Number(t);return Number.isSafeInteger(n)&&n>=0?n:null;};
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
-function requireMoid(v:string|undefined,what:string){if(!v||!MOID.test(v))throw new ProviderUnavailableError('O ESXi não informou '+what+'.');return v;}
+function requireMoid(v:string|undefined,what:string){
+  if(!v)throw new ProviderUnavailableError('O ESXi não informou '+what+'.');
+  if(!isMoRef(v))throw new ProviderUnavailableError('O ESXi informou uma referência inválida para '+what+' ('+v.length+' caracteres).');
+  return v;
+}
 function vmName(value:string){
   if(typeof value!=='string'||!value.trim()||value!==value.trim()||value.length>80||/[\\/%[\]]/.test(value))throw new ValidationError('Nome de máquina inválido.');
   return childPath('',value);
@@ -28,7 +31,7 @@ export class EsxiDatastoreBrowser {
   private write(){if(this.readOnly)throw new PermissionError('Conexão ESXi em modo somente leitura.');}
   private unprefix(id:string){
     if(typeof id!=='string'||!id.startsWith(this.connectionId+':'))throw new ValidationError('O datastore/rede não pertence à conexão.');
-    const m=id.slice(this.connectionId.length+1);if(!MOID.test(m))throw new ValidationError('Identificador inválido.');return m;
+    const m=id.slice(this.connectionId.length+1);if(!isMoRef(m))throw new ValidationError('Identificador inválido.');return m;
   }
   private async direct(){const c=await this.client.serviceContent();if(c.apiType!=='HostAgent')throw new ValidationError('O explorador está disponível para conexões diretas ao host ESXi.');return c;}
   private async stores():Promise<Store[]>{
@@ -49,7 +52,7 @@ export class EsxiDatastoreBrowser {
   }
   private qualified(store:Store,path:string){return '['+store.name+']'+(path?' '+path:'');}
   private async task(method:string,type:string,id:string,args:string){
-    const task=requireMoid(str(await this.client.call(method,type,id,args),'returnval'),'a tarefa');
+    const task=requireMoid(str(await this.client.call(method,type,id,args),'returnval'),'a tarefa de '+method);
     const deadline=Date.now()+120000;
     for(;;){
       const result=await this.client.getObject('Task',task,['info.state','info.error','info.result']);
