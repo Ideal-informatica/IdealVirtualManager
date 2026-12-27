@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { PermissionError, ProviderUnavailableError, TimeoutError, ValidationError, type DatastoreEntry,
-  type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type EsxiHostInfo, type VmPackageInfo } from '@ivm/core';
+  type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type EsxiHostInfo, type EsxiHostMetrics, type VmPackageInfo } from '@ivm/core';
 import type { VimClient } from './vim-client';
 import { asArray, esc, get, str, text, deepFind, isMoRef, isNfcLeaseRef } from './xml';
 import { childPath, datastorePath, descriptorFile, fileName, inspectVmxFolder, localMember, ovaIndex, ovfInfo, packageFormat,
@@ -40,6 +40,22 @@ export class EsxiDatastoreBrowser {
       id:this.connectionId+':'+o.id,moid:o.id,browser:text(o.props.browser)??'',name:text(o.props.name)??o.id,
       capacity:number(o.props['summary.capacity']),freeSpace:number(o.props['summary.freeSpace']),uncommitted:number(o.props['summary.uncommitted']),accessible:text(o.props['summary.accessible'])!=='false'
     }));
+  }
+  async importStores():Promise<EsxiDatastore[]>{
+    return (await this.stores()).map(({id,name,capacity,freeSpace,accessible})=>({id,name,capacity,freeSpace,accessible}));
+  }
+  private hostIds:string[]=[];
+  async hostMetrics():Promise<EsxiHostMetrics>{
+    await this.direct();
+    const fields=['summary.quickStats.overallCpuUsage','summary.quickStats.overallMemoryUsage','runtime.bootTime','runtime.connectionState'];
+    // Reuse the host references from hostInfo: no container view or datastore query on every tick.
+    const objects=this.hostIds.length
+      ?(await Promise.all(this.hostIds.map(id=>this.client.getObject('HostSystem',id,fields)))).filter(o=>o!==null)
+      :await this.client.listObjects('HostSystem',fields);
+    this.hostIds=objects.map(o=>o.id);
+    return {observedAt:new Date().toISOString(),hosts:objects.map(o=>({id:this.connectionId+':'+o.id,
+      cpuUsedMhz:number(o.props[fields[0]!]),memoryUsedMiB:number(o.props[fields[1]!]),
+      bootTime:text(o.props[fields[2]!])??null,connectionState:text(o.props[fields[3]!])??null}))};
   }
   async listStores():Promise<EsxiDatastore[]>{
     const stores=await this.stores();
@@ -84,13 +100,17 @@ export class EsxiDatastoreBrowser {
         memoryBytes:n('summary.hardware.memorySize'),memoryUsedMiB:n('summary.quickStats.overallMemoryUsage'),bootTime:str('runtime.bootTime'),
         maintenance:maintenance==='true'?true:maintenance==='false'?false:null,connectionState:str('runtime.connectionState')};
     });
+    this.hostIds=hosts.map(h=>this.unprefix(h.id));
     const stores=await this.stores().catch(()=>[]);
     const storage=stores.length&&stores.every(s=>s.accessible&&s.capacity!==null&&s.freeSpace!==null)?
       {capacity:stores.reduce((n,s)=>n+s.capacity!,0),freeSpace:stores.reduce((n,s)=>n+s.freeSpace!,0)}:null;
     return {product:c.fullName,version:c.version,build:c.build,apiVersion:c.apiVersion,observedAt:new Date().toISOString(),hosts,storage};
   }
   private async store(id:string):Promise<Store>{
-    const moid=this.unprefix(id);const store=(await this.stores()).find(s=>s.moid===moid);
+    const moid=this.unprefix(id);await this.direct();
+    const o=await this.client.getObject('Datastore',moid,['name','browser','summary.capacity','summary.freeSpace','summary.accessible']);
+    const store:Store|null=o&&o.id===moid?{id,moid,browser:text(o.props.browser)??'',name:text(o.props.name)??moid,
+      capacity:number(o.props['summary.capacity']),freeSpace:number(o.props['summary.freeSpace']),accessible:text(o.props['summary.accessible'])==='true'}:null;
     if(!store||!store.accessible)throw new ValidationError('Datastore não encontrado ou inacessível.');
     requireMoid(store.browser,'o explorador do datastore');
     return store;
@@ -189,12 +209,11 @@ export class EsxiDatastoreBrowser {
   }
   private async vmTarget(){
     await this.direct();
-    const hosts=await this.client.listObjects('HostSystem',['parent']);
+    const [hosts,dc]=await Promise.all([this.client.listObjects('HostSystem',['parent']),this.client.listObjects('Datacenter',['vmFolder'])]);
     if(hosts.length!==1)throw new ValidationError('Selecione uma conexão direta a um único host ESXi.');
     const host=hosts[0]!;
     const compute=requireMoid(text(host.props.parent),'o recurso de computação');
     const pool=requireMoid(text((await this.client.getObject('ComputeResource',compute,['resourcePool']))?.props.resourcePool),'o pool de recursos');
-    const dc=await this.client.listObjects('Datacenter',['vmFolder']);
     if(dc.length!==1)throw new ValidationError('Não foi possível localizar a pasta de máquinas do host.');
     return {host:requireMoid(host.id,'o host'),pool,folder:requireMoid(text(dc[0]?.props.vmFolder),'a pasta de máquinas')};
   }
@@ -213,9 +232,14 @@ export class EsxiDatastoreBrowser {
   async deploy(source:EsxiPackageSource,options:EsxiDeploymentOptions,progress:Progress,signal?:AbortSignal):Promise<EsxiDeploymentResult>{
     signal?.throwIfAborted();
     this.write();const name=vmName(options.name),format=packageFormat(source.path);
+    progress({phase:'Verificando destino',item:name,transferred:0,total:null});
     if(format==='vmx'){
       if(source.kind==='datastore'){const store=await this.store(source.datastoreId);return this.register(store,datastorePath(source.path,false),name,progress,signal);}
-      const store=await this.store(options.datastoreId);const backup=await inspectVmxFolder(source.path);
+      const store=await this.store(options.datastoreId);
+      progress({phase:'Verificando pasta de destino',item:name,transferred:0,total:null});
+      await this.checkDestination(store,name,signal);
+      progress({phase:'Analisando backup VMX',item:name,transferred:0,total:null});
+      const backup=await inspectVmxFolder(source.path);
       const total=backup.files.reduce((n,f)=>n+f.size,0);
       if(!Number.isSafeInteger(total)||store.freeSpace!==null&&total>store.freeSpace)throw new ValidationError('Espaço insuficiente para enviar a pasta da VM.');
       // MakeDirectory fails if the target exists. Do not upload into an existing backup or running VM.
@@ -238,6 +262,9 @@ export class EsxiDatastoreBrowser {
       }
     }
     const target=await this.store(options.datastoreId);
+    progress({phase:'Verificando pasta de destino',item:name,transferred:0,total:null});
+    await this.checkDestination(target,name,signal);
+    progress({phase:'Analisando pacote '+format.toUpperCase(),item:name,transferred:0,total:null});
     let stage:string|undefined;
     try{
       let xml:string;let openFile:(path:string)=>Promise<{size:number|null;stream:Readable}>;
@@ -266,19 +293,32 @@ export class EsxiDatastoreBrowser {
       return await this.importOvf(target,xml,openFile,options,progress,signal);
     }finally{if(stage)await rm(stage,{recursive:true,force:true});}
   }
+  private async checkDestination(store:Store,name:string,signal?:AbortSignal){
+    signal?.throwIfAborted();
+    const entries=await this.entries(store,'');
+    signal?.throwIfAborted();
+    const names=new Set(entries.map(e=>e.name.toLowerCase()));
+    if(names.has(name.toLowerCase())){
+      const base=name.slice(0,72);let suffix=2;while(names.has((base+'-'+suffix).toLowerCase()))suffix++;
+      const suggested=base+'-'+suffix;
+      throw new ValidationError('Já existe uma pasta ou arquivo no destino ['+store.name+'] '+name+'. Nenhum arquivo foi alterado. Escolha outro nome, por exemplo '+suggested+'.');
+    }
+  }
   private async importOvf(store:Store,xml:string,openFile:(path:string)=>Promise<{size:number|null;stream:Readable}>,options:EsxiDeploymentOptions,progress:Progress,signal?:AbortSignal):Promise<EsxiDeploymentResult>{
     signal?.throwIfAborted();
     const adjusted=options.ignoreIso?withoutIsoMedia(xml):{xml,removed:0};
     const networks=ovfInfo(adjusted.xml);const mappings=options.networks;
     if(mappings.length!==networks.length||networks.some(n=>mappings.filter(m=>m.source===n).length!==1))
       throw new ValidationError('Mapeie todas as redes declaradas no OVF.');
-    const available=await this.client.listObjects('Network',['name']);
+    progress({phase:'Validando redes e recursos',item:options.name,transferred:0,total:null});
+    const [available,target,c]=await Promise.all([mappings.length?this.client.listObjects('Network',['name']):Promise.resolve([]),this.vmTarget(),this.direct()]);
+    signal?.throwIfAborted();
     const networkXml=mappings.map(m=>{
       const id=this.unprefix(m.networkId),net=available.find(n=>n.id===id);
       if(!net)throw new ValidationError('A rede escolhida não está disponível no host.');
       return '<networkMapping><name>'+esc(m.source)+'</name><network type="Network">'+esc(id)+'</network></networkMapping>';
     }).join('');
-    const target=await this.vmTarget(),c=await this.direct();
+    progress({phase:'Validando especificação OVF no ESXi',item:options.name,transferred:0,total:null});
     const result=await this.client.callFull('CreateImportSpec','OvfManager',requireMoid(c.ovfManager,'o gerenciador OVF'),
       '<ovfDescriptor>'+esc(adjusted.xml)+'</ovfDescriptor><resourcePool type="ResourcePool">'+esc(target.pool)+'</resourcePool><datastore type="Datastore">'+esc(store.moid)+'</datastore>'+
       '<cisp><locale></locale><deploymentOption></deploymentOption><entityName>'+esc(vmName(options.name))+'</entityName><hostSystem type="HostSystem">'+esc(target.host)+'</hostSystem>'+networkXml+'<diskProvisioning>'+options.provisioning+'</diskProvisioning></cisp>');
@@ -293,6 +333,7 @@ export class EsxiDatastoreBrowser {
     for(const item of items){packageMember(item.path);if(!item.deviceId)throw new ValidationError('O OVF possui item de importação inválido.');}
     // Check files and sizes before creating the VM/lease. A missing VMDK must
     // not leave behind a partially deployed machine on the target host.
+    progress({phase:'Validando discos virtuais',item:options.name,transferred:0,total:null});
     for(const item of items){
       signal?.throwIfAborted();
       let source:{size:number|null;stream:Readable}|undefined;
@@ -304,11 +345,12 @@ export class EsxiDatastoreBrowser {
         throw new ValidationError('Tamanho do arquivo OVF não corresponde ao descritor: '+item.path);
     }
     signal?.throwIfAborted();
-    progress({phase:'Preparando importação OVF',item:options.name,transferred:0,total:null});
+    progress({phase:'Solicitando sessão NFC ao ESXi',item:options.name,transferred:0,total:null});
     const lease=requireMoid(str(await this.client.call('ImportVApp','ResourcePool',target.pool,
       '<spec'+spec[1]+(spec[1]?.includes('xmlns:vim25=')?'':' xmlns:vim25="urn:vim25"')+'>'+spec[2]+'</spec><folder type="Folder">'+esc(target.folder)+'</folder><host type="HostSystem">'+esc(target.host)+'</host>'),'returnval'),'a sessão NFC',isNfcLeaseRef);
     let heartbeat:ReturnType<typeof setInterval>|undefined,beat:Promise<unknown>|undefined,leaseError:unknown,percent=0,activeStream:Readable|undefined,complete=false;
     try{
+      progress({phase:'Aguardando o ESXi preparar a VM e os discos (NFC)',item:options.name,transferred:0,total:null});
       const deadline=Date.now()+120000;let info:unknown;
       for(;;){
         signal?.throwIfAborted();
@@ -323,7 +365,7 @@ export class EsxiDatastoreBrowser {
           throw new ProviderUnavailableError('ESXi não iniciou a importação: '+detail+(file?' · Arquivo: '+file:'')+
             (missing?' · Verifique o datastore de destino, mídias ISO vinculadas e tarefas anteriores. '+(options.ignoreIso?'A opção de ignorar ISO foi aplicada.':'Tente importar com a opção de ignorar mídias ISO.')+' Se persistir, consulte /var/log/hostd.log no ESXi.':''));
         }
-        if(Date.now()>deadline)throw new TimeoutError('Tempo esgotado preparando a importação OVF.');
+        if(Date.now()>deadline)throw new TimeoutError('O ESXi não disponibilizou a sessão NFC em 120 segundos. Confira as tarefas, o espaço e o desempenho do datastore e /var/log/hostd.log.');
         await delay(this.poll);
       }
       signal?.throwIfAborted();

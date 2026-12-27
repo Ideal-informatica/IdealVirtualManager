@@ -50,6 +50,7 @@ export class VimClient {
   private apiVersion = '5.5';
   private content: ServiceContent | null = null;
   private creds: { user: string; pass: string } | null = null;
+  private relogin:Promise<void>|undefined;
 
   constructor(private readonly o: VimClientOptions) {}
 
@@ -105,6 +106,8 @@ export class VimClient {
 
   /** Chamada autenticada; sessão expirada => novo login e UMA repetição (a operação não chegou a ser executada). */
   async callFull(method: string, thisType: string, thisId: string, args = ''): Promise<{ result: Xml; text: string }> {
+    if(this.relogin)await this.relogin;
+    const cookie=this.cookie;
     try {
       const r = await this.rawCall(method, thisType, thisId, args);
       return { result: r.result, text: r.text };
@@ -112,7 +115,13 @@ export class VimClient {
       if (!(err instanceof SessionExpired)) throw err;
       if (!this.creds) throw new AuthenticationError('Sessão expirada no ESXi. Conecte novamente.');
       this.o.logger?.info('sessão ESXi expirada; refazendo login');
-      await this.login(this.creds.user, this.creds.pass);
+      // Simultaneous read-only metrics and deployment requests must not replace
+      // each other's renewed session or issue a second Login while NFC is active.
+      if(this.relogin)await this.relogin;
+      else if(this.cookie===cookie||!this.cookie){
+        this.relogin=this.login(this.creds.user,this.creds.pass).finally(()=>{this.relogin=undefined;});
+        await this.relogin;
+      }
       try {
         const r = await this.rawCall(method, thisType, thisId, args);
         return { result: r.result, text: r.text };

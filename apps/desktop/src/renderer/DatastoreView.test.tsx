@@ -10,7 +10,7 @@ const host:ConnectionDTO={id:'c1',name:'ESXi',platform:'esxi',host:'192.168.1.2'
 function setup(connection=host, local=false){
   const api=vi.fn(async(req:EsxiDatastoreRequest):Promise<IpcResult<EsxiDatastoreResponse>>=>{
     let data:EsxiDatastoreResponse=null;
-    if(req.action==='stores')data=[{id:'c1:ds',name:'storage',capacity:1000,freeSpace:800,accessible:true}];
+    if(req.action==='stores'||req.action==='importStores')data=[{id:'c1:ds',name:'storage',capacity:1000,freeSpace:800,accessible:true}];
     if(req.action==='browse')data=req.path===''?[{name:'backup',path:'backup',kind:'directory',size:null,modifiedAt:null}]:[{name:'vm.ova',path:'backup/vm.ova',kind:'file',size:100,modifiedAt:null}];
     if(req.action==='inspectRemote')data={name:'vm.ova',format:'ova',origin:'datastore',token:'remote',path:req.path,datastoreId:req.datastoreId,networks:['origem']};
     if(req.action==='networks')data=[{id:'c1:net',name:'VM Network',connectionId:'c1'}];
@@ -101,4 +101,12 @@ it('envia pedido de cancelamento ao backend e espera confirmação da importaç�
   expect(screen.getByRole('button',{name:'Cancelando…'})).toHaveProperty('disabled',true);
   finish({ok:true,data:{cancelled:true,message:'Importação cancelada pelo usuário.',warnings:[]}});
   expect(await screen.findByText('Importação cancelada pelo usuário.')).toBeTruthy();
+});
+
+it('formata o tempo ligado com dias, horas, minutos e segundos',async()=>{
+  const {uptime}=await import('./views/EsxiServerInfo');
+  const boot='2026-12-20T00:00:00Z';
+  expect(uptime(boot,Date.parse(boot)+(7*86400+10*3600+53*60+22)*1000)).toBe('7d 10:53:22');
+  expect(uptime(boot,Date.parse(boot)+1000)).toBe('0d 00:00:01');
+  expect(uptime(null,Date.now())).toBe('—');
 });

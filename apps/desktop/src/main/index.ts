@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   const logger = createLogger(createFileSink(join(dataDir, 'logs', 'ivm.log')), { base: { app: 'ivm' } });
   const db = openDatabase(join(dataDir, 'ivm.sqlite'));
   const vault = new EncryptedFileVault(join(dataDir, 'secrets.json'), cipher);
-  const service = new IvmService({ db, vault, logger });
+  const service = new IvmService({ db, vault, logger, esxiTaskHistoryFile:join(dataDir,'esxi-tasks.json') });
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [buildCsp(Boolean(devServerUrl))] } });

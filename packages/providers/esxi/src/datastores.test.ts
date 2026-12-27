@@ -212,3 +212,24 @@ it('envia VMDK em blocos maiores por NFC, aborta o envio em andamento e preserva
     expect(fake.nfcUploaded.at(-1)?.equals(data)).toBe(true);
   }finally{fake.nfcSize=4;await p.disconnect();}
 },60000);
+
+it('não inicia a sessão NFC se o nome da pasta já estiver ocupado',async()=>{
+  const path=join(temp,'conflict.ova');await writeFile(path,ova());
+  const p=make();await p.connect();
+  try{
+    const phases:string[]=[];const leases=fake.nfcLeaseIds.length;
+    await expect(p.datastores.deploy({kind:'local',path},options('backup'),e=>phases.push(e.phase))).rejects.toThrow(/Já existe uma pasta.*backup-2/);
+    expect(phases).toEqual(['Verificando destino','Verificando pasta de destino']);
+    expect(fake.nfcLeaseIds).toHaveLength(leases);
+  }finally{await p.disconnect();}
+});
+it('reutiliza a referência HostSystem e apenas consulta as métricas leves',async()=>{
+  const p=make();await p.connect();
+  try{
+    const info=await p.datastores.hostInfo();
+    const before=fake.stats.methods.length;
+    const sample=await p.datastores.hostMetrics();
+    expect(sample.hosts[0]).toMatchObject({id:info.hosts[0]!.id,cpuUsedMhz:info.hosts[0]!.cpuUsedMhz,memoryUsedMiB:info.hosts[0]!.memoryUsedMiB});
+    expect(fake.stats.methods.slice(before)).toEqual(['RetrieveProperties']);
+  }finally{await p.disconnect();}
+});

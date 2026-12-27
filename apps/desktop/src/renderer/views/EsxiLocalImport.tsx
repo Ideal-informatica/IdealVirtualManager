@@ -62,8 +62,7 @@ export function EsxiLocalImport({ connection, onChanged }: Props) {
     void run(async () => {
       const info = await request<EsxiPackageSelection|null>(recentId?{action:'selectRecent',connectionId:id,recentId}:{ action:'selectLocal', connectionId:id });
       if (!info) return;
-      const list = await request<EsxiDatastore[]>({ action:'stores', connectionId:id });
-      const nets = info.networks.length ? await request<Network[]>({ action:'networks', connectionId:id }) : [];
+      const [list,nets] = await Promise.all([request<EsxiDatastore[]>({ action:'importStores', connectionId:id }),info.networks.length ? request<Network[]>({ action:'networks', connectionId:id }) : Promise.resolve([])]);
       setStores(list); setNetworks(nets); setSource(info);
     });
   }

@@ -8,7 +8,8 @@ import { compareVmNames } from '../vm-order';
 import { DatastoreCatalog } from './DatastoreCatalog';
 import { EsxiLocalImport } from './EsxiLocalImport';
 import { EsxiServerInfo } from './EsxiServerInfo';
-export type ServerTab='info'|'vms'|'datastores';
+import { EsxiTasksView } from './EsxiTasksView';
+export type ServerTab='info'|'vms'|'datastores'|'tasks';
 
 interface Props {
   data: InventoryDTO | null;
@@ -47,8 +48,9 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
         <button className={serverTab==='info'?'active':''} aria-pressed={serverTab==='info'} onClick={()=>onServerTab?.('info')}>Informações</button>
         <button className={serverTab==='vms'?'active':''} aria-pressed={serverTab==='vms'} onClick={()=>onServerTab?.('vms')}>Máquinas virtuais</button>
         <button className={serverTab==='datastores'?'active':''} aria-pressed={serverTab==='datastores'} onClick={()=>onServerTab?.('datastores')}>Datastores</button>
+        <button className={serverTab==='tasks'?'active':''} aria-pressed={serverTab==='tasks'} onClick={()=>onServerTab?.('tasks')}>Tarefas</button>
       </nav>}
-      {server?.platform==='esxi'&&serverTab==='datastores'?<DatastoreCatalog key={server.id} connection={server}/>:server?.platform==='esxi'&&serverTab==='info'?<EsxiServerInfo key={server.id} entry={entries[0]!}/>:<>
+      {server?.platform==='esxi'&&serverTab==='tasks'?<EsxiTasksView key={server.id} connection={server}/>:server?.platform==='esxi'&&serverTab==='datastores'?<DatastoreCatalog key={server.id} connection={server}/>:server?.platform==='esxi'&&serverTab==='info'?<EsxiServerInfo key={server.id} entry={entries[0]!}/>:<>
       {entries.map((e) => e.error && <p key={e.connection.id} role="alert" className="error-text">{e.connection.name}: {e.error}</p>)}
       <p className="muted">Dica: clique no nome para abrir a VM ou use o botão direito do mouse para ver todas as ações.</p>
       <input type="search" placeholder="Buscar por nome, ID, host, IP ou estado" aria-label="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />

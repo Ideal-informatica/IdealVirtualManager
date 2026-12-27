@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
   AuthenticationError, IvmError, NotFoundError, PermissionError, ProviderUnavailableError, TimeoutError, TlsTrustError, ValidationError,
-  type Connection, type ConnectionStatus, type Metric, type Provider,
+  type Connection, type ConnectionStatus, type Metric, type Provider, type DatastoreProgress,
 } from '@ivm/core';
+import { EsxiTasks } from './esxi-tasks';
 import { EsxiProvider } from '@ivm/provider-esxi';
 import { SimulatedProvider } from '@ivm/provider-mock';
 import { AuditRepository, ConnectionRepository, type Db } from '@ivm/database';
@@ -26,6 +27,7 @@ export interface ServiceDeps {
   now?: () => Date;
   newId?: () => string;
   actor?: string;
+  esxiTaskHistoryFile?: string;
 }
 
 const RECONNECT_ON = (e: unknown) =>
@@ -51,10 +53,14 @@ export class IvmService {
   private readonly probe: (host: string, port: number) => Promise<CertificateInfo>;
   private readonly runtimeStatus = new Map<string, ConnectionStatus>();
   private readonly pool = new Map<string, Provider>();
+  private readonly esxiTasks:EsxiTasks;
+  private readonly taskReconciliation=new Set<string>();
+  private readonly vmNames=new Map<string,string>();
 
   constructor(deps: ServiceDeps) {
     this.connections = new ConnectionRepository(deps.db);
     this.now = deps.now ?? (() => new Date());
+    this.esxiTasks=new EsxiTasks(this.now,deps.esxiTaskHistoryFile);
     this.audit = new AuditRepository(deps.db, this.now);
     this.vault = deps.vault;
     this.logger = deps.logger;
@@ -101,11 +107,11 @@ export class IvmService {
     return p;
   }
   /** Executa com o provedor da conexão; falhas de rede/credencial/TLS descartam a sessão para reconectar na próxima. */
-  private async withProvider<T>(conn: Connection, fn: (p: Provider) => Promise<T>): Promise<T> {
+  private async withProvider<T>(conn: Connection, fn: (p: Provider) => Promise<T>, preserveSession=false): Promise<T> {
     try {
       return await fn(await this.provider(conn));
     } catch (err) {
-      if (RECONNECT_ON(err)) await this.evict(conn.id);
+      if (RECONNECT_ON(err)&&!preserveSession) await this.evict(conn.id);
       throw err;
     }
   }
@@ -240,6 +246,7 @@ export class IvmService {
           simulated: p.simulated === true,
           hosts: await p.listHosts(), vms: await p.listVirtualMachines(), capabilities: await p.getCapabilities(),
         }));
+        for(const vm of r.vms)this.vmNames.set(vm.id,vm.name);
         if (!this.runtimeStatus.has(conn.id) || this.runtimeStatus.get(conn.id) === 'error' || this.runtimeStatus.get(conn.id) === 'certificate_pending') {
           this.runtimeStatus.set(conn.id, 'connected');
         }
@@ -287,7 +294,7 @@ export class IvmService {
 
   // ---------- arquivos e implantação ESXi ----------
   private readonly datastoreOperations = new Set<string>();
-  async esxiDatastore<T>(input:unknown,action:string,write:boolean,exclusive:boolean,fn:(provider:EsxiProvider)=>Promise<T>):Promise<T>{
+  async esxiDatastore<T>(input:unknown,action:string,write:boolean,exclusive:boolean,fn:(provider:EsxiProvider,report:(p:DatastoreProgress)=>void)=>Promise<T>,options?:{target?:string;signal?:AbortSignal}):Promise<T>{
     const conn=this.require(parseId(input));
     if(!conn.enabled||conn.platform!=='esxi')throw new ValidationError('Selecione uma conexão ESXi ativa.');
     if(!conn.tlsFingerprintSha256)throw new TlsTrustError('Confirme o certificado do servidor ESXi antes de acessar arquivos.');
@@ -295,17 +302,38 @@ export class IvmService {
     if(exclusive&&this.datastoreOperations.has(conn.id))throw new ValidationError('Há uma transferência ou implantação em andamento neste servidor.');
     if(exclusive)this.datastoreOperations.add(conn.id);
     const correlationId=this.newId();
+    const job=exclusive||write?this.esxiTasks.start(conn.id,'datastore.'+action,options?.target??conn.name):undefined;
     try{
       const result=await this.withProvider(conn,provider=>{
         if(!(provider instanceof EsxiProvider))throw new ValidationError('O explorador exige o provedor ESXi real.');
-        return fn(provider);
-      });
+        return fn(provider,p=>{if(job)this.esxiTasks.progress(job,p);});
+      },!exclusive&&this.datastoreOperations.has(conn.id));
+      const cancelled=!!(result&&typeof result==='object'&&'cancelled' in result&&result.cancelled===true);
+      if(job)this.esxiTasks.update(job,cancelled?'cancelled':'succeeded');
       if(exclusive||write)this.record('datastore.'+action,'success',correlationId,conn);
       return result;
     }catch(e){
+      if(job)this.esxiTasks.update(job,options?.signal?.aborted&&e===options.signal.reason?'cancelled':(e instanceof TimeoutError||e instanceof ProviderUnavailableError&&!/^O ESXi (recusou|respondeu com erro)|^ESXi (não iniciou|recusou)/.test(e.message))?'unknown':'failed',e instanceof IvmError?e.message:undefined);
       if(exclusive||write)this.record('datastore.'+action,'failure',correlationId,conn,{code:e instanceof IvmError?e.code:'INTERNAL'});
       throw e;
     }finally{if(exclusive)this.datastoreOperations.delete(conn.id);}
+  }
+
+  async listEsxiTasks(input:unknown){
+    const conn=this.require(parseId(input));
+    if(conn.platform!=='esxi')throw new ValidationError('Selecione uma conexão ESXi.');
+    if(conn.enabled&&conn.tlsFingerprintSha256&&!this.taskReconciliation.has(conn.id)){
+      this.taskReconciliation.add(conn.id);
+      try{
+        for(const job of this.esxiTasks.pending(conn.id)){
+          try{
+            const task=await this.withProvider(conn,p=>p.getTask(job.remoteId!),this.datastoreOperations.has(conn.id));
+            if(task.state==='succeeded'||task.state==='failed'||task.state==='cancelled')this.esxiTasks.update(job,task.state,task.message);
+          }catch(e){if(e instanceof NotFoundError)this.esxiTasks.update(job,'unknown','A tarefa não está mais disponível no ESXi. Resultado não confirmado.');}
+        }
+      }finally{this.taskReconciliation.delete(conn.id);}
+    }
+    return this.esxiTasks.list(conn.id);
   }
 
   // ---------- operações em VM ----------
@@ -318,15 +346,18 @@ export class IvmService {
   private needConfirm(confirmed: boolean) {
     if (!confirmed) throw new ValidationError('Esta operação exige confirmação explícita do usuário.');
   }
-  private async operate(action: string, conn: Connection, vmId: string, details: Record<string, unknown>, fn: (p: Provider) => Promise<{ state: OperationResultDTO['state']; message?: string }>): Promise<OperationResultDTO> {
+  private async operate(action: string, conn: Connection, vmId: string, details: Record<string, unknown>, fn: (p: Provider) => Promise<{ state: OperationResultDTO['state']; message?: string; id?:string }>): Promise<OperationResultDTO> {
     const correlationId = this.newId();
+    const job=conn.platform==='esxi'?this.esxiTasks.start(conn.id,action+(typeof details.action==='string'?':'+details.action:''),this.vmNames.get(vmId)??vmId):undefined;
     try {
       const t = await this.withProvider(conn, fn);
+      if(job)this.esxiTasks.update(job,t.state,t.message,t.id);
       const failed = t.state === 'failed';
       this.record(action, failed ? 'failure' : 'success', correlationId, conn, { vmId, state: t.state, ...details });
       if (failed) throw new ProviderUnavailableError(`O ESXi informou falha na operação: ${t.message ?? 'sem detalhes'}`);
       return { state: t.state, message: t.message ?? (t.state === 'succeeded' ? 'Operação concluída.' : 'Operação em andamento no ESXi.') };
     } catch (err) {
+      if(job)this.esxiTasks.update(job,RECONNECT_ON(err)?'unknown':'failed',err instanceof IvmError?err.message:undefined);
       if (!(err instanceof ProviderUnavailableError && /informou falha/.test(err.message))) {
         this.record(action, 'failure', correlationId, conn, { vmId, code: err instanceof IvmError ? err.code : 'INTERNAL', ...details });
       }

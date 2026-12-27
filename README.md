@@ -1,6 +1,14 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.3  
+**Versão de desenvolvimento:** 0.7.4  
+
+### Novidades 0.7.4
+
+- ESXi: relógio de atividade com segundos e consultas leves de CPU/RAM a cada segundo enquanto a aba Informações está aberta.
+- Importação: fases de preparação e espera NFC com tempo decorrido; seleção de datastore sem recalcular a previsão de provisionamento.
+- Validação de conflitos de pasta antes da importação; a renomeação do inventário não movimenta arquivos de VMs registradas.
+- Aba Tarefas com histórico local, estados, duração e registro de fases das operações iniciadas pelo IVM.
+
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 

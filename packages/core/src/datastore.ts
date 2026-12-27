@@ -29,3 +29,22 @@ export interface EsxiHostInfo {
     memoryBytes: number|null; memoryUsedMiB: number|null; bootTime: string|null; maintenance: boolean|null; connectionState: string|null }[];
   storage: { capacity: number; freeSpace: number }|null;
 }
+
+export interface EsxiHostMetrics {
+  observedAt: string;
+  hosts: Pick<EsxiHostInfo['hosts'][number], 'id' | 'cpuUsedMhz' | 'memoryUsedMiB' | 'bootTime' | 'connectionState'>[];
+}
+
+/** IVM-initiated operations. An unknown result is not a confirmed failure/success. */
+export interface EsxiTaskEntry {
+  id: string;
+  connectionId: string;
+  action: string;
+  target: string;
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  startedAt: string;
+  finishedAt?: string;
+  remoteId?: string;
+  progress?: DatastoreProgress;
+  log: { at: string; message: string }[];
+}

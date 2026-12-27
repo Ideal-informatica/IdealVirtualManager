@@ -66,24 +66,27 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
       return {...info,token,origin:source.kind,...(source.kind==='datastore'?{datastoreId:source.datastoreId,path:source.path}:{})};
     };
     switch(action){
+      case 'tasks':return service.listEsxiTasks(id);
+      case 'hostMetrics':return service.esxiDatastore(id,action,false,false,p=>p.datastores.hostMetrics());
+      case 'importStores':return service.esxiDatastore(id,action,false,false,p=>p.datastores.importStores());
       case 'hostInfo':return service.esxiDatastore(id,action,false,false,p=>p.datastores.hostInfo());
       case 'stores':return service.esxiDatastore(id,action,false,false,p=>p.datastores.listStores());
       case 'networks':return service.esxiDatastore(id,action,false,false,p=>p.listNetworks());
       case 'browse':return service.esxiDatastore(id,action,false,false,p=>p.datastores.browse(store(),path()));
       case 'mkdir':
-        confirmed(req.confirmed);return service.esxiDatastore(id,action,true,true,p=>p.datastores.mkdir(store(),path(),string(req.name,255)));
+        confirmed(req.confirmed);return service.esxiDatastore(id,action,true,true,p=>p.datastores.mkdir(store(),path(),string(req.name,255)),{target:string(req.name,255)});
       case 'upload':{
         confirmed(req.confirmed);
         const selection=await dialogs().chooseUploadFiles();
         if(selection.canceled||!selection.filePaths.length)return null;
         if(selection.filePaths.length>1000)throw new ValidationError('Envie até 1000 arquivos por vez.');
-        return service.esxiDatastore(id,action,true,true,p=>p.datastores.upload(store(),path(),selection.filePaths,progress));
+        return service.esxiDatastore(id,action,true,true,(p,report)=>p.datastores.upload(store(),path(),selection.filePaths,event=>{progress(event);report?.(event);}),{target:path()||"Raiz do datastore"});
       }
       case 'download':{
         const name=basename(path());if(!name)throw new ValidationError('Selecione um arquivo para baixar.');
         const selection=await dialogs().chooseDownloadPath(name);
         if(selection.canceled||!selection.filePath)return null;
-        return service.esxiDatastore(id,action,false,true,p=>p.datastores.download(store(),path(),selection.filePath!,progress));
+        return service.esxiDatastore(id,action,false,true,(p,report)=>p.datastores.download(store(),path(),selection.filePath!,event=>{progress(event);report?.(event);}),{target:name});
       }
       case 'recentLocal':return history?.list()??[];
       case 'removeRecent':history?.remove(string(req.recentId,64));return history?.list()??[];
@@ -117,10 +120,10 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
         const active={connectionId:id,controller,finalizing:false};
         let jobs=running.get(owner);if(!jobs){jobs=new Map();running.set(owner,jobs);}jobs.set(token,active);
         try{
-          const result=await service.esxiDatastore(id,action,true,true,p=>p.datastores.deploy(source.source,options,event=>{
+          const result=await service.esxiDatastore(id,action,true,true,(p,report)=>p.datastores.deploy(source.source,options,event=>{
             if(event.finalizing)active.finalizing=true;
-            progress(event);
-          },controller.signal));
+            progress(event);report?.(event);
+          },controller.signal),{target:options.name,signal:controller.signal});
           if(source.source.kind==='local'&&!result.cancelled)history?.record(source.source.path,true);
           return result;
         }catch(e){

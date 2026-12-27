@@ -843,7 +843,7 @@ describe('App', () => {
         {id:'c1:ds2',name:'Storage 2',capacity:1000,freeSpace:400,accessible:true}];
       const api=mockApi({listConnections:vi.fn(async()=>okR([entry.connection])),getInventory:vi.fn(async()=>okR(sample)),
         esxiDatastore:vi.fn(async req=>okR(req.action==='selectLocal'?{name:'appliance.ova',format:'ova' as const,origin:'local' as const,token:'token',networks:['net']}:
-          req.action==='stores'?stores:req.action==='networks'?[{id:'c1:net1',name:'Rede VM',connectionId:'c1'}]:
+          (req.action==='stores'||req.action==='importStores')?stores:req.action==='networks'?[{id:'c1:net1',name:'Rede VM',connectionId:'c1'}]:
           req.action==='deploy'?{message:'VM importada',warnings:[]}:req.action==='recentLocal'?[]:null)),
         openEsxiDatastoreWindow:vi.fn(async()=>okR(null))});
       const user=userEvent.setup();render(<App/>);
