@@ -1,0 +1,92 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EsxiProvider, VimClient } from './index';
+import { startFakeEsxi, type FakeEsxi } from './testing/fake-esxi';
+import { datastorePath, ovaIndex, ovfInfo, packageMember } from './vm-package';
+let fake:FakeEsxi;
+let temp:string;
+const ovf='<Envelope xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1"><NetworkSection><Network ovf:name="source-net"/></NetworkSection><VirtualSystem ovf:id="appliance"><Name>Appliance</Name></VirtualSystem></Envelope>';
+const make=(readOnly=false)=>new EsxiProvider({connection:{id:'c1',name:'Lab',platform:'esxi',host:fake.host,port:fake.port,readOnly,enabled:true,tlsFingerprintSha256:fake.fingerprint,secretRef:'conn-c1',username:fake.user,createdAt:'',updatedAt:''},secret:fake.password,pollIntervalMs:5,requestTimeoutMs:2000});
+function tar(name:string,content:Buffer){
+  const header=Buffer.alloc(512);
+  header.write(name,0,'utf8');header.write('0000644\0',100,'ascii');header.write('0000000\0',108,'ascii');header.write('0000000\0',116,'ascii');
+  header.write(content.length.toString(8).padStart(11,'0')+'\0',124,'ascii');
+  header.fill(32,148,156);header[156]=48;header.write('ustar\0',257,'ascii');header.write('00',263,'ascii');
+  const sum=header.reduce((n,b)=>n+b,0);header.write(sum.toString(8).padStart(6,'0')+'\0 ',148,'ascii');
+  return Buffer.concat([header,content,Buffer.alloc((512-content.length%512)%512)]);
+}
+const ova=()=>Buffer.concat([tar('machine.ovf',Buffer.from(ovf)),tar('disk.vmdk',Buffer.from('disk')),Buffer.alloc(1024)]);
+const options=(name:string)=>({name,datastoreId:'c1:datastore-1',provisioning:'thin' as const,networks:[{source:'source-net',networkId:'c1:network-1'}]});
+beforeAll(async()=>{fake=await startFakeEsxi();temp=await mkdtemp(join(tmpdir(),'ivm-datastore-tests-'));});
+afterAll(async()=>{await fake.close();await rm(temp,{recursive:true,force:true});});
+
+it('lista pastas, tamanho e espaço, cria diretório, envia/baixa via HTTPS autenticado sem sobrescrever',async()=>{
+  const p=make();await p.connect();
+  expect(await p.datastores.listStores()).toEqual([{id:'c1:datastore-1',name:'datastore1',accessible:true,capacity:500*1024**3,freeSpace:200*1024**3}]);
+  expect(await p.datastores.browse('c1:datastore-1','')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup',kind:'directory'}),expect.objectContaining({name:'install.iso',size:3})]));
+  await p.datastores.mkdir('c1:datastore-1','','New Folder');
+  const file=join(temp,'space test.txt');await writeFile(file,'hello');
+  await p.datastores.upload('c1:datastore-1','New Folder',[file],()=>undefined);
+  expect(fake.datastoreFiles.get('New Folder/space test.txt')?.toString()).toBe('hello');
+  await expect(p.datastores.upload('c1:datastore-1','New Folder',[file],()=>undefined)).rejects.toThrow(/Já existe/);
+  const output=join(temp,'download.txt');await p.datastores.download('c1:datastore-1','New Folder/space test.txt',output,()=>undefined);
+  expect(await readFile(output,'utf8')).toBe('hello');
+  await expect(p.datastores.download('c1:datastore-1','New Folder/space test.txt',output,()=>undefined)).rejects.toThrow(/já existe/);
+  await expect(p.datastores.browse('other:datastore-1','')).rejects.toThrow(/pertence/);
+  await p.disconnect();
+},20000);
+
+it('registra VMX remoto no lugar e envia backup local completo em pasta nova',async()=>{
+  const p=make();await p.connect();
+  await p.datastores.deploy({kind:'datastore',datastoreId:'c1:datastore-1',path:'backup/backup.vmx'},options('Backup remoto'),()=>undefined);
+  expect(fake.stats.methods).toContain('RegisterVM_Task');expect(fake.vms.size).toBe(5);
+  await expect(p.datastores.deploy({kind:'datastore',datastoreId:'c1:datastore-1',path:'backup/backup.vmx'},options('Duplicada'),()=>undefined)).rejects.toThrow(/já está registrada/);
+  const root=join(temp,'vmx');await mkdir(root);const vmx=join(root,'local.vmx');
+  await writeFile(vmx,'scsi0:0.fileName = "disk.vmdk"\n');await writeFile(join(root,'disk.vmdk'),'disk');
+  await p.datastores.deploy({kind:'local',path:vmx},options('Backup local'),()=>undefined);
+  expect(fake.datastoreFiles.get('Backup local/disk.vmdk')?.toString()).toBe('disk');
+  expect([...fake.vms.values()].find(v=>v.name==='Backup local')?.power).toBe('poweredOff');
+  await expect(p.datastores.deploy({kind:'local',path:vmx},options('Backup local'),()=>undefined)).rejects.toThrow();
+  const ro=make(true);await ro.connect();
+  await expect(ro.datastores.mkdir('c1:datastore-1','','x')).rejects.toMatchObject({code:'PERMISSION'});
+  await expect(ro.datastores.deploy({kind:'local',path:vmx},options('Proibida'),()=>undefined)).rejects.toMatchObject({code:'PERMISSION'});
+  await p.disconnect();await ro.disconnect();
+},20000);
+
+it('importa OVF e OVA do computador e do datastore pelo fluxo NFC',async()=>{
+  const p=make();await p.connect();
+  const root=join(temp,'ovf');await mkdir(root);
+  const f=join(root,'machine.ovf');await writeFile(f,ovf);await writeFile(join(root,'disk.vmdk'),'disk');
+  const a=join(root,'machine.ova');await writeFile(a,ova());
+  fake.datastoreFiles.set('backup/machine.ovf',Buffer.from(ovf));fake.datastoreFiles.set('backup/machine.ova',ova());
+  const sources=[
+    {kind:'local' as const,path:f},{kind:'local' as const,path:a},
+    {kind:'datastore' as const,datastoreId:'c1:datastore-1',path:'backup/machine.ovf'},
+    {kind:'datastore' as const,datastoreId:'c1:datastore-1',path:'backup/machine.ova'},
+  ];
+  for(const [i,source] of sources.entries()){
+    expect((await p.datastores.inspect(source)).networks).toEqual(['source-net']);
+    await p.datastores.deploy(source,options('Appliance '+i),()=>undefined);
+  }
+  expect(fake.nfcUploaded.map(b=>b.toString())).toEqual(['disk','disk','disk','disk']);
+  expect(fake.stats.methods.filter(m=>m==='HttpNfcLeaseComplete')).toHaveLength(4);
+  const bad=join(temp,'incomplete.ovf');await writeFile(bad,ovf);
+  await expect(p.datastores.deploy({kind:'local',path:bad},options('Incompleta'),()=>undefined)).rejects.toThrow();
+  expect(fake.stats.methods).toContain('HttpNfcLeaseAbort');
+  await p.disconnect();
+},30000);
+
+it('recusa travessia de caminhos, pacotes malformados e NFC fora do host confiável',async()=>{
+  for(const p of ['../secret','/etc','a/../x','a\\b','a//b'])expect(()=>datastorePath(p,false)).toThrow();
+  expect(()=>packageMember('%2e%2e/secret')).toThrow();expect(()=>packageMember('https://host/file')).toThrow();
+  expect(()=>ovfInfo('<!DOCTYPE x><Envelope/>')).toThrow();
+  const invalid=join(temp,'bad.ova');await writeFile(invalid,Buffer.concat([tar('../disk.vmdk',Buffer.from('x')),Buffer.alloc(1024)]));
+  await expect(ovaIndex(invalid)).rejects.toThrow();
+  const client=new VimClient({host:fake.host,port:fake.port,pin:fake.fingerprint});
+  await client.login(fake.user,fake.password);
+  const {Readable}=await import('node:stream');
+  await expect(client.uploadLeaseFile('https://untrusted.example/nfc/secret',Readable.from(['disk']),4,false,()=>undefined)).rejects.toThrow(/host confiável/);
+  await client.logout();
+});

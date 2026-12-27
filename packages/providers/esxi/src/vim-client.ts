@@ -1,4 +1,6 @@
 import http from 'node:http';
+import { type Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import {
   AuthenticationError, IvmError, PermissionError, ProviderUnavailableError, TimeoutError,
   UnsupportedOperationError, ValidationError, VersionMismatchError,
@@ -10,6 +12,7 @@ const MAX_RESPONSE = 32 * 1024 * 1024;
 
 export interface ServiceContent {
   rootFolder: string; propertyCollector: string; sessionManager: string; viewManager: string;
+  fileManager: string; ovfManager: string;
   fullName: string; version: string; build: string; apiVersion: string; apiType: string;
 }
 export interface MoProps { type: string; id: string; props: Record<string, unknown> }
@@ -131,6 +134,7 @@ export class VimClient {
     this.content = {
       rootFolder: str(rv, 'rootFolder') ?? '', propertyCollector: str(rv, 'propertyCollector') ?? '',
       sessionManager: str(rv, 'sessionManager') ?? '', viewManager: str(rv, 'viewManager') ?? '',
+      fileManager: str(rv, 'fileManager') ?? '', ovfManager: str(rv, 'ovfManager') ?? '',
       fullName: str(rv, 'about', 'fullName') ?? 'VMware ESXi', version: str(rv, 'about', 'version') ?? '',
       build: str(rv, 'about', 'build') ?? '', apiVersion, apiType: str(rv, 'about', 'apiType') ?? '',
     };
@@ -153,6 +157,74 @@ export class VimClient {
     if (!this.cookie || !this.content) return;
     try { await this.rawCall('Logout', 'SessionManager', this.content.sessionManager, ''); } catch { /* sessão expira sozinha */ }
     this.cookie = null; this.creds = null;
+  }
+
+  /** Streaming HTTP on the very same pinned host, with no redirects or untrusted destinations. */
+  private async fileRequest(method: 'GET' | 'PUT' | 'POST', path: string,
+    body?: { stream: Readable; size: number; type: string; progress: (bytes:number)=>void; headers?: Record<string,string> }): Promise<http.IncomingMessage> {
+    if (!this.cookie) throw new AuthenticationError('Sessão ESXi não autenticada.');
+    const socket = await connectPinned(this.o.host, this.o.port, this.o.pin, 10000);
+    class OneShotAgent extends http.Agent { override createConnection() { return socket; } }
+    const agent = new OneShotAgent({ keepAlive: true, maxSockets: 1 });
+    const finish = () => { agent.destroy(); socket.destroy(); };
+    try {
+      let req!: http.ClientRequest;
+      const response = new Promise<http.IncomingMessage>((resolve, reject) => {
+        req = http.request({ method, host: this.o.host, port: this.o.port, path, agent,
+          headers: { Cookie: this.cookie!, ...(body ? { 'Content-Length': body.size, 'Content-Type': body.type, ...body.headers } : {}) },
+        }, res => {
+          if (res.statusCode === undefined || res.statusCode < 200 || res.statusCode >= 300) {
+            const code = res.statusCode ?? 0;
+            res.destroy(); req.destroy();
+            reject(code === 401 || code === 403 ? new PermissionError('O ESXi recusou o acesso ao arquivo (HTTP '+code+').') :
+              new ProviderUnavailableError('Transferência recusada pelo ESXi (HTTP '+code+').'));
+            return;
+          }
+          res.once('close', finish);
+          resolve(res);
+        });
+        req.setTimeout(60000,()=>req.destroy(new TimeoutError('A transferência ficou sem resposta por 60 segundos.')));
+        req.on('error', reject);
+      });
+      if (!body) { req.end(); return await response; }
+      let sent=0;
+      const counter = new Transform({ transform(chunk:Buffer,_encoding,callback) {
+        sent+=chunk.length;
+        if(sent>body.size){callback(new ValidationError('O tamanho do arquivo mudou durante a transferência.'));return;}
+        body.progress(sent);callback(null,chunk);
+      } });
+      const [res] = await Promise.all([response,pipeline(body.stream,counter,req)]);
+      // Consume the response before accepting the transfer as successful.
+      for await (const _ of res) { /* no response contents exposed */ }
+      if(sent!==body.size)throw new ValidationError('Transferência incompleta.');
+      return res;
+    } catch (e) {
+      finish();body?.stream.destroy();
+      if(e instanceof IvmError)throw e;
+      throw new ProviderUnavailableError('Falha de transferência com o ESXi.',{cause:e});
+    }
+  }
+  private folderUrl(datastore:string,path:string) {
+    const encoded=path.split('/').map(encodeURIComponent).join('/');
+    return '/folder/'+encoded+'?dcPath=ha-datacenter&dsName='+encodeURIComponent(datastore);
+  }
+  async readDatastoreFile(datastore:string,path:string) {
+    return this.fileRequest('GET',this.folderUrl(datastore,path));
+  }
+  async writeDatastoreFile(datastore:string,path:string,stream:Readable,size:number,progress:(bytes:number)=>void) {
+    await this.fileRequest('PUT',this.folderUrl(datastore,path),{stream,size,type:'application/octet-stream',progress,headers:{'If-None-Match':'*'}});
+  }
+  async uploadLeaseFile(url:string,stream:Readable,size:number,create:boolean,progress:(bytes:number)=>void) {
+    // NFC URLs returned by standalone ESXi may contain "*". Never follow a different host.
+    const host=this.o.host.includes(':')?'['+this.o.host.replace(/^\[|\]$/g,'')+']':this.o.host;
+    const expected=new URL('https://'+host+':'+this.o.port);
+    const target=new URL(url);
+    if(target.hostname==='*'){target.hostname=expected.hostname;if(!target.port)target.port=expected.port;}
+    if(target.protocol!=='https:'||target.hostname!==expected.hostname||target.port!==expected.port||
+       target.username||target.password||target.hash||!target.pathname.startsWith('/nfc/'))
+      throw new ValidationError('O ESXi devolveu uma URL de transferência fora do host confiável.');
+    await this.fileRequest(create?'PUT':'POST',target.pathname+target.search,{stream,size,progress,
+      type:create?'application/octet-stream':'application/x-vnd.vmware-streamVmdk',...(create?{headers:{Overwrite:'t'}}:{})});
   }
 
   async retrieve(type: string, paths: string[], objectSet: string): Promise<MoProps[]> {

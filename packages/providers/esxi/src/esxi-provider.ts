@@ -10,6 +10,7 @@ import {
 import type { Logger } from '@ivm/security';
 import { buildDeviceChanges, extractRawDevices } from './devices';
 import { VimClient } from './vim-client';
+import { EsxiDatastoreBrowser } from './datastores';
 import { asArray, deepFind, esc, get, isObj, str, text } from './xml';
 
 export interface EsxiProviderOptions {
@@ -88,6 +89,7 @@ export class EsxiProvider implements Provider {
   readonly platform = 'esxi' as const;
   readonly simulated = false;
   private readonly client: VimClient;
+  readonly datastores: EsxiDatastoreBrowser;
   private readonly conn: Connection;
   private readonly now: () => Date;
 
@@ -98,6 +100,7 @@ export class EsxiProvider implements Provider {
       host: this.conn.host, port: this.conn.port, pin: this.conn.tlsFingerprintSha256,
       ...(o.requestTimeoutMs ? { timeoutMs: o.requestTimeoutMs } : {}), ...(o.logger ? { logger: o.logger } : {}),
     });
+    this.datastores=new EsxiDatastoreBrowser(this.client,this.conn.id,this.conn.readOnly,o.pollIntervalMs);
   }
 
   private id(moid: string) { return `${this.conn.id}:${moid}`; }
