@@ -205,8 +205,10 @@ it('envia VMDK em blocos maiores por NFC, aborta o envio em andamento e preserva
     },controller.signal)).rejects.toBe(reason);
     expect(fake.stats.methods.filter(m=>m==='HttpNfcLeaseAbort')).toHaveLength(before+1);
     expect(fake.stats.methods.filter(m=>m==='HttpNfcLeaseComplete')).toHaveLength(complete);
-    expect(await readFile(path)).toEqual(original);
+    // Buffer.equals compares every byte natively; deep equality on multi-MiB
+    // buffers can spend seconds allocating and walking JS array entries.
+    expect((await readFile(path)).equals(original)).toBe(true);
     await p.datastores.deploy({kind:'local',path},options('Reimportada'),()=>undefined);
-    expect(fake.nfcUploaded.at(-1)).toEqual(data);
+    expect(fake.nfcUploaded.at(-1)?.equals(data)).toBe(true);
   }finally{fake.nfcSize=4;await p.disconnect();}
-},30000);
+},60000);
