@@ -7,6 +7,8 @@ import type { VmActions } from '../vmActions';
 import { compareVmNames } from '../vm-order';
 import { DatastoreCatalog } from './DatastoreCatalog';
 import { EsxiLocalImport } from './EsxiLocalImport';
+import { EsxiServerInfo } from './EsxiServerInfo';
+export type ServerTab='info'|'vms'|'datastores';
 
 interface Props {
   data: InventoryDTO | null;
@@ -14,13 +16,13 @@ interface Props {
   connectionId: string | null;
   actions: VmActions;
   onOpenVm: (connectionId: string, vmId: string) => void;
-  serverTab?: 'vms'|'datastores';
-  onServerTab?: (tab:'vms'|'datastores')=>void;
+  serverTab?: ServerTab;
+  onServerTab?: (tab:ServerTab)=>void;
   onChanged?: () => Promise<void> | void;
   onContext: (e: MouseEvent, entry: ConnectionInventoryDTO, vm: VmDTO) => void;
 }
 
-export function InventoryView({ data, connectionId, actions, onOpenVm, onContext, serverTab='vms', onServerTab, onChanged }: Props) {
+export function InventoryView({ data, connectionId, actions, onOpenVm, onContext, serverTab='info', onServerTab, onChanged }: Props) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const entries = useMemo(() => (data?.connections ?? []).filter((c) => !connectionId || c.connection.id === connectionId), [data, connectionId]);
@@ -42,10 +44,11 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
         {server?.platform === 'esxi' && !entries[0]!.simulated && <EsxiLocalImport key={server.id} connection={server} onChanged={onChanged ?? (()=>undefined)}/>}
       </header>
       {server?.platform==='esxi'&&<nav className="tabs" aria-label="Recursos do servidor ESXi">
+        <button className={serverTab==='info'?'active':''} aria-pressed={serverTab==='info'} onClick={()=>onServerTab?.('info')}>Informações</button>
         <button className={serverTab==='vms'?'active':''} aria-pressed={serverTab==='vms'} onClick={()=>onServerTab?.('vms')}>Máquinas virtuais</button>
         <button className={serverTab==='datastores'?'active':''} aria-pressed={serverTab==='datastores'} onClick={()=>onServerTab?.('datastores')}>Datastores</button>
       </nav>}
-      {server?.platform==='esxi'&&serverTab==='datastores'?<DatastoreCatalog key={server.id} connection={server}/>:<>
+      {server?.platform==='esxi'&&serverTab==='datastores'?<DatastoreCatalog key={server.id} connection={server}/>:server?.platform==='esxi'&&serverTab==='info'?<EsxiServerInfo key={server.id} entry={entries[0]!}/>:<>
       {entries.map((e) => e.error && <p key={e.connection.id} role="alert" className="error-text">{e.connection.name}: {e.error}</p>)}
       <p className="muted">Dica: clique no nome para abrir a VM ou use o botão direito do mouse para ver todas as ações.</p>
       <input type="search" placeholder="Buscar por nome, ID, host, IP ou estado" aria-label="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />

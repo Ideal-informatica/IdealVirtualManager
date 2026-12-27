@@ -791,13 +791,16 @@ describe('App', () => {
       expect(await screen.findByLabelText('Buscar')).toBeTruthy();
       expect(screen.queryByLabelText('Detalhes de lab-dc01')).toBeNull();
     });
-    it('clicar no SERVIDOR da árvore abre a lista de VMs; a seta é que recolhe', async () => {
+    it('clicar no SERVIDOR abre Informações primeiro; a seta é que recolhe', async () => {
       mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'off'))) });
       const user = userEvent.setup();
       render(<App />);
       const tree = await screen.findByLabelText('Árvore de inventário');
       await user.click(within(tree).getByRole('button', { name: /^ESXi Lab/ }));
       expect(await screen.findByRole('heading', { name: 'ESXi Lab' })).toBeTruthy();
+      expect(screen.getByRole('button',{name:'Informações'}).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByLabelText('Informações do servidor')).toBeTruthy();
+      await user.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
       expect(within((await screen.findAllByRole('table'))[0]!).getByRole('button', { name: 'lab-dc01' })).toBeTruthy();
       expect(within(tree).getByRole('button', { name: 'lab-dc01' })).toBeTruthy(); // clicar no nome NÃO recolheu
       await user.click(within(tree).getByRole('button', { name: 'Recolher ESXi Lab' }));
@@ -821,6 +824,7 @@ describe('App', () => {
       const tree=await screen.findByLabelText('Árvore de inventário');
       await user.click(await within(tree).findByRole('button',{name:/^ESXi Lab/}));
       expect(within(tree).getAllByRole('button',{name:/^VM \d+$/}).map(b=>b.textContent)).toEqual(['VM 1','VM 2','VM 10']);
+      await user.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
       expect(within(await screen.findByRole('table')).getAllByRole('button',{name:/^VM \d+$/}).map(b=>b.textContent)).toEqual(['VM 1','VM 2','VM 10']);
       expect(within(screen.getByRole('navigation',{name:'Navegação principal'})).queryByRole('button',{name:'Datastores'})).toBeNull();
       await user.click(within(screen.getByRole('navigation',{name:'Recursos do servidor ESXi'})).getByRole('button',{name:'Datastores'}));
@@ -840,7 +844,7 @@ describe('App', () => {
       const api=mockApi({listConnections:vi.fn(async()=>okR([entry.connection])),getInventory:vi.fn(async()=>okR(sample)),
         esxiDatastore:vi.fn(async req=>okR(req.action==='selectLocal'?{name:'appliance.ova',format:'ova' as const,origin:'local' as const,token:'token',networks:['net']}:
           req.action==='stores'?stores:req.action==='networks'?[{id:'c1:net1',name:'Rede VM',connectionId:'c1'}]:
-          req.action==='deploy'?{message:'VM importada',warnings:[]}:null)),
+          req.action==='deploy'?{message:'VM importada',warnings:[]}:req.action==='recentLocal'?[]:null)),
         openEsxiDatastoreWindow:vi.fn(async()=>okR(null))});
       const user=userEvent.setup();render(<App/>);
       const tree=await screen.findByLabelText('Árvore de inventário');
@@ -848,6 +852,7 @@ describe('App', () => {
       expect(screen.queryByText('Capacidades por conexão')).toBeNull();
       const header=screen.getByRole('heading',{name:'ESXi Lab'}).closest('header')!;
       await user.click(within(header).getByRole('button',{name:'Importar OVA'}));
+      await user.click(within(await screen.findByRole('dialog',{name:'Importações recentes'})).getByRole('button',{name:'Selecionar arquivo…'}));
       const dlg=await screen.findByRole('dialog',{name:'Importar OVA'});
       expect((within(dlg).getByRole('button',{name:'Importar'}) as HTMLButtonElement).disabled).toBe(true);
       await user.selectOptions(within(dlg).getByLabelText('Datastore de destino'),'c1:ds2');
@@ -863,6 +868,18 @@ describe('App', () => {
       await user.click(screen.getByRole('button',{name:'Capacidades de ESXi Lab'}));
       const caps=screen.getByRole('dialog',{name:'Capacidades · ESXi Lab'});
       expect(within(caps).getAllByText('Disponível').length).toBeGreaterThan(0);
+    });
+    it('renomeia uma VM pelo menu sem solicitar outras alterações',async()=>{
+      const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'off')))});
+      const user=userEvent.setup();render(<App/>);
+      const tree=await screen.findByLabelText('Árvore de inventário');
+      fireEvent.contextMenu(within(tree).getByRole('button',{name:'lab-dc01'}));
+      await user.click(within(await screen.findByRole('menu')).getByRole('menuitem',{name:'Renomear…'}));
+      const dlg=screen.getByRole('dialog',{name:'Renomear máquina virtual'});
+      const field=within(dlg).getByLabelText('Novo nome');await user.clear(field);await user.type(field,'Novo host VM');
+      await user.click(within(dlg).getByRole('button',{name:'Renomear'}));
+      await waitFor(()=>expect(api.editVm).toHaveBeenCalledWith({connectionId:'c1',vmId:'c1:1',name:'Novo host VM',confirmed:true}));
+      await waitFor(()=>expect(api.getInventory).toHaveBeenCalledTimes(2));
     });
     it('clicar na VM da árvore abre a página da VM', async () => {
       const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'off'))) });

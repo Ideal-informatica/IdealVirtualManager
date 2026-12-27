@@ -180,3 +180,33 @@ it('diagnostica FileNotFound no lease e importa sem ISO externo sem alterar disc
     expect(await readFile(path)).toEqual(original);
   }finally{await p.disconnect();}
 },30000);
+
+it('consulta informações físicas do HostSystem com versão e recursos reais',async()=>{
+  const p=make();await p.connect();
+  try{
+    const info=await p.datastores.hostInfo();
+    expect(info.apiVersion).toBe('6.5');
+    expect(info.hosts[0]).toMatchObject({name:'esxi-lab-01.local',vendor:'Dell Inc.',cpuModel:'Intel Xeon Lab',cpuCores:8,cpuThreads:16,maintenance:false,memoryBytes:32*1024**3});
+    expect(info.storage).toEqual({capacity:500*1024**3,freeSpace:200*1024**3});
+  }finally{await p.disconnect();}
+});
+
+it('envia VMDK em blocos maiores por NFC, aborta o envio em andamento e preserva o OVA',async()=>{
+  const data=Buffer.alloc(8*1024**2,0x7a);
+  const original=Buffer.concat([tar('machine.ovf',Buffer.from(ovf)),tar('disk.vmdk',data),Buffer.alloc(1024)]);
+  const path=join(temp,'large.ova');await writeFile(path,original);
+  const p=make();await p.connect();fake.nfcSize=data.length;
+  const controller=new AbortController(), reason=new Error('cancelado');
+  const before=fake.stats.methods.filter(m=>m==='HttpNfcLeaseAbort').length;
+  const complete=fake.stats.methods.filter(m=>m==='HttpNfcLeaseComplete').length;
+  try{
+    await expect(p.datastores.deploy({kind:'local',path},options('Cancelada'),event=>{
+      if(event.phase==='Importando OVF/OVA'&&event.transferred>=1024**2)controller.abort(reason);
+    },controller.signal)).rejects.toBe(reason);
+    expect(fake.stats.methods.filter(m=>m==='HttpNfcLeaseAbort')).toHaveLength(before+1);
+    expect(fake.stats.methods.filter(m=>m==='HttpNfcLeaseComplete')).toHaveLength(complete);
+    expect(await readFile(path)).toEqual(original);
+    await p.datastores.deploy({kind:'local',path},options('Reimportada'),()=>undefined);
+    expect(fake.nfcUploaded.at(-1)).toEqual(data);
+  }finally{fake.nfcSize=4;await p.disconnect();}
+},30000);

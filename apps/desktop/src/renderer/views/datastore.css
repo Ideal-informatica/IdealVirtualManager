@@ -74,3 +74,19 @@
 .ds-forecast .ds-overcommit-bar {accent-color:#e77b69}
 .ds-overcommit {color:#ff9a88;font-weight:600}
 .ds-forecast-note {margin:8px 0;font-size:12px}
+.ds-transfer-meter {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.ds-transfer-meter progress {width:100%;height:10px}
+.ds-transfer-item {overflow-wrap:anywhere}
+.ds-transfer-stats {display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;font-variant-numeric:tabular-nums}
+.ds-transfer-meter footer {display:flex;justify-content:flex-end}
+.esxi-info {display:grid;gap:12px;margin-top:14px}
+.esxi-info-toolbar {display:flex;justify-content:space-between;align-items:center;gap:8px}
+.esxi-info h3 {margin:0;font-size:15px}
+.esxi-info-identity {display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:8px;margin:0}
+.esxi-host-card {border:1px solid var(--line);background:var(--white);border-radius:7px;padding:14px;display:grid;gap:12px}
+.esxi-info-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:15px}
+.esxi-info-grid .kv {margin:0}
+.esxi-info-meters {display:grid;gap:12px;align-content:start}
+.esxi-info-usage {display:grid;gap:5px;grid-template-columns:1fr auto;font-variant-numeric:tabular-nums}
+.esxi-info-usage progress {width:100%;height:10px;accent-color:#49b79a}
+.esxi-info-usage small {text-align:right;color:var(--gray)}

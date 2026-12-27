@@ -9,17 +9,20 @@ import { evaluateTrust, sha256Fingerprint } from './tls';
  * Não desativa a validação globalmente: sem fingerprint aceita a conexão é recusada.
  */
 export function connectPinned(
-  host: string, port: number, acceptedFingerprint: string | null, timeoutMs = 10000,
+  host: string, port: number, acceptedFingerprint: string | null, timeoutMs = 10000, highWaterMark?:number,
 ): Promise<tls.TLSSocket> {
   return new Promise((resolve, reject) => {
     if (!acceptedFingerprint) {
       reject(new TlsTrustError('Certificado ainda não confirmado. Verifique e confirme o certificado antes de conectar.'));
       return;
     }
-    const socket = tls.connect({
-      host, port, rejectUnauthorized: false, ALPNProtocols: ['http/1.1'],
+    // Node accepts the stream highWaterMark option for TLS sockets, although
+    // some @types/node versions do not declare it on ConnectionOptions.
+    const options:tls.ConnectionOptions & {highWaterMark?:number} = {
+      host, port, highWaterMark, rejectUnauthorized: false, ALPNProtocols: ['http/1.1'],
       ...(isIP(host) ? {} : { servername: host }),
-    });
+    };
+    const socket = tls.connect(options);
     const timer = setTimeout(() => {
       socket.destroy();
       reject(new TimeoutError(`Tempo esgotado ao conectar a ${host}:${port}.`));

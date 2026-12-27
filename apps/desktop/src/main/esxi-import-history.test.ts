@@ -37,3 +37,31 @@ it('persiste pasta e histórico, autoriza origem apenas pelo id conhecido e marc
     expect(existsSync(file)).toBe(true);
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+it('cancela apenas o deploy do próprio renderer e aguarda o encerramento antes de liberar',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'ivm-cancel-'));
+  try{
+    const file=join(dir,'machine.ova');writeFileSync(file,'test');
+    const history=new EsxiImportHistory(dir);
+    let signal:AbortSignal|undefined;
+    const service={esxiDatastore:vi.fn(async(_id:string,_action:string,_write:boolean,_exclusive:boolean,fn:(p:unknown)=>unknown)=>fn({datastores:{
+      inspect:async()=>({name:'machine.ova',format:'ova',networks:[]}),
+      deploy:async(_source:unknown,_options:unknown,_progress:unknown,s:AbortSignal)=>new Promise((_resolve,reject)=>{
+        signal=s;s.addEventListener('abort',()=>reject(s.reason),{once:true});
+      }),
+    }}))};
+    const selection=async()=>({canceled:false,filePaths:[file]});
+    const handle=createEsxiDatastoreHandler(service as never,()=>({chooseVmPackage:selection,chooseUploadFiles:selection,chooseDownloadPath:async()=>({canceled:true})}),history);
+    const owner={send:vi.fn()},other={send:vi.fn()};
+    const selected=await handle(owner,{connectionId:'c1',action:'selectLocal'}) as {token:string};
+    const pending=handle(owner,{connectionId:'c1',action:'deploy',confirmed:true,token:selected.token,options:{name:'Nova VM',datastoreId:'c1:ds',provisioning:'thin',networks:[]}});
+    const cancel={connectionId:'c1',action:'cancelDeploy',token:selected.token};
+    await expect(handle(other,cancel)).rejects.toThrow(/Não há importação ativa/);
+    await expect(handle(owner,{...cancel,connectionId:'c2'})).rejects.toThrow(/Não há importação ativa/);
+    expect(signal?.aborted).toBe(false);
+    await handle(owner,cancel);
+    expect(await pending).toMatchObject({cancelled:true});
+    expect(history.list()[0]?.importedAt).toBeUndefined();
+    await expect(handle(owner,cancel)).rejects.toThrow(/Não há importação ativa/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

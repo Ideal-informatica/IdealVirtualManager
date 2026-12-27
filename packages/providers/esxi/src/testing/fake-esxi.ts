@@ -25,6 +25,7 @@ export interface FakeEsxi {
   failTasks: boolean;
   omitDatastoreUncommitted: boolean;
   hangRequests: boolean;
+  nfcSize: number;
   close(): Promise<void>;
 }
 
@@ -129,6 +130,12 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
     } else if (type === 'HostSystem') {
       add('parent','<val type="ComputeResource" xsi:type="ManagedObjectReference">ha-compute</val>');
       add('name', sval('string', 'esxi-lab-01.local'));
+      add('summary.hardware.vendor',sval('string','Dell Inc.'));
+      add('summary.hardware.model',sval('string','PowerEdge Lab'));
+      add('summary.hardware.cpuModel',sval('string','Intel Xeon Lab'));
+      add('summary.hardware.numCpuPkgs',sval('short',2));add('summary.hardware.numCpuThreads',sval('short',16));
+      add('runtime.bootTime',sval('dateTime','2026-01-01T00:00:00Z'));add('runtime.inMaintenanceMode',sval('boolean',false));
+      add('runtime.connectionState',sval('string','connected'));
       add('summary.hardware.cpuMhz', sval('int', 2400)); add('summary.hardware.numCpuCores', sval('short', 8));
       add('summary.hardware.memorySize', sval('long', 32 * 1024 ** 3));
       add('summary.quickStats.overallCpuUsage', sval('int', 3600)); add('summary.quickStats.overallMemoryUsage', sval('int', 12288));
@@ -198,7 +205,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         }
         if(!/^<locale(?:>[^<]*<\/locale>|\s*\/>)<deploymentOption(?:>[^<]*<\/deploymentOption>|\s*\/>)/.test(cisp))
           return {status:500,xml:fault('Invalid CommonParams order','InvalidRequest')};
-        return {status:200,xml:wrap('<CreateImportSpecResponse xmlns="urn:vim25"><returnval><importSpec xsi:type="VirtualMachineImportSpec"><configSpec><name>imported</name></configSpec></importSpec><fileItem><deviceId>disk-1</deviceId><path>disk.vmdk</path><size>4</size><create>false</create></fileItem></returnval></CreateImportSpecResponse>')};
+        return {status:200,xml:wrap('<CreateImportSpecResponse xmlns="urn:vim25"><returnval><importSpec xsi:type="VirtualMachineImportSpec"><configSpec><name>imported</name></configSpec></importSpec><fileItem><deviceId>disk-1</deviceId><path>disk.vmdk</path><size>'+server.nfcSize+'</size><create>false</create></fileItem></returnval></CreateImportSpecResponse>')};
       }
       case 'ImportVApp':
         if(!body.includes('<spec xsi:type="VirtualMachineImportSpec"')||!body.includes('<host type="HostSystem">ha-host</host>'))return {status:500,xml:fault('Invalid import spec','InvalidArgument')};
@@ -324,6 +331,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const httpServer = https.createServer({ cert, key }, (req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('error',()=>undefined);
     req.on('end', () => {
       stats.requests += 1;
       if (server.hangRequests) return; // nunca responde (teste de timeout)
@@ -375,7 +383,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const server: FakeEsxi = {
     host: '127.0.0.1', port: (httpServer.address() as AddressInfo).port,
     fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, datastoreFiles, datastoreFolders, nfcUploaded, nfcLeaseIds, stats, defaultDevices, console: consoleState,
-    expireSessions: () => sessions.clear(), failTasks: false, omitDatastoreUncommitted:false, hangRequests: false,
+    expireSessions: () => sessions.clear(), failTasks: false, omitDatastoreUncommitted:false, hangRequests: false,nfcSize:4,
     close: () => new Promise((r) => { httpServer.closeAllConnections(); httpServer.close(() => r()); }),
   };
   return server;
