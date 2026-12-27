@@ -100,6 +100,7 @@ async function main(): Promise<void> {
   win.on('closed', () => dockerFiles.destroy());
   win.on('close', event => { if (!editor.closeBeforeExit() || !dockerFiles.closeBeforeExit()) event.preventDefault(); });
   const extras = { hub, ssh, sshHub, sftpHub, editor, dockerFiles, dialogs: {
+    chooseVmPackage: () => dialog.showOpenDialog({ title: 'Selecionar máquina virtual de backup', properties: ['openFile'], filters: [{name:'Máquinas VMware',extensions:['vmx','ovf','ova']}] }),
     chooseUploadFiles: () => dialog.showOpenDialog({ title: 'Selecionar arquivos para enviar', properties: ['openFile', 'multiSelections'] }),
     chooseDownloadPath: async (defaultName: string) => { const result = await dialog.showSaveDialog({ title: 'Salvar arquivo remoto', defaultPath: defaultName }); return { canceled: result.canceled, filePath: result.filePath }; },
     chooseDownloadDirectory: () => dialog.showOpenDialog({ title: 'Selecionar pasta para os downloads', properties: ['openDirectory', 'createDirectory'] }),

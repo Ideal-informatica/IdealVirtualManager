@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { FILE_ICON_CHANNEL, EDITOR_IPC, DOCKER_FILES_IPC, type DockerFilesApi, type DockerFilesTabRequest, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO } from '@ivm/shared';
+import { FILE_ICON_CHANNEL, EDITOR_IPC, DOCKER_FILES_IPC, type DockerFilesApi, type DockerFilesTabRequest, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO, type EsxiDatastoreProgress } from '@ivm/shared';
 
 const invoke = <T>(channel: IpcChannel, payload?: unknown): Promise<IpcResult<T>> =>
   ipcRenderer.invoke(channel, payload) as Promise<IpcResult<T>>;
@@ -11,6 +11,12 @@ const mainApi: IvmApi = {
     const listener = (_: unknown, session: string, path: string) => cb(session, path);
     ipcRenderer.on(EDITOR_IPC.saved, listener);
     return () => { ipcRenderer.removeListener(EDITOR_IPC.saved, listener); };
+  },
+  esxiDatastore: req => invoke(IPC_CHANNELS.esxiDatastore,req),
+  onEsxiDatastoreProgress: cb => {
+    const listener=(_:unknown,progress:EsxiDatastoreProgress)=>cb(progress);
+    ipcRenderer.on(IPC_EVENTS.esxiDatastoreProgress,listener);
+    return ()=>ipcRenderer.removeListener(IPC_EVENTS.esxiDatastoreProgress,listener);
   },
   listConnections: () => invoke(IPC_CHANNELS.connectionsList),
   createConnection: (req) => invoke(IPC_CHANNELS.connectionsCreate, req),

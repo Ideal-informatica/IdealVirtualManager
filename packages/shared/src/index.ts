@@ -1,4 +1,4 @@
-import type { CapabilityMatrix, ConnectionStatus, Metric, PlatformType, PowerAction, PowerState, TaskState, VmConfigChange, VmDetails, VmDeviceOptions, VmEditOptions, WorkloadKind } from '@ivm/core';
+import type { DatastoreEntry, DatastoreProgress, EsxiDatastore, EsxiDeploymentOptions, EsxiDeploymentResult, VmPackageInfo, Network, CapabilityMatrix, ConnectionStatus, Metric, PlatformType, PowerAction, PowerState, TaskState, VmConfigChange, VmDetails, VmDeviceOptions, VmEditOptions, WorkloadKind } from '@ivm/core';
 
 /** Canais IPC permitidos (lista fechada; o preload só expõe estes). */
 export const IPC_CHANNELS = {
@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   certificateProbe: 'ivm:certificate:probe',
   certificateTrust: 'ivm:certificate:trust',
   vmPower: 'ivm:vm:power',
+  esxiDatastore: 'ivm:esxi:datastore',
   snapshotsList: 'ivm:snapshots:list',
   snapshotsCreate: 'ivm:snapshots:create',
   snapshotsRevert: 'ivm:snapshots:revert',
@@ -60,7 +61,7 @@ export const IPC_SEND = {
   sshWrite: 'ivm:ssh:write', sshResize: 'ivm:ssh:resize', sshClose: 'ivm:ssh:close',
   sftpDragOut: 'ivm:sftp:dragOut',
 } as const;
-export const IPC_EVENTS = { consoleData: 'ivm:console:data', consoleState: 'ivm:console:state', sshData: 'ivm:ssh:data', sshState: 'ivm:ssh:state', sftpProgress: 'ivm:sftp:progress', sftpDragError: 'ivm:sftp:dragError', sftpDragDone: 'ivm:sftp:dragDone' } as const;
+export const IPC_EVENTS = { esxiDatastoreProgress: 'ivm:esxi:datastore:progress', consoleData: 'ivm:console:data', consoleState: 'ivm:console:state', sshData: 'ivm:ssh:data', sshState: 'ivm:ssh:state', sftpProgress: 'ivm:sftp:progress', sftpDragError: 'ivm:sftp:dragError', sftpDragDone: 'ivm:sftp:dragDone' } as const;
 export interface ConsoleOpenDTO { id: string; viewOnly: boolean; title: string }
 export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id: string; type: 'closed'; reason: string };
 
@@ -250,12 +251,23 @@ export type VmDeviceOptionsDTO = VmDeviceOptions;
 export interface EditVmRequest extends VmRef, VmConfigChange { confirmed?: boolean }
 export interface OperationResultDTO { state: TaskState; message: string }
 
+export type EsxiDatastoreRequest =
+  | { connectionId:string; action:'stores'|'networks'|'selectLocal' }
+  | { connectionId:string; action:'browse'|'inspectRemote'|'download'|'upload'; datastoreId:string; path:string; confirmed?:boolean }
+  | { connectionId:string; action:'mkdir'; datastoreId:string; path:string; name:string; confirmed:true }
+  | { connectionId:string; action:'deploy'; token:string; options:EsxiDeploymentOptions; confirmed:true };
+export interface EsxiPackageSelection extends VmPackageInfo { token:string; origin:'local'|'datastore'; datastoreId?:string; path?:string }
+export type EsxiDatastoreResponse=EsxiDatastore[]|DatastoreEntry[]|Network[]|EsxiPackageSelection|EsxiDeploymentResult|null;
+export interface EsxiDatastoreProgress extends DatastoreProgress { connectionId:string }
+
 export interface IvmApi {
   editor?: EditorApi;
   dockerFiles?: DockerFilesApi;
   openDockerFilesWindow?(request: DockerFilesOpenRequest): Promise<IpcResult<null>>;
   fileIcon?(extension: string): Promise<string | null>;
   onEditorSaved?(cb: (session: string, path: string) => void): () => void;
+  esxiDatastore?(input:EsxiDatastoreRequest):Promise<IpcResult<EsxiDatastoreResponse>>;
+  onEsxiDatastoreProgress?(cb:(progress:EsxiDatastoreProgress)=>void):()=>void;
   listConnections(): Promise<IpcResult<ConnectionDTO[]>>;
   createConnection(req: CreateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;
   updateConnection(req: UpdateConnectionRequest): Promise<IpcResult<ConnectionDTO>>;
