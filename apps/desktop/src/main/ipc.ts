@@ -1,4 +1,5 @@
 import { runDocker } from '@ivm/ssh';
+import { createEsxiDatastoreHandler } from './esxi-datastore';
 import { saveDockerBackup } from './docker-backup';
 import type { DockerFilesWindow } from './docker-files-window';
 import type { EditorWindow } from './editor-window';
@@ -27,7 +28,7 @@ export interface IpcExtras {
   ssh: SshService;
   sshHub: SshHub;
   sftpHub: SftpHub;
-  dialogs: { chooseUploadFiles(): Promise<{ canceled: boolean; filePaths: string[] }>; chooseDownloadPath(defaultName: string): Promise<{ canceled: boolean; filePath?: string }>; chooseDownloadDirectory(): Promise<{ canceled: boolean; filePaths: string[] }>; confirmOverwrite(message: string): Promise<boolean>; openFile(localPath: string): Promise<string>; confirmExecutable(fileName: string): Promise<boolean> };
+  dialogs: { chooseVmPackage?(): Promise<{ canceled: boolean; filePaths: string[] }>; chooseUploadFiles(): Promise<{ canceled: boolean; filePaths: string[] }>; chooseDownloadPath(defaultName: string): Promise<{ canceled: boolean; filePath?: string }>; chooseDownloadDirectory(): Promise<{ canceled: boolean; filePaths: string[] }>; confirmOverwrite(message: string): Promise<boolean>; openFile(localPath: string): Promise<string>; confirmExecutable(fileName: string): Promise<boolean> };
   clipboard: { read(): string | Promise<string>; write(text: string): void | Promise<void> };
 }
 
@@ -43,6 +44,7 @@ export function registerIpcHandlers(
 ): void {
   const need = <T,>(v: T | undefined): T => { if (!v) throw new IvmError('UNSUPPORTED_OPERATION', 'Recurso indisponível neste contexto.'); return v; };
   const checkAvailability = createAvailabilityCheck();
+  const datastore=createEsxiDatastoreHandler(service,()=>need(extras).dialogs);
   const routes: Record<IpcChannel, (payload: unknown, event: IpcEventLike) => unknown> = {
     [IPC_CHANNELS.connectionsList]: () => service.listConnections(),
     [IPC_CHANNELS.connectionsCreate]: (p) => service.createConnection(p),
@@ -191,6 +193,7 @@ export function registerIpcHandlers(
       await need(extras).clipboard.write(p);
       return null;
     },
+    [IPC_CHANNELS.esxiDatastore]: (p,e) => datastore(need(e.sender),p),
     [IPC_CHANNELS.vmPower]: (p) => service.powerAction(p),
     [IPC_CHANNELS.vmDetails]: (p) => service.getVmDetails(p),
     [IPC_CHANNELS.vmDeviceOptions]: (p) => service.getVmDeviceOptions(p),

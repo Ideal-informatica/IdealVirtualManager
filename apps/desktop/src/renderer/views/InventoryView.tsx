@@ -11,10 +11,11 @@ interface Props {
   connectionId: string | null;
   actions: VmActions;
   onOpenVm: (connectionId: string, vmId: string) => void;
+  onDatastores?: (id:string)=>void;
   onContext: (e: MouseEvent, entry: ConnectionInventoryDTO, vm: VmDTO) => void;
 }
 
-export function InventoryView({ data, connectionId, actions, onOpenVm, onContext }: Props) {
+export function InventoryView({ data, connectionId, actions, onOpenVm, onContext, onDatastores }: Props) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const entries = useMemo(() => (data?.connections ?? []).filter((c) => !connectionId || c.connection.id === connectionId), [data, connectionId]);
@@ -34,6 +35,7 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
           {PLATFORM_LABELS[server.platform]} · {server.host}:{server.port} · <StatusBadge status={server.status} /> · {rows.length} máquina(s) virtual(is)
         </p>
       )}
+      {server?.platform==='esxi'&&<div className="row-actions"><button onClick={()=>onDatastores?.(server.id)}>Explorar datastores / Implantar VM</button></div>}
       {entries.map((e) => e.error && <p key={e.connection.id} role="alert" className="error-text">{e.connection.name}: {e.error}</p>)}
       <input type="search" placeholder="Buscar por nome, ID, host, IP ou estado" aria-label="Buscar" value={query} onChange={(e) => setQuery(e.target.value)} />
       <table>
