@@ -856,7 +856,7 @@ describe('App', () => {
         await user.click(within(dlg).getByRole('button',{name:'Importar'}));
         await waitFor(()=>expect(api.esxiDatastore).toHaveBeenCalledWith({action:'deploy',connectionId:'c1',token:'token',confirmed:true,options:{name:'appliance',datastoreId:'c1:ds2',provisioning:'thin',networks:[{source:'net',networkId:'c1:net1'}]}}));
         expect(await screen.findByText('VM importada')).toBeTruthy();
-        await user.click(within(screen.getByRole('dialog',{name:'Resultado da importação'})).getByRole('button',{name:'Fechar',exact:true}));
+        await user.click(within(screen.getByRole('dialog',{name:'Resultado da importação'})).getByRole('button',{name:'Fechar'}));
       } finally{confirm.mockRestore();}
       expect(api.openEsxiDatastoreWindow).not.toHaveBeenCalled();
       await user.click(screen.getByRole('button',{name:'Conexões'}));
