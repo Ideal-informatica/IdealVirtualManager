@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { PermissionError, ProviderUnavailableError, TimeoutError, ValidationError, type DatastoreEntry,
-  type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type VmPackageInfo } from '@ivm/core';
+  type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type EsxiHostInfo, type VmPackageInfo } from '@ivm/core';
 import type { VimClient } from './vim-client';
 import { asArray, esc, get, str, text, deepFind, isMoRef, isNfcLeaseRef } from './xml';
 import { childPath, datastorePath, descriptorFile, fileName, inspectVmxFolder, localMember, ovaIndex, ovfInfo, packageFormat,
-  packageMember, parentPath, readDescriptor, regularFile, remoteOvaDescriptor, withoutIsoMedia } from './vm-package';
+  packageMember, parentPath, readDescriptor, regularFile, remoteOvaDescriptor, withoutIsoMedia, TRANSFER_BUFFER } from './vm-package';
 
 type Progress=(p:DatastoreProgress)=>void;
 export type EsxiPackageSource={kind:'local';path:string}|{kind:'datastore';datastoreId:string;path:string};
@@ -70,6 +70,25 @@ export class EsxiDatastoreBrowser {
     }
     return stores.map(({id,name,capacity,freeSpace,accessible,uncommitted})=>({id,name,capacity,freeSpace,accessible,uncommitted:accessible?uncommitted??null:null}));
   }
+  async hostInfo():Promise<EsxiHostInfo>{
+    const c=await this.direct();
+    const fields=['name','summary.hardware.vendor','summary.hardware.model','summary.hardware.cpuModel','summary.hardware.numCpuPkgs',
+      'summary.hardware.numCpuCores','summary.hardware.numCpuThreads','summary.hardware.cpuMhz','summary.hardware.memorySize',
+      'summary.quickStats.overallCpuUsage','summary.quickStats.overallMemoryUsage','runtime.bootTime','runtime.inMaintenanceMode','runtime.connectionState'];
+    const hosts=(await this.client.listObjects('HostSystem',fields)).map(o=>{
+      const str=(name:string)=>text(o.props[name])??null, n=(name:string)=>number(o.props[name]);
+      const maintenance=str('runtime.inMaintenanceMode');
+      return {id:this.connectionId+':'+o.id,name:str('name')??o.id,vendor:str('summary.hardware.vendor'),model:str('summary.hardware.model'),
+        cpuModel:str('summary.hardware.cpuModel'),cpuPackages:n('summary.hardware.numCpuPkgs'),cpuCores:n('summary.hardware.numCpuCores'),
+        cpuThreads:n('summary.hardware.numCpuThreads'),cpuMhz:n('summary.hardware.cpuMhz'),cpuUsedMhz:n('summary.quickStats.overallCpuUsage'),
+        memoryBytes:n('summary.hardware.memorySize'),memoryUsedMiB:n('summary.quickStats.overallMemoryUsage'),bootTime:str('runtime.bootTime'),
+        maintenance:maintenance==='true'?true:maintenance==='false'?false:null,connectionState:str('runtime.connectionState')};
+    });
+    const stores=await this.stores().catch(()=>[]);
+    const storage=stores.length&&stores.every(s=>s.accessible&&s.capacity!==null&&s.freeSpace!==null)?
+      {capacity:stores.reduce((n,s)=>n+s.capacity!,0),freeSpace:stores.reduce((n,s)=>n+s.freeSpace!,0)}:null;
+    return {product:c.fullName,version:c.version,build:c.build,apiVersion:c.apiVersion,observedAt:new Date().toISOString(),hosts,storage};
+  }
   private async store(id:string):Promise<Store>{
     const moid=this.unprefix(id);const store=(await this.stores()).find(s=>s.moid===moid);
     if(!store||!store.accessible)throw new ValidationError('Datastore não encontrado ou inacessível.');
@@ -115,8 +134,9 @@ export class EsxiDatastoreBrowser {
     if(!f)throw new ValidationError('Arquivo não encontrado no datastore.');
     return f;
   }
-  private async writeFile(store:Store,path:string,local:string,size:number,progress:(n:number)=>void){
-    await this.client.writeDatastoreFile(store.name,path,createReadStream(local),size,progress);
+  private async writeFile(store:Store,path:string,local:string,size:number,progress:(n:number)=>void,signal?:AbortSignal){
+    const stream=createReadStream(local,{highWaterMark:TRANSFER_BUFFER});
+    try{await this.client.writeDatastoreFile(store.name,path,stream,size,progress,signal);}finally{stream.destroy();}
   }
   async upload(id:string,parent:string,files:string[],progress:Progress){
     this.write();const store=await this.store(id);datastorePath(parent);
@@ -130,8 +150,8 @@ export class EsxiDatastoreBrowser {
       await this.writeFile(store,childPath(parent,f.name),f.local,f.size,n=>progress({phase:'Enviando',item:f.name,transferred:transferred+n,total}));transferred+=f.size;}
     return null;
   }
-  private async copyToFile(store:Store,path:string,local:string,progress:Progress,phase='Baixando'){
-    const stream=await this.client.readDatastoreFile(store.name,path);
+  private async copyToFile(store:Store,path:string,local:string,progress:Progress,phase='Baixando',signal?:AbortSignal){
+    const stream=await this.client.readDatastoreFile(store.name,path,signal);
     const len=stream.headers['content-length'];
     const total=len&&/^\d+$/.test(len)?Number(len):null;
     let count=0;
@@ -140,10 +160,10 @@ export class EsxiDatastoreBrowser {
         const free=await statfs(dirname(local),{bigint:true});
         if(BigInt(total)>free.bavail*free.bsize)throw new ValidationError('Espaço insuficiente no disco local para a transferência.');
       }
-      const meter=new Transform({transform(chunk:Buffer,_encoding,cb){count+=chunk.length;progress({phase,item:fileName(path),transferred:count,total});cb(null,chunk);}});
-      await pipeline(stream,meter,createWriteStream(local,{flags:'wx',mode:0o600}));
+      const meter=new Transform({highWaterMark:TRANSFER_BUFFER,transform(chunk:Buffer,_encoding,cb){count+=chunk.length;progress({phase,item:fileName(path),transferred:count,total});cb(null,chunk);}});
+      await pipeline(stream,meter,createWriteStream(local,{flags:'wx',mode:0o600,highWaterMark:TRANSFER_BUFFER}),{signal});
       if(total!==null&&count!==total)throw new ValidationError('Download incompleto.');
-    }finally{stream.destroy();}
+    }catch(e){signal?.throwIfAborted();throw e;}finally{stream.destroy();}
   }
   async download(id:string,path:string,local:string,progress:Progress){
     const store=await this.store(id);await this.existingFile(store,path);
@@ -178,35 +198,41 @@ export class EsxiDatastoreBrowser {
     if(dc.length!==1)throw new ValidationError('Não foi possível localizar a pasta de máquinas do host.');
     return {host:requireMoid(host.id,'o host'),pool,folder:requireMoid(text(dc[0]?.props.vmFolder),'a pasta de máquinas')};
   }
-  private async register(store:Store,path:string,name:string):Promise<EsxiDeploymentResult>{
+  private async register(store:Store,path:string,name:string,progress?:Progress,signal?:AbortSignal):Promise<EsxiDeploymentResult>{
     await this.existingFile(store,path);
     const qualified=this.qualified(store,path);
     const vms=await this.client.listObjects('VirtualMachine',['config.files.vmPathName']);
     if(vms.some(v=>text(v.props['config.files.vmPathName'])===qualified))throw new ValidationError('Esta VMX já está registrada no ESXi.');
     const target=await this.vmTarget();
+    signal?.throwIfAborted();
+    progress?.({phase:'Registrando VM',item:name,transferred:0,total:null,finalizing:true});
     await this.task('RegisterVM_Task','Folder',target.folder,'<path>'+esc(qualified)+'</path><name>'+esc(name)+'</name><asTemplate>false</asTemplate>'+
       '<pool type="ResourcePool">'+esc(target.pool)+'</pool><host type="HostSystem">'+esc(target.host)+'</host>');
     return {message:'Máquina registrada, desligada. Revise os dispositivos e redes antes de ligar.',warnings:[]};
   }
-  async deploy(source:EsxiPackageSource,options:EsxiDeploymentOptions,progress:Progress):Promise<EsxiDeploymentResult>{
+  async deploy(source:EsxiPackageSource,options:EsxiDeploymentOptions,progress:Progress,signal?:AbortSignal):Promise<EsxiDeploymentResult>{
+    signal?.throwIfAborted();
     this.write();const name=vmName(options.name),format=packageFormat(source.path);
     if(format==='vmx'){
-      if(source.kind==='datastore'){const store=await this.store(source.datastoreId);return this.register(store,datastorePath(source.path,false),name);}
+      if(source.kind==='datastore'){const store=await this.store(source.datastoreId);return this.register(store,datastorePath(source.path,false),name,progress,signal);}
       const store=await this.store(options.datastoreId);const backup=await inspectVmxFolder(source.path);
       const total=backup.files.reduce((n,f)=>n+f.size,0);
       if(!Number.isSafeInteger(total)||store.freeSpace!==null&&total>store.freeSpace)throw new ValidationError('Espaço insuficiente para enviar a pasta da VM.');
       // MakeDirectory fails if the target exists. Do not upload into an existing backup or running VM.
+      signal?.throwIfAborted();
       await this.makeFolder(store,name);
       try {
-        for(const dir of backup.directories)await this.makeFolder(store,name+'/'+dir);
+        for(const dir of backup.directories){signal?.throwIfAborted();await this.makeFolder(store,name+'/'+dir);}
         let sent=0;
         for(const f of backup.files){
+          signal?.throwIfAborted();
           progress({phase:'Enviando pasta VMX',item:f.path,transferred:sent,total});
-          await this.writeFile(store,name+'/'+f.path,f.local,f.size,n=>progress({phase:'Enviando pasta VMX',item:f.path,transferred:sent+n,total}));sent+=f.size;
+          await this.writeFile(store,name+'/'+f.path,f.local,f.size,n=>progress({phase:'Enviando pasta VMX',item:f.path,transferred:sent+n,total}),signal);sent+=f.size;
         }
         progress({phase:'Registrando VM',item:name,transferred:sent,total});
-        return await this.register(store,name+'/'+backup.vmx,name);
+        return await this.register(store,name+'/'+backup.vmx,name,progress,signal);
       }catch(e){
+        if(signal?.aborted&&e===signal.reason)return {cancelled:true,message:'Implantação cancelada.',warnings:['Arquivos já enviados podem permanecer em ['+store.name+'] '+name+'. Confira a pasta antes de repetir.']};
         // Never delete an uploaded backup on error; a registration task may still be running.
         throw new ValidationError('Implantação não concluída. Verifique a pasta ['+store.name+'] '+name+' e as tarefas antes de repetir. '+(e instanceof Error?e.message:''));
       }
@@ -220,26 +246,28 @@ export class EsxiDatastoreBrowser {
         if(source.kind==='datastore'){
           const store=await this.store(source.datastoreId);await this.existingFile(store,source.path);
           stage=await mkdtemp(join(tmpdir(),'ivm-ova-'));local=join(stage,'appliance.ova');
-          await this.copyToFile(store,source.path,local,progress,'Preparando OVA remoto');
+          await this.copyToFile(store,source.path,local,progress,'Preparando OVA remoto',signal);
         }
+        signal?.throwIfAborted();
         const ova=await ovaIndex(local);xml=ova.xml;openFile=async path=>ova.open(path);
       }else if(source.kind==='local'){
         const root=await realpath(dirname(source.path));xml=await descriptorFile(source.path);
-        openFile=async path=>{const file=await localMember(root,path);return {size:file.size,stream:createReadStream(file.path)};};
+        openFile=async path=>{const file=await localMember(root,path);return {size:file.size,stream:createReadStream(file.path,{highWaterMark:TRANSFER_BUFFER})};};
       }else{
         const store=await this.store(source.datastoreId);await this.existingFile(store,source.path);
         xml=await readDescriptor(await this.client.readDatastoreFile(store.name,source.path));
         const parent=parentPath(source.path);
         openFile=async path=>{
           const rel=packageMember(path),full=parent?parent+'/'+rel:rel;
-          const entry=await this.existingFile(store,full);const stream=await this.client.readDatastoreFile(store.name,full);
+          const entry=await this.existingFile(store,full);const stream=await this.client.readDatastoreFile(store.name,full,signal);
           const len=stream.headers['content-length'];return {size:len&&/^\d+$/.test(len)?Number(len):entry.size,stream};
         };
       }
-      return await this.importOvf(target,xml,openFile,options,progress);
+      return await this.importOvf(target,xml,openFile,options,progress,signal);
     }finally{if(stage)await rm(stage,{recursive:true,force:true});}
   }
-  private async importOvf(store:Store,xml:string,openFile:(path:string)=>Promise<{size:number|null;stream:Readable}>,options:EsxiDeploymentOptions,progress:Progress):Promise<EsxiDeploymentResult>{
+  private async importOvf(store:Store,xml:string,openFile:(path:string)=>Promise<{size:number|null;stream:Readable}>,options:EsxiDeploymentOptions,progress:Progress,signal?:AbortSignal):Promise<EsxiDeploymentResult>{
+    signal?.throwIfAborted();
     const adjusted=options.ignoreIso?withoutIsoMedia(xml):{xml,removed:0};
     const networks=ovfInfo(adjusted.xml);const mappings=options.networks;
     if(mappings.length!==networks.length||networks.some(n=>mappings.filter(m=>m.source===n).length!==1))
@@ -266,14 +294,16 @@ export class EsxiDatastoreBrowser {
     // Check files and sizes before creating the VM/lease. A missing VMDK must
     // not leave behind a partially deployed machine on the target host.
     for(const item of items){
+      signal?.throwIfAborted();
       let source:{size:number|null;stream:Readable}|undefined;
       try{source=await openFile(item.path);}
-      catch{throw new ValidationError('Arquivo necessário ao OVF/OVA não encontrado ou inacessível: '+item.path);}
+      catch{signal?.throwIfAborted();throw new ValidationError('Arquivo necessário ao OVF/OVA não encontrado ou inacessível: '+item.path);}
       finally{source?.stream.destroy();}
       const size=source.size??item.size;
       if(size===null||!Number.isSafeInteger(size)||size<=0||(item.size!==null&&item.size>0&&item.size!==size))
         throw new ValidationError('Tamanho do arquivo OVF não corresponde ao descritor: '+item.path);
     }
+    signal?.throwIfAborted();
     progress({phase:'Preparando importação OVF',item:options.name,transferred:0,total:null});
     const lease=requireMoid(str(await this.client.call('ImportVApp','ResourcePool',target.pool,
       '<spec'+spec[1]+(spec[1]?.includes('xmlns:vim25=')?'':' xmlns:vim25="urn:vim25"')+'>'+spec[2]+'</spec><folder type="Folder">'+esc(target.folder)+'</folder><host type="HostSystem">'+esc(target.host)+'</host>'),'returnval'),'a sessão NFC',isNfcLeaseRef);
@@ -281,6 +311,7 @@ export class EsxiDatastoreBrowser {
     try{
       const deadline=Date.now()+120000;let info:unknown;
       for(;;){
+        signal?.throwIfAborted();
         const obj=await this.client.getObject('HttpNfcLease',lease,['state','info','error']);
         const state=text(obj?.props.state);
         if(state==='ready'){info=obj?.props.info;break;}
@@ -295,6 +326,7 @@ export class EsxiDatastoreBrowser {
         if(Date.now()>deadline)throw new TimeoutError('Tempo esgotado preparando a importação OVF.');
         await delay(this.poll);
       }
+      signal?.throwIfAborted();
       const devices=asArray(get(info,'deviceUrl'));
       await this.client.call('HttpNfcLeaseProgress','HttpNfcLease',lease,'<percent>0</percent>');
       heartbeat=setInterval(()=>{
@@ -305,9 +337,11 @@ export class EsxiDatastoreBrowser {
       const total=items.every(i=>i.size!==null)?items.reduce((n,i)=>n+(i.size??0),0):null;
       let sent=0;
       for(const item of items){
+        signal?.throwIfAborted();
         if(leaseError)throw leaseError;
         const matched=devices.filter(d=>str(d,'importKey')===item.deviceId);
         if(matched.length!==1||!str(matched[0],'url'))throw new ProviderUnavailableError('O ESXi não retornou a URL NFC de um disco.');
+        progress({phase:'Importando OVF/OVA',item:item.path,transferred:sent,total});
         const source=await openFile(item.path);activeStream=source.stream;
         try{
           const size=source.size??item.size;
@@ -316,16 +350,21 @@ export class EsxiDatastoreBrowser {
           await this.client.uploadLeaseFile(str(matched[0],'url')!,source.stream,size,item.create,n=>{
             if(total&&total>0)percent=Math.min(99,Math.floor((sent+n)*100/total));
             progress({phase:'Importando OVF/OVA',item:item.path,transferred:sent+n,total});
-          });sent+=size;
+          },signal);sent+=size;
         }finally{activeStream.destroy();activeStream=undefined;}
       }
       if(heartbeat)clearInterval(heartbeat);await beat;if(leaseError)throw leaseError;
+      signal?.throwIfAborted();
+      progress({phase:'Finalizando importação',item:options.name,transferred:sent,total,finalizing:true});
       await this.client.call('HttpNfcLeaseProgress','HttpNfcLease',lease,'<percent>100</percent>');
       await this.client.call('HttpNfcLeaseComplete','HttpNfcLease',lease);complete=true;
       return {message:'Máquina importada, desligada. Revise a configuração antes de ligar.',warnings};
     }finally{
       if(heartbeat)clearInterval(heartbeat);await beat;
-      if(!complete)await this.client.call('HttpNfcLeaseAbort','HttpNfcLease',lease).catch(()=>undefined);
+      if(!complete){
+        try{await this.client.call('HttpNfcLeaseAbort','HttpNfcLease',lease);}
+        catch{if(signal?.aborted)throw new ValidationError('Envio interrompido, mas o ESXi não confirmou o cancelamento da sessão NFC. Confira as tarefas e arquivos no servidor antes de repetir.');}
+      }
     }
   }
 }

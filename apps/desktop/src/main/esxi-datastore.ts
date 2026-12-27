@@ -33,15 +33,26 @@ function deployment(v:unknown):EsxiDeploymentOptions{
 
 /** Local files come from a native dialog or an opaque id in local history. */
 export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialogs,history?:EsxiImportHistory) {
+  const running=new WeakMap<SenderLike,Map<string,{connectionId:string;controller:AbortController;finalizing:boolean}>>();
   const selected=new WeakMap<SenderLike,Map<string,{connectionId:string;source:EsxiPackageSource;expires:number}>>();
   return async (owner:SenderLike,payload:unknown)=>{
     const req=object(payload),id=string(req.connectionId,256);
     if(!id)throw new ValidationError('Conexão ESXi inválida.');
     const action=string(req.action,32);
-    let lastProgress=0;
+    let lastProgress=0,phase='',sampleTime=0,sampleBytes=0,rate=0;
     const progress=(p:DatastoreProgress)=>{
-      const now=Date.now();if(now-lastProgress<150&&p.transferred!==p.total)return;lastProgress=now;
-      if(!owner.isDestroyed?.())owner.send(IPC_EVENTS.esxiDatastoreProgress,{connectionId:id,...p});
+      const now=performance.now(),changed=p.phase!==phase||p.transferred<sampleBytes;
+      if(changed){phase=p.phase;sampleTime=now;sampleBytes=p.transferred;rate=0;}
+      if(!changed&&!p.finalizing&&now-lastProgress<250&&p.transferred!==p.total)return;
+      const elapsed=now-sampleTime;
+      if(elapsed>=250&&p.transferred>=sampleBytes){
+        const instant=(p.transferred-sampleBytes)*1000/elapsed;
+        rate=rate?rate*0.65+instant*0.35:instant;
+        sampleTime=now;sampleBytes=p.transferred;
+      }
+      lastProgress=now;
+      if(!owner.isDestroyed?.())owner.send(IPC_EVENTS.esxiDatastoreProgress,{connectionId:id,...p,
+        ...(rate>0&&!p.finalizing?{bytesPerSecond:rate,...(p.total!==null?{remainingSeconds:Math.max(0,Math.ceil((p.total-p.transferred)/rate))}:{})}:{})});
     };
     const store=()=>string(req.datastoreId,256),path=()=>string(req.path);
     const remember=async(source:EsxiPackageSource):Promise<EsxiPackageSelection>=>{
@@ -55,6 +66,7 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
       return {...info,token,origin:source.kind,...(source.kind==='datastore'?{datastoreId:source.datastoreId,path:source.path}:{})};
     };
     switch(action){
+      case 'hostInfo':return service.esxiDatastore(id,action,false,false,p=>p.datastores.hostInfo());
       case 'stores':return service.esxiDatastore(id,action,false,false,p=>p.datastores.listStores());
       case 'networks':return service.esxiDatastore(id,action,false,false,p=>p.listNetworks());
       case 'browse':return service.esxiDatastore(id,action,false,false,p=>p.datastores.browse(store(),path()));
@@ -89,14 +101,32 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
         return remember({kind:'local',path:selection.filePaths[0]!});
       }
       case 'inspectRemote':return remember({kind:'datastore',datastoreId:store(),path:path()});
+      case 'cancelDeploy':{
+        const active=running.get(owner)?.get(string(req.token,64));
+        if(!active||active.connectionId!==id)throw new ValidationError('Não há importação ativa nesta janela.');
+        if(active.finalizing)throw new ValidationError('O ESXi já está finalizando a importação. Aguarde o resultado.');
+        active.controller.abort(new ValidationError('Importação cancelada pelo usuário.'));
+        return null;
+      }
       case 'deploy':{
         confirmed(req.confirmed);const options=deployment(req.options);
         const token=string(req.token,64),map=selected.get(owner),source=map?.get(token);
         if(!source||source.connectionId!==id||source.expires<Date.now())throw new ValidationError('Selecione novamente a origem da máquina.');
         map!.delete(token);
-        const result=await service.esxiDatastore(id,action,true,true,p=>p.datastores.deploy(source.source,options,progress));
-        if(source.source.kind==='local')history?.record(source.source.path,true);
-        return result;
+        const controller=new AbortController();
+        const active={connectionId:id,controller,finalizing:false};
+        let jobs=running.get(owner);if(!jobs){jobs=new Map();running.set(owner,jobs);}jobs.set(token,active);
+        try{
+          const result=await service.esxiDatastore(id,action,true,true,p=>p.datastores.deploy(source.source,options,event=>{
+            if(event.finalizing)active.finalizing=true;
+            progress(event);
+          },controller.signal));
+          if(source.source.kind==='local'&&!result.cancelled)history?.record(source.source.path,true);
+          return result;
+        }catch(e){
+          if(controller.signal.aborted&&e===controller.signal.reason)return {cancelled:true,message:'Importação cancelada.',warnings:['Confira as tarefas e o datastore antes de repetir. Nenhum arquivo de origem foi alterado.']};
+          throw e;
+        }finally{jobs.delete(token);}
       }
       default:throw new ValidationError('Operação de datastore desconhecida.');
     }

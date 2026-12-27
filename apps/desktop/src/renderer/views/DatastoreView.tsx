@@ -6,6 +6,7 @@ import { focusItem, listIndex } from '../keyboard-navigation';
 import { SftpFileIcon } from './SftpFileIcon';
 import './datastore.css';
 import { EsxiDeploymentDialog } from './EsxiDeploymentDialog';
+import { EsxiTransferProgress } from './EsxiTransferProgress';
 
 const bytes=(n:number|null)=>n===null?'—':n<1024?n+' B':n<1024**2?(n/1024).toFixed(1)+' KB':n<1024**3?(n/1024**2).toFixed(1)+' MB':(n/1024**3).toFixed(2)+' GB';
 const parent=(p:string)=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'';
@@ -28,6 +29,9 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
   const operation=useRef(false);
   const [error,setError]=useState('');
   const [result,setResult]=useState<EsxiDeploymentResult>();
+  const [deployToken,setDeployToken]=useState<string>();
+  const [cancelling,setCancelling]=useState(false);
+  const [cancelError,setCancelError]=useState('');
   const [progress,setProgress]=useState<EsxiDatastoreProgress>();
   const [revision,reload]=useState(0);
   const [newFolder,setNewFolder]=useState<string|null>(null);
@@ -77,12 +81,18 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
   }
   function deploy(options:EsxiDeploymentOptions){
     if(!source||!writable||locked)return;
-    const info=source;
+    const info=source;setDeployToken(info.token);setCancelling(false);setCancelError('');
     void run(async()=>{
       setSource(undefined);
-      const response=await request<EsxiDeploymentResult>({action:'deploy',connectionId:serverId,token:info.token,confirmed:true,options});
-      setResult(response);reload(n=>n+1);
+      try{const response=await request<EsxiDeploymentResult>({action:'deploy',connectionId:serverId,token:info.token,confirmed:true,options});
+      setResult(response);reload(n=>n+1);}finally{setDeployToken(undefined);setCancelling(false);}
     });
+  }
+  async function cancelDeploy(){
+    if(!deployToken||cancelling||progress?.finalizing)return;
+    setCancelling(true);setCancelError('');
+    try{await request<null>({action:'cancelDeploy',connectionId:serverId,token:deployToken});}
+    catch(e){setCancelError(errorMessage(e));setCancelling(false);}
   }
   function createFolder(){
     if(newFolder===null||!newFolder.trim()||!writable||locked)return;
@@ -104,8 +114,7 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
     {server?.readOnly&&<p className="warn">Somente leitura: navegação e download disponíveis.</p>}
     {error&&<div className="ds-error" role="alert">{error}<button aria-label="Fechar erro" onClick={()=>setError('')}>×</button></div>}
     {result&&<div className="ds-result" role="status"><strong>{result.message}</strong>{result.warnings.map((w,i)=><p key={i}>{w}</p>)}<button onClick={()=>setResult(undefined)}>Fechar</button></div>}
-    {busy&&<div className="ds-progress" role="status"><strong>{progress?.phase??'Processando…'}</strong><span>{progress?.item??'Aguarde a resposta do ESXi.'}</span>
-      {progress&&<><progress {...(progress.total!==null&&progress.total>0?{max:progress.total,value:progress.transferred}:{})}/><small>{bytes(progress.transferred)}{progress.total!==null?' / '+bytes(progress.total):''}</small></>}</div>}
+    {busy&&<EsxiTransferProgress progress={progress} fallback="Processando…" cancel={cancelling} cancelError={cancelError} onCancel={deployToken?()=>void cancelDeploy():undefined}/>}
     <div className="ds-workspace ds-workspace-single">
       <section className="ds-files" aria-label="Arquivos do datastore">
         <div className="ds-toolbar">

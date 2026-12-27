@@ -9,14 +9,14 @@ import { useVmActions } from './vmActions';
 import { DockerView } from './views/DockerView';
 import { ConnectionsView } from './views/ConnectionsView';
 import { DashboardView } from './views/DashboardView';
-import { InventoryView } from './views/InventoryView';
+import { InventoryView, type ServerTab } from './views/InventoryView';
 import { SshView } from './views/SshView';
 import { AboutView } from './views/AboutView';
 import { VmPage } from './views/VmDetailPanel';
 
 export function App() {
   const [view, setView] = useState<View>('dashboard');
-  const [serverTab,setServerTab]=useState<'vms'|'datastores'>('vms');
+  const [serverTab,setServerTab]=useState<ServerTab>('info');
   const [dockerRefresh, refreshDocker] = useState(0);
   const [sshMode, setSshMode] = useState<'servers' | 'workspace' | 'sftp'>('servers');
   const [sel, setSel] = useState<{ connectionId: string | null; vmId: string | null; tab?: 'console' }>({ connectionId: null, vmId: null });
@@ -59,7 +59,7 @@ export function App() {
 
   const actions = useVmActions({ onChanged: refresh, onError: setError, onNotice: setNotice });
 
-  const openServer = useCallback((connectionId: string, tab: 'vms'|'datastores' = 'vms') => { setSel({ connectionId, vmId: null }); setServerTab(tab); setView('server'); }, []);
+  const openServer = useCallback((connectionId: string, tab: ServerTab = 'info') => { setSel({ connectionId, vmId: null }); setServerTab(tab); setView('server'); }, []);
   const openVm = useCallback((connectionId: string, vmId: string, tab?: 'console') => { setSel({ connectionId, vmId, ...(tab ? { tab } : {}) }); setView('vm'); }, []);
   const entryOf = (id: string | null): ConnectionInventoryDTO | undefined => inventory?.connections.find((c) => c.connection.id === id);
 
@@ -82,7 +82,7 @@ export function App() {
     }
     openMenu(e, [
       ...(entry.connection.platform==='esxi'?[{label:'Explorar datastores',onClick:()=>openServer(entry.connection.id,'datastores')}]:[]),
-      { label: 'Ver máquinas virtuais', onClick: () => openServer(entry.connection.id) },
+      { label: 'Ver máquinas virtuais', onClick: () => openServer(entry.connection.id,'vms') },
       { label: 'Atualizar inventário', onClick: () => void refresh() },
       { label: 'Testar conexão', disabled: !entry.connection.enabled, onClick: () => void testServer(entry.connection) },
       { separator: true, label: '' },
@@ -131,7 +131,7 @@ export function App() {
         {!loading && view === 'inventory' && <InventoryView data={inventory} connectionId={null} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
         {!loading && view === 'server' && <InventoryView data={inventory} connectionId={sel.connectionId} actions={actions} onOpenVm={openVm} onContext={vmContext} serverTab={serverTab} onServerTab={setServerTab} onChanged={refresh} />}
         {!loading && view === 'vm' && (pageEntry && pageVm
-          ? <VmPage key={`${pageVm.id}:${sel.tab ?? ''}`} entry={pageEntry} vm={pageVm} actions={actions} reloadToken={inventory} initialTab={sel.tab ?? 'resumo'} onNotice={setNotice} onError={setError} onBack={() => openServer(pageEntry.connection.id)} onOpenSsh={openSshFor} />
+          ? <VmPage key={`${pageVm.id}:${sel.tab ?? ''}`} entry={pageEntry} vm={pageVm} actions={actions} reloadToken={inventory} initialTab={sel.tab ?? 'resumo'} onNotice={setNotice} onError={setError} onBack={() => openServer(pageEntry.connection.id,'vms')} onOpenSsh={openSshFor} />
           : <Empty title="Máquina virtual não encontrada"><p>Ela pode ter sido removida ou renomeada.</p><button onClick={() => setView('inventory')}>Voltar ao inventário</button></Empty>)}
         <div className="ssh-view-host" style={{ display: view === 'ssh' ? 'flex' : 'none' }}>
           <SshView prefill={sshPrefill} onPrefillUsed={clearPrefill} isActiveView={view === 'ssh'} workspaceMode={sshMode} onWorkspaceModeChange={setSshMode} onNotice={setNotice} onError={setError} />

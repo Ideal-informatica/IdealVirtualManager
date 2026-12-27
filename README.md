@@ -1,6 +1,6 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.2  
+**Versão de desenvolvimento:** 0.7.3  
 **Desenvolvedor:** Ideal Informática  
 **Repositório:** https://github.com/Ideal-informatica/IdealVirtualManager
 
@@ -25,7 +25,9 @@ A versão exibida na barra de título e em Sobre é lida de `apps/desktop/packag
 ### Datastores ESXi e implantação de máquinas
 - Em **Virtualização → servidor ESXi → Datastores**, ou pelo botão direito no servidor, escolha o armazenamento e abra seu explorador em uma janela independente. Cada armazenamento tem sua própria janela, que pode ficar aberta enquanto se utiliza o inventário; veja capacidade, espaço livre e projeção de provisionamento (uso atual mais crescimento potencial das VMs informado pelo ESXi), crie pastas, envie e baixe arquivos com progresso. Não há exclusão, renomeação ou substituição automática de arquivos nesta versão.
 - **Importar OVA** (no cabeçalho do servidor ESXi): selecione o VMX de um backup completo, desligado, com seus VMDK e descritores relativos na mesma pasta; o IVM envia os arquivos para uma nova pasta e registra a máquina. Um VMDK isolado sem VMX não constitui uma máquina completa. Selecione OVF (com arquivos associados na mesma pasta) ou OVA (TAR USTAR de uma única VM) para importação via CreateImportSpec/ImportVApp/NFC, escolhendo nome, datastore, provisionamento e redes. O importador preserva a referência NFC de sessão do HostAgent e aceita os endpoints HTTPS `/ha-nfc/` e `/nfc/` no host com certificado confirmado.
-- **Recentes**: reutilize até 20 arquivos locais selecionados, com pasta inicial memorizada; o histórico não contém cópias dos backups. Cada nova implantação exige nome, destino e configuração. A opção de ignorar mídias ISO omite CD/DVD com ISO apenas da configuração gerada, sem editar o backup original.
+- **Importar OVA** abre um diálogo de histórico com opção de selecionar outro arquivo: reutilize até 20 arquivos locais selecionados, com pasta inicial memorizada; o histórico não contém cópias dos backups. Cada nova implantação exige nome, destino e configuração. A opção de ignorar mídias ISO omite CD/DVD com ISO apenas da configuração gerada, sem editar o backup original.
+- **Transferências**: streaming com buffer de 1 MiB, taxa de envio em MB/s e Mbit/s, previsão de tempo restante e cancelamento por janela da importação antes da finalização. A sessão NFC é abortada no ESXi; em caso de falha na confirmação, confira o datastore e tarefas.
+- **Informações**: primeira aba do servidor ESXi, com versão, build, CPU, RAM, uptime, armazenamento e contagem das VMs; os dados são consultados no host. **Renomear** está no menu de contexto e na página da VM, sem mover arquivos.
 - **Implantar selecionado**: registre um VMX existente diretamente no datastore (sem copiar/mover) ou importe OVF/OVA armazenado nele. Para OVA remoto, a preparação usa uma cópia temporária no PC; requer espaço suficiente. O backup de origem não é removido. A máquina permanece desligada após implantação.
 - Usa a sessão SOAP e certificado fixado do ESXi direto (HostAgent). Não requer SSH nem OVF Tool. Conexões somente leitura permitem apenas consulta e download. O ESXi valida compatibilidade de hardware, discos e permissões; revise as redes e dispositivos antes de ligar. Se o envio de uma pasta VMX falhar, os arquivos parciais ficam preservados para inspeção manual. OVF/OVA com múltiplas VMs, links, PAX ou dependências externas não são suportados. Não há validação da assinatura do manifesto OVF nesta versão.
 

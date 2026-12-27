@@ -44,6 +44,9 @@ it('navega por teclado e implanta OVA remoto com confirmação e rede de destino
 it('implanta VMX vindo do seletor de arquivos, usando apenas token da origem',async()=>{
   const api=setup(host,true);
   fireEvent.click(screen.getByRole('button',{name:'Importar OVA'}));
+  await screen.findByRole('dialog',{name:'Importações recentes'});
+  expect(api.mock.calls.some(([r])=>r.action==='selectLocal')).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'Selecionar arquivo…'}));
   await screen.findByRole('dialog',{name:'Importar backup VMX'});
   vi.spyOn(window,'confirm').mockReturnValue(true);
   fireEvent.click(screen.getByRole('button',{name:'Importar'}));
@@ -63,7 +66,7 @@ it('bloqueia importações locais em conexões somente leitura',()=>{
 
 it('seleciona um arquivo do histórico sem solicitar o seletor nativo e permite configurar novo nome',async()=>{
   const api=setup(host,true);
-  fireEvent.click(screen.getByRole('button',{name:'Recentes ▾'}));
+  fireEvent.click(screen.getByRole('button',{name:'Importar OVA'}));
   fireEvent.click(await screen.findByRole('button',{name:/^saved\.ova/}));
   await screen.findByRole('dialog',{name:'Importar OVA'});
   fireEvent.change(screen.getByLabelText('Nome da máquina'),{target:{value:'Nova VM'}});
@@ -81,4 +84,21 @@ it('mostra previsão acima da capacidade e mantém ausência de dados como desco
   render(<DatastoreCatalog connection={host}/>);
   expect(await screen.findByText('Excede a capacidade',{exact:false})).toBeTruthy();
   expect(screen.getByText('Faltariam 200 B')).toBeTruthy();
+});
+
+it('envia pedido de cancelamento ao backend e espera confirmação da importação',async()=>{
+  const api=setup(host,true);
+  let finish!:(r:IpcResult<EsxiDatastoreResponse>)=>void;
+  const original=api.getMockImplementation()!;
+  api.mockImplementation(req=>req.action==='deploy'?new Promise(r=>{finish=r;}):original(req));
+  fireEvent.click(screen.getByRole('button',{name:'Importar OVA'}));
+  fireEvent.click(await screen.findByRole('button',{name:/^saved\.ova/}));
+  await screen.findByRole('dialog',{name:'Importar OVA'});
+  vi.spyOn(window,'confirm').mockReturnValue(true);
+  fireEvent.click(screen.getByRole('button',{name:'Importar'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Cancelar importação'}));
+  expect(api).toHaveBeenCalledWith({action:'cancelDeploy',connectionId:'c1',token:'recent-token'});
+  expect(screen.getByRole('button',{name:'Cancelando…'})).toHaveProperty('disabled',true);
+  finish({ok:true,data:{cancelled:true,message:'Importação cancelada pelo usuário.',warnings:[]}});
+  expect(await screen.findByText('Importação cancelada pelo usuário.')).toBeTruthy();
 });

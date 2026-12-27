@@ -1,4 +1,4 @@
-import type { DatastoreEntry, DatastoreProgress, EsxiDatastore, EsxiDeploymentOptions, EsxiDeploymentResult, VmPackageInfo, Network, CapabilityMatrix, ConnectionStatus, Metric, PlatformType, PowerAction, PowerState, TaskState, VmConfigChange, VmDetails, VmDeviceOptions, VmEditOptions, WorkloadKind } from '@ivm/core';
+import type { DatastoreEntry, DatastoreProgress, EsxiDatastore, EsxiHostInfo, EsxiDeploymentOptions, EsxiDeploymentResult, VmPackageInfo, Network, CapabilityMatrix, ConnectionStatus, Metric, PlatformType, PowerAction, PowerState, TaskState, VmConfigChange, VmDetails, VmDeviceOptions, VmEditOptions, WorkloadKind } from '@ivm/core';
 
 /** Canais IPC permitidos (lista fechada; o preload só expõe estes). */
 export const IPC_CHANNELS = {
@@ -254,14 +254,15 @@ export interface EditVmRequest extends VmRef, VmConfigChange { confirmed?: boole
 export interface OperationResultDTO { state: TaskState; message: string }
 
 export type EsxiDatastoreRequest =
-  | { connectionId:string; action:'stores'|'networks'|'selectLocal'|'recentLocal' }
+  | { connectionId:string; action:'stores'|'networks'|'selectLocal'|'recentLocal'|'hostInfo' }
   | { connectionId:string; action:'selectRecent'|'removeRecent'; recentId:string }
   | { connectionId:string; action:'browse'|'inspectRemote'|'download'|'upload'; datastoreId:string; path:string; confirmed?:boolean }
   | { connectionId:string; action:'mkdir'; datastoreId:string; path:string; name:string; confirmed:true }
-  | { connectionId:string; action:'deploy'; token:string; options:EsxiDeploymentOptions; confirmed:true };
+  | { connectionId:string; action:'deploy'; token:string; options:EsxiDeploymentOptions; confirmed:true }
+  | { connectionId:string; action:'cancelDeploy'; token:string };
 export interface EsxiPackageSelection extends VmPackageInfo { token:string; origin:'local'|'datastore'; datastoreId?:string; path?:string }
 export interface EsxiRecentImport { id:string; name:string; path:string; selectedAt:string; importedAt?:string }
-export type EsxiDatastoreResponse=EsxiRecentImport[]|EsxiDatastore[]|DatastoreEntry[]|Network[]|EsxiPackageSelection|EsxiDeploymentResult|null;
+export type EsxiDatastoreResponse=EsxiHostInfo|EsxiRecentImport[]|EsxiDatastore[]|DatastoreEntry[]|Network[]|EsxiPackageSelection|EsxiDeploymentResult|null;
 export interface EsxiDatastoreProgress extends DatastoreProgress { connectionId:string }
 export interface EsxiDatastoreWindowRequest { connectionId: string; datastoreId: string }
 export interface EsxiDatastoreWindowContext { connection: ConnectionDTO; datastore: EsxiDatastore; stores: EsxiDatastore[] }

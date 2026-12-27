@@ -17,5 +17,15 @@ export interface EsxiDeploymentOptions {
   /** Ignore ISO-backed CD/DVD devices in the temporary OVF import descriptor. */
   ignoreIso?: boolean;
 }
-export interface EsxiDeploymentResult { message: string; warnings: string[] }
-export interface DatastoreProgress { phase: string; item: string; transferred: number; total: number | null }
+export interface EsxiDeploymentResult { message: string; warnings: string[]; cancelled?: boolean }
+export interface DatastoreProgress { phase: string; item: string; transferred: number; total: number | null; bytesPerSecond?: number; remainingSeconds?: number; finalizing?: boolean }
+
+/** Real HostSystem properties; missing values are null, never invented. */
+export interface EsxiHostInfo {
+  product: string; version: string; build: string; apiVersion: string;
+  observedAt: string;
+  hosts: { id: string; name: string; vendor: string|null; model: string|null; cpuModel: string|null;
+    cpuPackages: number|null; cpuCores: number|null; cpuThreads: number|null; cpuMhz: number|null; cpuUsedMhz: number|null;
+    memoryBytes: number|null; memoryUsedMiB: number|null; bootTime: string|null; maintenance: boolean|null; connectionState: string|null }[];
+  storage: { capacity: number; freeSpace: number }|null;
+}

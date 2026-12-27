@@ -4,6 +4,7 @@ import type { ConnectionInventoryDTO as Entry, VmDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from './api';
 import { ConfirmDialog, type MenuItem } from './components';
 import { POWER_LABELS } from './labels';
+import { RenameVmDialog } from './views/RenameVmDialog';
 import { EditVmDialog } from './views/EditVmDialog';
 import { SnapshotsDialog } from './views/SnapshotsDialog';
 
@@ -28,6 +29,7 @@ export function useVmActions({ onChanged, onError, onNotice }: Deps) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{ entry: Entry; vm: VmDTO; a: Action } | null>(null);
   const [snap, setSnap] = useState<{ entry: Entry; vm: VmDTO } | null>(null);
+  const [rename,setRename]=useState<{entry:Entry;vm:VmDTO}|null>(null);
   const [edit, setEdit] = useState<{ entry: Entry; vm: VmDTO } | null>(null);
 
   const power = async (entry: Entry, vm: VmDTO, a: Action) => {
@@ -59,6 +61,7 @@ export function useVmActions({ onChanged, onError, onNotice }: Deps) {
     if (onOpen) items.push({ label: 'Abrir detalhes', onClick: () => onOpen() }, { label: 'Abrir console', disabled: vm.powerState !== 'on' || entry.capabilities?.console.status !== 'supported', onClick: () => onOpen('console') }, { label: 'Abrir SSH…', disabled: !vm.ipAddress, onClick: () => onOpen('ssh') }, { separator: true, label: '' });
     for (const a of ACTIONS) items.push({ label: a.label, danger: a.danger, disabled: busy || !ok.has(a.action), onClick: () => trigger(entry, vm, a) });
     items.push({ separator: true, label: '' },
+      { label: 'Renomear…', disabled: busy || !canEdit(entry), onClick: () => setRename({entry,vm}) },
       { label: 'Editar configurações…', disabled: busy || !canEdit(entry), onClick: () => setEdit({ entry, vm }) },
       { label: 'Snapshots…', disabled: busy || !(entry.capabilities && isUsable(entry.capabilities.snapshotList)), onClick: () => setSnap({ entry, vm }) },
       { separator: true, label: '' },
@@ -85,6 +88,7 @@ export function useVmActions({ onChanged, onError, onNotice }: Deps) {
           canWrite={snap.entry.capabilities ? isUsable(snap.entry.capabilities.snapshotCreate) : false}
           onClose={() => setSnap(null)} onNotice={onNotice} onError={onError} />
       )}
+      {rename&&<RenameVmDialog entry={rename.entry} vm={rename.vm} onClose={()=>setRename(null)} onSaved={m=>{setRename(null);onNotice(m);void onChanged();}}/>}
       {edit && (
         <EditVmDialog connectionId={edit.entry.connection.id} vmId={edit.vm.id} onClose={() => setEdit(null)} onError={onError}
           onSaved={(m) => { setEdit(null); onNotice(m); void onChanged(); }} />
@@ -92,6 +96,6 @@ export function useVmActions({ onChanged, onError, onNotice }: Deps) {
     </>
   );
 
-  return { busy, rowButtons, vmMenu, dialogs, canEdit, readOnly, openEdit: (entry: Entry, vm: VmDTO) => setEdit({ entry, vm }) };
+  return { busy, rowButtons, vmMenu, dialogs, canEdit, readOnly, openRename:(entry:Entry,vm:VmDTO)=>setRename({entry,vm}), openEdit: (entry: Entry, vm: VmDTO) => setEdit({ entry, vm }) };
 }
 export type VmActions = ReturnType<typeof useVmActions>;

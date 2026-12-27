@@ -30,6 +30,7 @@ export function VmPage({ entry, vm, actions, reloadToken, onBack, initialTab, on
       <div className="vm-actions">
         {actions.rowButtons(entry, vm)}
         {vm.ipAddress && <button onClick={() => onOpenSsh(vm.name, vm.ipAddress!)}>SSH…</button>}
+        {actions.canEdit(entry) && <button disabled={actions.busy} onClick={()=>actions.openRename(entry,vm)}>Renomear…</button>}
         {actions.canEdit(entry) && <button className="primary" onClick={() => actions.openEdit(entry, vm)}>Editar configurações…</button>}
         {actions.readOnly(entry) && <small className="muted">Somente leitura: edição desativada</small>}
       </div>

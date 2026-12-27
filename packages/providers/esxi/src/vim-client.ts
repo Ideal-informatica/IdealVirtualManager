@@ -6,6 +6,7 @@ import {
   UnsupportedOperationError, ValidationError, VersionMismatchError,
 } from '@ivm/core';
 import { connectPinned, redactString, type Logger } from '@ivm/security';
+import { TRANSFER_BUFFER } from './vm-package';
 import { asArray, deepFind, esc, get, isObj, parseXml, str, text, type Xml } from './xml';
 
 const MAX_RESPONSE = 32 * 1024 * 1024;
@@ -161,16 +162,19 @@ export class VimClient {
 
   /** Streaming HTTP on the very same pinned host, with no redirects or untrusted destinations. */
   private async fileRequest(method: 'GET' | 'PUT' | 'POST', path: string,
-    body?: { stream: Readable; size: number; type: string; progress: (bytes:number)=>void; headers?: Record<string,string> }): Promise<http.IncomingMessage> {
+    body?: { stream: Readable; size: number; type: string; progress: (bytes:number)=>void; headers?: Record<string,string> }, signal?: AbortSignal): Promise<http.IncomingMessage> {
+    signal?.throwIfAborted();
     if (!this.cookie) throw new AuthenticationError('Sessão ESXi não autenticada.');
     const socket = await connectPinned(this.o.host, this.o.port, this.o.pin, 10000);
     class OneShotAgent extends http.Agent { override createConnection() { return socket; } }
     const agent = new OneShotAgent({ keepAlive: true, maxSockets: 1 });
     const finish = () => { agent.destroy(); socket.destroy(); };
     try {
+      signal?.throwIfAborted();
+      socket.setNoDelay(true);
       let req!: http.ClientRequest;
       const response = new Promise<http.IncomingMessage>((resolve, reject) => {
-        req = http.request({ method, host: this.o.host, port: this.o.port, path, agent,
+        req = http.request({ method, host: this.o.host, port: this.o.port, path, agent, highWaterMark:TRANSFER_BUFFER, signal,
           headers: { Cookie: this.cookie!, ...(body ? { 'Content-Length': body.size, 'Content-Type': body.type, ...body.headers } : {}) },
         }, res => {
           if (res.statusCode === undefined || res.statusCode < 200 || res.statusCode >= 300) {
@@ -188,18 +192,19 @@ export class VimClient {
       });
       if (!body) { req.end(); return await response; }
       let sent=0;
-      const counter = new Transform({ transform(chunk:Buffer,_encoding,callback) {
+      const counter = new Transform({ highWaterMark:TRANSFER_BUFFER, transform(chunk:Buffer,_encoding,callback) {
         sent+=chunk.length;
         if(sent>body.size){callback(new ValidationError('O tamanho do arquivo mudou durante a transferência.'));return;}
         body.progress(sent);callback(null,chunk);
       } });
-      const [res] = await Promise.all([response,pipeline(body.stream,counter,req)]);
+      const [res] = await Promise.all([response,pipeline(body.stream,counter,req,{signal})]);
       // Consume the response before accepting the transfer as successful.
       for await (const _ of res) { /* no response contents exposed */ }
       if(sent!==body.size)throw new ValidationError('Transferência incompleta.');
       return res;
     } catch (e) {
       finish();body?.stream.destroy();
+      signal?.throwIfAborted();
       if(e instanceof IvmError)throw e;
       throw new ProviderUnavailableError('Falha de transferência com o ESXi.',{cause:e});
     }
@@ -208,13 +213,13 @@ export class VimClient {
     const encoded=path.split('/').map(encodeURIComponent).join('/');
     return '/folder/'+encoded+'?dcPath=ha-datacenter&dsName='+encodeURIComponent(datastore);
   }
-  async readDatastoreFile(datastore:string,path:string) {
-    return this.fileRequest('GET',this.folderUrl(datastore,path));
+  async readDatastoreFile(datastore:string,path:string,signal?:AbortSignal) {
+    return this.fileRequest('GET',this.folderUrl(datastore,path),undefined,signal);
   }
-  async writeDatastoreFile(datastore:string,path:string,stream:Readable,size:number,progress:(bytes:number)=>void) {
-    await this.fileRequest('PUT',this.folderUrl(datastore,path),{stream,size,type:'application/octet-stream',progress,headers:{'If-None-Match':'*'}});
+  async writeDatastoreFile(datastore:string,path:string,stream:Readable,size:number,progress:(bytes:number)=>void,signal?:AbortSignal) {
+    await this.fileRequest('PUT',this.folderUrl(datastore,path),{stream,size,type:'application/octet-stream',progress,headers:{'If-None-Match':'*'}},signal);
   }
-  async uploadLeaseFile(url:string,stream:Readable,size:number,create:boolean,progress:(bytes:number)=>void) {
+  async uploadLeaseFile(url:string,stream:Readable,size:number,create:boolean,progress:(bytes:number)=>void,signal?:AbortSignal) {
     // Standalone ESXi can return https://*/ha-nfc/...; other hosts use /nfc/.
     // Both remain confined to the same pinned HTTPS origin.
     const host=this.o.host.includes(':')?'['+this.o.host.replace(/^\[|\]$/g,'')+']':this.o.host;
@@ -226,7 +231,7 @@ export class VimClient {
        !(target.pathname.startsWith('/nfc/')||target.pathname.startsWith('/ha-nfc/')))
       throw new ValidationError('O ESXi devolveu uma URL de transferência fora do host confiável.');
     await this.fileRequest(create?'PUT':'POST',target.pathname+target.search,{stream,size,progress,
-      type:create?'application/octet-stream':'application/x-vnd.vmware-streamVmdk',...(create?{headers:{Overwrite:'t'}}:{})});
+      type:create?'application/octet-stream':'application/x-vnd.vmware-streamVmdk',...(create?{headers:{Overwrite:'t'}}:{})},signal);
   }
 
   async retrieve(type: string, paths: string[], objectSet: string): Promise<MoProps[]> {

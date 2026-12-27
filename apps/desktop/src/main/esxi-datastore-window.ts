@@ -10,7 +10,7 @@ import { buildWebPreferences } from './window-options';
 interface OwnedWindow { win: BrowserWindow; context: EsxiDatastoreWindowContext; active: number }
 const fileActions=new Set(['browse','mkdir','upload','download','inspectRemote']);
 const guardedActions=new Set(['mkdir','upload','download','inspectRemote','selectLocal','selectRecent','deploy']);
-const hostActions=new Set(['stores','networks','deploy']);
+const hostActions=new Set(['stores','networks','deploy','cancelDeploy']);
 
 /** One native window per connection/datastore. Renderer access is bound to that pair. */
 export class EsxiDatastoreWindows {

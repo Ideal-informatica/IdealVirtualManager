@@ -114,6 +114,8 @@ export function tarHeader(header:Buffer,offset:number):TarMember|null {
   const size=octal(header.subarray(124,136));
   return {name:datastorePath(name,false),offset:offset+512,size,directory:type===53};
 }
+export const TRANSFER_BUFFER=1024*1024;
+
 export async function ovaIndex(path:string) {
   const stat=await regularFile(path);
   const fd=await open(path,'r');
@@ -146,7 +148,7 @@ export async function ovaIndex(path:string) {
       const item=members.get(name);
       if(!item)throw new ValidationError('Arquivo referenciado não encontrado no OVA: '+name);
       if(!item.size)throw new ValidationError('Arquivo vazio no OVA: '+name);
-      return {size:item.size,stream:createReadStream(path,{start:item.offset,end:item.offset+item.size-1})};
+      return {size:item.size,stream:createReadStream(path,{start:item.offset,end:item.offset+item.size-1,highWaterMark:TRANSFER_BUFFER})};
     }};
   }finally{await fd.close();}
 }
