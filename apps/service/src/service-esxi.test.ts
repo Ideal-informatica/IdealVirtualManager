@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -275,4 +275,37 @@ describe('dispositivos pelo serviço', () => {
     const ro = await ready(true);
     await expect(ro.service.editVm({ connectionId: ro.c.id, vmId: ro.vm('lab-teste'), deviceChanges: [{ op: 'add-floppy' }], confirmed: true })).rejects.toMatchObject({ code: 'PERMISSION' });
   });
+});
+
+
+it('isola a sessão de implantação NFC das consultas e reconexões do inventário',async()=>{
+  const {service}=setup();const c=await trusted(service);
+  const dir=mkdtempSync(join(tmpdir(),'ivm-ovf-'));dirs.push(dir);
+  const path=join(dir,'appliance.ovf');
+  const descriptor='<Envelope xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1"><NetworkSection><Network ovf:name="source-net"/></NetworkSection><VirtualSystem ovf:id="appliance"><Name>Appliance</Name></VirtualSystem></Envelope>';
+  writeFileSync(path,descriptor);writeFileSync(join(dir,'disk.vmdk'),'disk');
+  await service.getInventory(); // establish ordinary monitoring session
+  const before=fake.stats.soapSessions.length,uploads=fake.nfcUploaded.length;
+  fake.nfcInitializationSteps=Array<number>(1000).fill(0);
+  let started!:()=>void;const initializing=new Promise<void>(r=>{started=r;});
+  const deployment=service.esxiDatastore(c.id,'deploy',true,true,p=>p.datastores.deploy({kind:'local',path},
+    {name:'Sessão dedicada',datastoreId:c.id+':datastore-1',provisioning:'thin',networks:[{source:'source-net',networkId:c.id+':network-1'}]},
+    event=>{if(event.initializationProgress!==undefined)started();}));
+  try{
+    await Promise.race([initializing,deployment]);
+    await service.esxiDatastore(c.id,'serverTasks',false,false,p=>p.datastores.recentTasks());
+    await service.testConnection(c.id); // logs out the normal session and logs in again
+    fake.nfcInitializationSteps=[]; // allow the fake host to become ready
+    await expect(deployment).resolves.toMatchObject({message:expect.stringContaining('Máquina importada')});
+    const requests=fake.stats.soapSessions.slice(before);
+    const owner=requests.find(r=>r.method==='ImportVApp')?.session;
+    expect(owner).toBeTruthy();
+    expect(requests.filter(r=>r.type==='HttpNfcLease').every(r=>r.session===owner)).toBe(true);
+    expect(requests.find(r=>r.type==='TaskManager')?.session).not.toBe(owner);
+    expect(requests.find(r=>r.method==='Logout')?.session).not.toBe(owner);
+    expect(requests.some(r=>r.method==='Logout'&&r.session===owner)).toBe(true);
+    expect(fake.stats.nfcUploadSessions.at(-1)).toBe(owner);
+    expect(fake.nfcUploaded).toHaveLength(uploads+1);
+    expect(fake.stats.ovfDescriptors.at(-1)).toBe(descriptor);
+  }finally{fake.nfcInitializationSteps=[];await deployment.catch(()=>undefined);await service.dispose();}
 });

@@ -235,11 +235,12 @@ export class EsxiDatastoreBrowser {
   }
   private async vmTarget(){
     await this.direct();
-    const [hosts,dc]=await Promise.all([this.client.listObjects('HostSystem',['parent']),this.client.listObjects('Datacenter',['vmFolder'])]);
+    const hosts=await this.client.listObjects('HostSystem',['parent']);
     if(hosts.length!==1)throw new ValidationError('Selecione uma conexão direta a um único host ESXi.');
     const host=hosts[0]!;
     const compute=requireMoid(text(host.props.parent),'o recurso de computação');
     const pool=requireMoid(text((await this.client.getObject('ComputeResource',compute,['resourcePool']))?.props.resourcePool),'o pool de recursos');
+    const dc=await this.client.listObjects('Datacenter',['vmFolder']);
     if(dc.length!==1)throw new ValidationError('Não foi possível localizar a pasta de máquinas do host.');
     return {host:requireMoid(host.id,'o host'),pool,folder:requireMoid(text(dc[0]?.props.vmFolder),'a pasta de máquinas')};
   }
@@ -326,13 +327,16 @@ export class EsxiDatastoreBrowser {
     if(mappings.length!==networks.length||networks.some(n=>mappings.filter(m=>m.source===n).length!==1))
       throw new ValidationError('Mapeie todas as redes declaradas no OVF.');
     progress({phase:'Validando redes e recursos',item:options.name,transferred:0,total:null});
-    const [available,target,c]=await Promise.all([mappings.length?this.client.listObjects('Network',['name']):Promise.resolve([]),this.vmTarget(),this.direct()]);
+    // Keep the native import calls sequential, as in the original HostAgent flow.
+    const available=mappings.length?await this.client.listObjects('Network',['name']):[];
     signal?.throwIfAborted();
     const networkXml=mappings.map(m=>{
       const id=this.unprefix(m.networkId),net=available.find(n=>n.id===id);
       if(!net)throw new ValidationError('A rede escolhida não está disponível no host.');
       return '<networkMapping><name>'+esc(m.source)+'</name><network type="Network">'+esc(id)+'</network></networkMapping>';
     }).join('');
+    const target=await this.vmTarget(),c=await this.direct();
+    signal?.throwIfAborted();
     progress({phase:'Validando especificação OVF no ESXi',item:options.name,transferred:0,total:null});
     const result=await this.client.callFull('CreateImportSpec','OvfManager',requireMoid(c.ovfManager,'o gerenciador OVF'),
       '<ovfDescriptor>'+esc(adjusted.xml)+'</ovfDescriptor><resourcePool type="ResourcePool">'+esc(target.pool)+'</resourcePool><datastore type="Datastore">'+esc(store.moid)+'</datastore>'+
@@ -374,17 +378,17 @@ export class EsxiDatastoreBrowser {
       progress({phase,item:options.name,transferred:0,total:null,initializationProgress:null});
       for(;;){
         signal?.throwIfAborted();
-        // State + initialization progress are valid while objects are being
-        // created. Info is valid only when ready; error only in error state.
-        const props=await this.client.leaseProperties(lease,['state','initializeProgress'],signal);
-        const state=text(props.state);
+        // Use the same single PropertyCollector query as the original import
+        // implementation. The host can omit info/error until they are applicable.
+        const obj=await this.client.getObject('HttpNfcLease',lease,['state','info','error'],signal);
+        const state=text(obj?.props.state);
         if(state==='ready'){
-          info=(await this.client.leaseProperties(lease,['info'],signal)).info;
+          info=obj?.props.info;
           if(!info)throw new ProviderUnavailableError('O ESXi confirmou NFC pronta, mas não retornou as informações de transferência.');
           break;
         }
         if(state==='error'||state==='done'){
-          const fault=state==='error'?(await this.client.leaseProperties(lease,['error'],signal)).error:undefined;
+          const fault=state==='error'?obj?.props.error:undefined;
           const detail=text(deepFind(fault,'localizedMessage'))??state;
           const file=text(deepFind(fault,'file'));
           const conflict=nativeDestinationConflict(fault,detail+(file?' · Arquivo: '+file:''));
@@ -394,8 +398,7 @@ export class EsxiDatastoreBrowser {
             (missing?' · Verifique o datastore de destino, mídias ISO vinculadas e tarefas anteriores. '+(options.ignoreIso?'A opção de ignorar ISO foi aplicada.':'Tente importar com a opção de ignorar mídias ISO.')+' Se persistir, consulte /var/log/hostd.log no ESXi.':''));
         }
         if(state!=='initializing')throw new ProviderUnavailableError('O ESXi não retornou um estado NFC válido ('+(state?redactString(state):'ausente')+'). Consulte as tarefas e /var/log/hostd.log.');
-        const pct=number(props.initializeProgress);
-        progress({phase,item:options.name,transferred:0,total:null,initializationProgress:pct!==null&&pct<=100?pct:null});
+        progress({phase,item:options.name,transferred:0,total:null,initializationProgress:null});
         // Preparing thick disks or creating objects can take longer than two
         // minutes. As long as the ESXi confirms initializing, wait for its
         // ready/error decision or the user's cancel request, not a guessed deadline.

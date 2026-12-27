@@ -53,6 +53,7 @@ export class IvmService {
   private readonly probe: (host: string, port: number) => Promise<CertificateInfo>;
   private readonly runtimeStatus = new Map<string, ConnectionStatus>();
   private readonly pool = new Map<string, Provider>();
+  private readonly deploymentSessions = new Set<Provider>();
   private readonly esxiTasks:EsxiTasks;
   private readonly taskReconciliation=new Set<string>();
   private readonly vmNames=new Map<string,string>();
@@ -115,8 +116,19 @@ export class IvmService {
       throw err;
     }
   }
+  /** Imports own a short-lived native SOAP session. Background inventory,
+   * TaskManager and telemetry use the regular pool; their reconnect/logout
+   * must never invalidate an active session-scoped HttpNfcLease. */
+  private async withDeploymentSession<T>(conn:Connection,fn:(provider:Provider)=>Promise<T>):Promise<T>{
+    const secret=conn.secretRef?await this.vault.get(conn.secretRef):null;
+    const provider=this.providerFactory(conn,secret);
+    this.deploymentSessions.add(provider);
+    try{await provider.connect();return await fn(provider);}
+    finally{this.deploymentSessions.delete(provider);await provider.disconnect().catch(()=>undefined);}
+  }
   async dispose(): Promise<void> {
     await Promise.all([...this.pool.keys()].map((id) => this.evict(id)));
+    await Promise.all([...this.deploymentSessions].map(p=>p.disconnect().catch(()=>undefined)));
   }
 
   // ---------- conexões ----------
@@ -304,10 +316,12 @@ export class IvmService {
     const correlationId=this.newId();
     const job=exclusive||write?this.esxiTasks.start(conn.id,'datastore.'+action,options?.target??conn.name):undefined;
     try{
-      const result=await this.withProvider(conn,provider=>{
+      const run=(provider:Provider)=>{
         if(!(provider instanceof EsxiProvider))throw new ValidationError('O explorador exige o provedor ESXi real.');
         return fn(provider,p=>{if(job)this.esxiTasks.progress(job,p);});
-      },action==='serverTasks'||!exclusive&&this.datastoreOperations.has(conn.id));
+      };
+      const result=action==='deploy'?await this.withDeploymentSession(conn,run):
+        await this.withProvider(conn,run,action==='serverTasks'||!exclusive&&this.datastoreOperations.has(conn.id));
       const cancelled=!!(result&&typeof result==='object'&&'cancelled' in result&&result.cancelled===true);
       if(job)this.esxiTasks.update(job,cancelled?'cancelled':'succeeded');
       if(exclusive||write)this.record('datastore.'+action,'success',correlationId,conn);
