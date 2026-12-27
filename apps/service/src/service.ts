@@ -285,6 +285,29 @@ export class IvmService {
     };
   }
 
+  // ---------- arquivos e implantação ESXi ----------
+  private readonly datastoreOperations = new Set<string>();
+  async esxiDatastore<T>(input:unknown,action:string,write:boolean,exclusive:boolean,fn:(provider:EsxiProvider)=>Promise<T>):Promise<T>{
+    const conn=this.require(parseId(input));
+    if(!conn.enabled||conn.platform!=='esxi')throw new ValidationError('Selecione uma conexão ESXi ativa.');
+    if(!conn.tlsFingerprintSha256)throw new TlsTrustError('Confirme o certificado do servidor ESXi antes de acessar arquivos.');
+    if(write&&conn.readOnly)throw new PermissionError('Conexão em modo somente leitura.');
+    if(exclusive&&this.datastoreOperations.has(conn.id))throw new ValidationError('Há uma transferência ou implantação em andamento neste servidor.');
+    if(exclusive)this.datastoreOperations.add(conn.id);
+    const correlationId=this.newId();
+    try{
+      const result=await this.withProvider(conn,provider=>{
+        if(!(provider instanceof EsxiProvider))throw new ValidationError('O explorador exige o provedor ESXi real.');
+        return fn(provider);
+      });
+      if(exclusive||write)this.record('datastore.'+action,'success',correlationId,conn);
+      return result;
+    }catch(e){
+      if(exclusive||write)this.record('datastore.'+action,'failure',correlationId,conn,{code:e instanceof IvmError?e.code:'INTERNAL'});
+      throw e;
+    }finally{if(exclusive)this.datastoreOperations.delete(conn.id);}
+  }
+
   // ---------- operações em VM ----------
   private vmTarget(connectionId: string, vmId: string): Connection {
     const conn = this.require(connectionId);

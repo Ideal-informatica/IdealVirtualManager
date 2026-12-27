@@ -17,6 +17,7 @@ interface Alloc { reservation: number; limit: number; level: string; shares: num
 export interface FakeEsxi {
   host: string; port: number; fingerprint: string; user: string; password: string;
   vms: Map<string, FakeVm>;
+  datastoreFiles: Map<string, Buffer>; datastoreFolders: Set<string>; nfcUploaded: Buffer[];
   stats: { requests: number; methods: string[]; mutations: string[]; logins: number; fileOps: string[] };
   defaultDevices(name: string, id: string): string[];
   console: FakeConsole;
@@ -64,6 +65,9 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
     ['4', { id: '4', name: 'modelo-base', power: 'poweredOff', ip: null, template: true, snaps: [], numCpu: 1, memoryMB: 1024, annotation: '', ...base() }],
   ]);
   for (const v of vms.values()) v.devices = defaultDevices(v.name, v.id);
+  const datastoreFiles=new Map<string,Buffer>([['backup/backup.vmx',Buffer.from('config.version = "8"')],['backup/disk.vmdk',Buffer.from('disk')],['install.iso',Buffer.from('ISO')]]);
+  const datastoreFolders=new Set(['','backup']);
+  const nfcUploaded:Buffer[]=[];const registeredPaths=new Map<string,string>();
   const sessions = new Set<string>();
   const tasks = new Map<string, { polls: number; error: boolean; result?: string }>();
   let seq = 0;
@@ -105,12 +109,20 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       }
       add('config.hardware.memoryMB', sval('int', vm.memoryMB));
       add('config.annotation', vm.annotation ? sval('string', vm.annotation) : null);
-      add('config.files.vmPathName', sval('string', `[datastore1] ${vm.name}/${vm.name}.vmx`));
+      add('config.files.vmPathName', sval('string', registeredPaths.get(id)??`[datastore1] ${vm.name}/${vm.name}.vmx`));
       add('summary.quickStats.overallCpuUsage', vm.power === 'poweredOn' ? sval('int', 250) : null);
       add('summary.quickStats.guestMemoryUsage', vm.power === 'poweredOn' ? sval('int', 1024) : null);
       add('config.hardware.device', `<val xsi:type="ArrayOfVirtualDevice">${vm.devices.join('')}</val>`);
       add('snapshot.rootSnapshotList', vm.snaps.length ? `<val xsi:type="ArrayOfVirtualMachineSnapshotTree">${snapTree(vm, null)}</val>` : null);
+    } else if(type==='Datacenter'){
+      add('vmFolder','<val type="Folder" xsi:type="ManagedObjectReference">ha-folder-vm</val>');
+    } else if(type==='ComputeResource'){
+      add('resourcePool','<val type="ResourcePool" xsi:type="ManagedObjectReference">ha-root-pool</val>');
+    } else if(type==='HttpNfcLease'){
+      add('state',sval('string','ready'));
+      add('info','<val xsi:type="HttpNfcLeaseInfo"><deviceUrl><key>disk-1</key><importKey>disk-1</importKey><url>https://*:'+server.port+'/nfc/disk-1</url></deviceUrl><leaseTimeout>60</leaseTimeout></val>');
     } else if (type === 'HostSystem') {
+      add('parent','<val type="ComputeResource" xsi:type="ManagedObjectReference">ha-compute</val>');
       add('name', sval('string', 'esxi-lab-01.local'));
       add('summary.hardware.cpuMhz', sval('int', 2400)); add('summary.hardware.numCpuCores', sval('short', 8));
       add('summary.hardware.memorySize', sval('long', 32 * 1024 ** 3));
@@ -132,7 +144,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   };
 
   const idsOfType = (type: string): string[] =>
-    type === 'VirtualMachine' ? [...vms.keys()] : type === 'HostSystem' ? ['ha-host'] : type === 'Datastore' ? ['datastore-1'] : type === 'Network' ? ['network-1', 'network-2'] : [];
+    type === 'VirtualMachine' ? [...vms.keys()] : type === 'HostSystem' ? ['ha-host'] : type === 'Datastore' ? ['datastore-1'] : type === 'Network' ? ['network-1', 'network-2'] : type==='Datacenter'?['ha-datacenter']:type==='ComputeResource'?['ha-compute']:[];
 
   const handle = (method: string, body: string, setCookie: (c: string) => void): { status: number; xml: string } => {
     const argId = (re: RegExp) => body.match(re)?.[1] ?? '';
@@ -140,7 +152,37 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
     const task = (error = false, result?: string) => { const id = `task-${++seq}`; tasks.set(id, { polls: 0, error: error || server.failTasks, ...(result ? { result } : {}) }); return wrap(`<${method}Response xmlns="urn:vim25"><returnval type="Task">${id}</returnval></${method}Response>`); };
     switch (method) {
       case 'RetrieveServiceContent':
-        return { status: 200, xml: wrap(`<RetrieveServiceContentResponse xmlns="urn:vim25"><returnval><rootFolder type="Folder">ha-folder-root</rootFolder><propertyCollector type="PropertyCollector">ha-property-collector</propertyCollector><viewManager type="ViewManager">ViewManager</viewManager><about><name>VMware ESXi</name><fullName>VMware ESXi ${apiVersion}.0 build-4564106</fullName><vendor>VMware, Inc.</vendor><version>${apiVersion}.0</version><build>4564106</build><apiType>HostAgent</apiType><apiVersion>${apiVersion}</apiVersion></about><sessionManager type="SessionManager">ha-sessionmgr</sessionManager></returnval></RetrieveServiceContentResponse>`) };
+        return { status: 200, xml: wrap(`<RetrieveServiceContentResponse xmlns="urn:vim25"><returnval><rootFolder type="Folder">ha-folder-root</rootFolder><propertyCollector type="PropertyCollector">ha-property-collector</propertyCollector><viewManager type="ViewManager">ViewManager</viewManager><about><name>VMware ESXi</name><fullName>VMware ESXi ${apiVersion}.0 build-4564106</fullName><vendor>VMware, Inc.</vendor><version>${apiVersion}.0</version><build>4564106</build><apiType>HostAgent</apiType><apiVersion>${apiVersion}</apiVersion></about><sessionManager type="SessionManager">ha-sessionmgr</sessionManager><fileManager type="FileManager">ha-filemanager</fileManager><ovfManager type="OvfManager">ha-ovfmanager</ovfManager></returnval></RetrieveServiceContentResponse>`) };
+      case 'SearchDatastore_Task': {
+        const path=unesc(argId(/<datastorePath>([^<]*)<\/datastorePath>/)).replace(/^\[datastore1\]\s*/,'').replace(/\/$/,'');
+        if(!datastoreFolders.has(path))return {status:500,xml:fault('Folder missing','FileNotFound')};
+        const prefix=path?path+'/':'';
+        const folders=[...datastoreFolders].filter(f=>f!==path&&f.startsWith(prefix)&&!f.slice(prefix.length).includes('/'));
+        const files=[...datastoreFiles].filter(([f])=>f.startsWith(prefix)&&!f.slice(prefix.length).includes('/'));
+        return {status:200,xml:task(false,'<val xsi:type="HostDatastoreBrowserSearchResults"><folderPath>'+esc(path)+'</folderPath>'+
+          folders.map(f=>'<file xsi:type="FolderFileInfo"><path>'+esc(f.slice(prefix.length))+'</path></file>').join('')+
+          files.map(([f,b])=>'<file xsi:type="FileInfo"><path>'+esc(f.slice(prefix.length))+'</path><fileSize>'+b.length+'</fileSize></file>').join('')+'</val>')};
+      }
+      case 'MakeDirectory':{
+        const path=unesc(argId(/<name>([^<]*)<\/name>/)).replace(/^\[datastore1\]\s*/,'');
+        if(datastoreFolders.has(path)||datastoreFiles.has(path))return {status:500,xml:fault('Folder exists','AlreadyExists')};
+        datastoreFolders.add(path);stats.mutations.push(method);return {status:200,xml:wrap('<MakeDirectoryResponse xmlns="urn:vim25"/>')};
+      }
+      case 'RegisterVM_Task':{
+        const path=unesc(argId(/<path>([^<]*)<\/path>/));
+        const name=unesc(argId(/<name>([^<]*)<\/name>/));
+        if(!datastoreFiles.has(path.replace(/^\[datastore1\]\s*/,'')))return {status:500,xml:fault('VMX missing','FileNotFound')};
+        const id=String(100+seq);vms.set(id,{id,name,power:'poweredOff',ip:null,template:false,snaps:[],numCpu:1,memoryMB:1024,annotation:'',...base()});
+        registeredPaths.set(id,path);
+        return {status:200,xml:task()};
+      }
+      case 'CreateImportSpec':
+        return {status:200,xml:wrap('<CreateImportSpecResponse xmlns="urn:vim25"><returnval><importSpec xsi:type="VirtualMachineImportSpec"><configSpec><name>imported</name></configSpec></importSpec><fileItem><deviceId>disk-1</deviceId><path>disk.vmdk</path><size>4</size><create>false</create></fileItem></returnval></CreateImportSpecResponse>')};
+      case 'ImportVApp':
+        if(!body.includes('<spec xsi:type="VirtualMachineImportSpec"')||!body.includes('<host type="HostSystem">ha-host</host>'))return {status:500,xml:fault('Invalid import spec','InvalidArgument')};
+        return {status:200,xml:wrap('<ImportVAppResponse xmlns="urn:vim25"><returnval type="HttpNfcLease">lease-1</returnval></ImportVAppResponse>')};
+      case 'HttpNfcLeaseProgress':case 'HttpNfcLeaseComplete':case 'HttpNfcLeaseAbort':
+        return {status:200,xml:wrap('<'+method+'Response xmlns="urn:vim25"/>')};
       case 'Login': {
         const u = argId(/<userName>([^<]*)<\/userName>/); const p = unesc(argId(/<password>([^<]*)<\/password>/));
         if (u !== user || p !== password) return { status: 500, xml: fault('Cannot complete login due to an incorrect user name or password.', 'InvalidLogin') };
@@ -259,6 +301,25 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       const method = body.match(/<(\w+) xmlns="urn:vim25">/)?.[1] ?? '';
       stats.methods.push(method);
       const hdr: Record<string, string | string[]> = { 'Content-Type': 'text/xml; charset=utf-8' };
+      if(req.url?.startsWith('/folder/')||req.url?.startsWith('/nfc/')){
+        const sid=(req.headers.cookie??'').match(/vmware_soap_session="?([^";]+)/)?.[1];
+        if(!sid||!sessions.has(sid)){res.writeHead(403);res.end();return;}
+        if(req.url.startsWith('/nfc/')){
+          if(req.method!=='POST'||req.headers['content-type']!=='application/x-vnd.vmware-streamVmdk'){res.writeHead(400);res.end();return;}
+          nfcUploaded.push(Buffer.concat(chunks));res.writeHead(200);res.end();return;
+        }
+        const url=new URL(req.url,'https://localhost');
+        const path=decodeURIComponent(url.pathname.slice('/folder/'.length));
+        if(url.searchParams.get('dsName')!=='datastore1'||url.searchParams.get('dcPath')!=='ha-datacenter'){res.writeHead(400);res.end();return;}
+        if(req.method==='GET'){
+          const file=datastoreFiles.get(path);if(!file){res.writeHead(404);res.end();return;}
+          res.writeHead(200,{'Content-Length':file.length});res.end(file);return;
+        }
+        if(req.method==='PUT'){
+          if(datastoreFiles.has(path)){res.writeHead(412);res.end();return;}
+          datastoreFiles.set(path,Buffer.concat(chunks));res.writeHead(201);res.end();return;
+        }
+      }
       if (req.url !== '/sdk') { res.writeHead(404); res.end('not found'); return; }
       if (method !== 'RetrieveServiceContent' && method !== 'Login') {
         const sid = (req.headers.cookie ?? '').match(/vmware_soap_session="?([^";]+)/)?.[1];
@@ -281,7 +342,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
 
   const server: FakeEsxi = {
     host: '127.0.0.1', port: (httpServer.address() as AddressInfo).port,
-    fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, stats, defaultDevices, console: consoleState,
+    fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, datastoreFiles, datastoreFolders, nfcUploaded, stats, defaultDevices, console: consoleState,
     expireSessions: () => sessions.clear(), failTasks: false, hangRequests: false,
     close: () => new Promise((r) => { httpServer.closeAllConnections(); httpServer.close(() => r()); }),
   };
