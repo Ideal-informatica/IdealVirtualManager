@@ -1786,3 +1786,15 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .ivm-flashes .notice .link { font-size: 20px; line-height: 1; }
 
 :is([data-file-key],.ssh-server-select,.tree button):focus-visible { outline:2px solid #74c5ff; outline-offset:-2px; }
+
+/* ESXi: actions at the server header; capabilities in the connection catalog. */
+.inventory-header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.inventory-header h2 { margin:0 0 5px; }
+.inventory-header p { margin:0; }
+.esxi-import-button { white-space:nowrap; }
+.topbar .app-version { color:#9eacbd; font-size:11px; font-weight:500; white-space:nowrap; margin-left:4px; }
+.connection-capabilities { max-height:85vh; overflow:auto; }
+.connection-capabilities header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.connection-capabilities header h3 { margin:0; }
+.capability-list { display:grid; gap:0; }
+.capability-list li { display:grid; grid-template-columns:minmax(135px,1fr) minmax(0,1.5fr); gap:12px; margin:0; padding:8px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }

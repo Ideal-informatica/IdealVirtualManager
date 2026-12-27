@@ -1,11 +1,12 @@
 import { useMemo, useState, type MouseEvent } from 'react';
-import { CAPABILITY_NAMES, PLATFORM_LABELS } from '@ivm/core';
+import { PLATFORM_LABELS } from '@ivm/core';
 import type { ConnectionInventoryDTO, InventoryDTO, VmDTO } from '@ivm/shared';
 import { Empty, StatusBadge } from '../components';
-import { CAPABILITY_LABELS, KIND_LABELS, POWER_LABELS, capabilityText } from '../labels';
+import { KIND_LABELS, POWER_LABELS } from '../labels';
 import type { VmActions } from '../vmActions';
 import { compareVmNames } from '../vm-order';
 import { DatastoreCatalog } from './DatastoreCatalog';
+import { EsxiLocalImport } from './EsxiLocalImport';
 
 interface Props {
   data: InventoryDTO | null;
@@ -15,10 +16,11 @@ interface Props {
   onOpenVm: (connectionId: string, vmId: string) => void;
   serverTab?: 'vms'|'datastores';
   onServerTab?: (tab:'vms'|'datastores')=>void;
+  onChanged?: () => Promise<void> | void;
   onContext: (e: MouseEvent, entry: ConnectionInventoryDTO, vm: VmDTO) => void;
 }
 
-export function InventoryView({ data, connectionId, actions, onOpenVm, onContext, serverTab='vms', onServerTab }: Props) {
+export function InventoryView({ data, connectionId, actions, onOpenVm, onContext, serverTab='vms', onServerTab, onChanged }: Props) {
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   const entries = useMemo(() => (data?.connections ?? []).filter((c) => !connectionId || c.connection.id === connectionId), [data, connectionId]);
@@ -32,12 +34,13 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
 
   return (
     <section>
-      <h2>{server ? server.name : 'Inventário'}</h2>
-      {server && (
-        <p className="muted">
-          {PLATFORM_LABELS[server.platform]} · {server.host}:{server.port} · <StatusBadge status={server.status} /> · {rows.length} máquina(s) virtual(is)
-        </p>
-      )}
+      <header className="inventory-header">
+        <div>
+          <h2>{server ? server.name : 'Inventário'}</h2>
+          {server && <p className="muted">{PLATFORM_LABELS[server.platform]} · {server.host}:{server.port} · <StatusBadge status={server.status} /> · {entries[0]!.hosts.reduce((n,h)=>n+h.vms.length,0)} máquina(s) virtual(is)</p>}
+        </div>
+        {server?.platform === 'esxi' && !entries[0]!.simulated && <EsxiLocalImport key={server.id} connection={server} onChanged={onChanged ?? (()=>undefined)}/>}
+      </header>
       {server?.platform==='esxi'&&<nav className="tabs" aria-label="Recursos do servidor ESXi">
         <button className={serverTab==='vms'?'active':''} aria-pressed={serverTab==='vms'} onClick={()=>onServerTab?.('vms')}>Máquinas virtuais</button>
         <button className={serverTab==='datastores'?'active':''} aria-pressed={serverTab==='datastores'} onClick={()=>onServerTab?.('datastores')}>Datastores</button>
@@ -61,19 +64,6 @@ export function InventoryView({ data, connectionId, actions, onOpenVm, onContext
       </table>
       <p className="muted">Dica: clique no nome para abrir a VM ou use o botão direito do mouse para ver todas as ações.</p>
 
-      <h3>Capacidades por conexão</h3>
-      <p className="muted">Ações só aparecem quando existem de verdade e a conexão permite escrita.</p>
-      {entries.map(({ connection, capabilities, error }) => (
-        <details key={connection.id} className="caps">
-          <summary>{connection.name} <StatusBadge status={connection.status} /></summary>
-          {error && <p role="alert" className="error-text">{error}</p>}
-          {capabilities && (
-            <ul className="plain">
-              {CAPABILITY_NAMES.map((n) => <li key={n}><strong>{CAPABILITY_LABELS[n]}:</strong> {capabilityText(capabilities[n])}</li>)}
-            </ul>
-          )}
-        </details>
-      ))}
       </>}
     </section>
   );

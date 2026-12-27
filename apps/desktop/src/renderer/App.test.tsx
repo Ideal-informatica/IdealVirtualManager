@@ -1,3 +1,4 @@
+import { APP_TITLE, APP_VERSION } from '../app-version';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -185,6 +186,8 @@ describe('App', () => {
       render(<App />);
       const bar = screen.getByRole('banner');
       expect(within(bar).getByText('Ideal Virtual Manager')).toBeTruthy();
+      expect(within(bar).getByText('v'+APP_VERSION)).toBeTruthy();
+      expect(document.title).toBe(APP_TITLE);
       const top = within(bar).getByRole('navigation', { name: 'Seções' });
       expect(within(top).getAllByRole('button').map((b) => b.textContent)).toEqual(['Virtualização', '▣ Servidores', '⌨ Terminal SSH', '▤ Gerenciador SFTP', 'Sobre']);
       await user.click(within(top).getByRole('button', { name: 'Servidores' }));
@@ -827,6 +830,39 @@ describe('App', () => {
       expect(api.openEsxiDatastoreWindow).toHaveBeenCalledWith({connectionId:'c1',datastoreId:'c1:ds2'});
       await user.click(screen.getByRole('button',{name:'Máquinas virtuais'}));
       expect(await within(await screen.findByRole('table')).findByRole('button',{name:'VM 1'})).toBeTruthy();
+    });
+    it('importa OVA pelo cabeçalho ESXi e consulta capacidades na lista de conexões',async()=>{
+      const sample=inv(true,'off');
+      const entry=sample.connections[0]!;
+      entry.connection={...entry.connection,readOnly:false,tlsStatus:'trusted',status:'connected'};
+      const stores=[{id:'c1:ds1',name:'Storage 1',capacity:1000,freeSpace:800,accessible:true},
+        {id:'c1:ds2',name:'Storage 2',capacity:1000,freeSpace:400,accessible:true}];
+      const api=mockApi({listConnections:vi.fn(async()=>okR([entry.connection])),getInventory:vi.fn(async()=>okR(sample)),
+        esxiDatastore:vi.fn(async req=>okR(req.action==='selectLocal'?{name:'appliance.ova',format:'ova' as const,origin:'local' as const,token:'token',networks:['net']}:
+          req.action==='stores'?stores:req.action==='networks'?[{id:'c1:net1',name:'Rede VM',connectionId:'c1'}]:
+          req.action==='deploy'?{message:'VM importada',warnings:[]}:null)),
+        openEsxiDatastoreWindow:vi.fn(async()=>okR(null))});
+      const user=userEvent.setup();render(<App/>);
+      const tree=await screen.findByLabelText('Árvore de inventário');
+      await user.click(within(tree).getByRole('button',{name:/^ESXi Lab/}));
+      expect(screen.queryByText('Capacidades por conexão')).toBeNull();
+      const header=screen.getByRole('heading',{name:'ESXi Lab'}).closest('header')!;
+      await user.click(within(header).getByRole('button',{name:'Importar OVA'}));
+      const dlg=await screen.findByRole('dialog',{name:'Importar OVA'});
+      expect((within(dlg).getByRole('button',{name:'Importar'}) as HTMLButtonElement).disabled).toBe(true);
+      await user.selectOptions(within(dlg).getByLabelText('Datastore de destino'),'c1:ds2');
+      const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+      try {
+        await user.click(within(dlg).getByRole('button',{name:'Importar'}));
+        await waitFor(()=>expect(api.esxiDatastore).toHaveBeenCalledWith({action:'deploy',connectionId:'c1',token:'token',confirmed:true,options:{name:'appliance',datastoreId:'c1:ds2',provisioning:'thin',networks:[{source:'net',networkId:'c1:net1'}]}}));
+        expect(await screen.findByText('VM importada')).toBeTruthy();
+        await user.click(within(screen.getByRole('dialog',{name:'Resultado da importação'})).getByRole('button',{name:'Fechar',exact:true}));
+      } finally{confirm.mockRestore();}
+      expect(api.openEsxiDatastoreWindow).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button',{name:'Conexões'}));
+      await user.click(screen.getByRole('button',{name:'Capacidades de ESXi Lab'}));
+      const caps=screen.getByRole('dialog',{name:'Capacidades · ESXi Lab'});
+      expect(within(caps).getAllByText('Disponível').length).toBeGreaterThan(0);
     });
     it('clicar na VM da árvore abre a página da VM', async () => {
       const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'off'))) });

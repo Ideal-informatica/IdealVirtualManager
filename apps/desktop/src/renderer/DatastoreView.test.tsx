@@ -2,10 +2,11 @@ import { cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react'
 import { afterEach,expect,it,vi } from 'vitest';
 import type { ConnectionDTO, EsxiDatastoreRequest, EsxiDatastoreResponse, IpcResult } from '@ivm/shared';
 import { DatastoreView } from './views/DatastoreView';
+import { EsxiLocalImport } from './views/EsxiLocalImport';
 const old=window.ivm;
 afterEach(()=>{cleanup();vi.restoreAllMocks();window.ivm=old;});
 const host:ConnectionDTO={id:'c1',name:'ESXi',platform:'esxi',host:'192.168.1.2',port:443,username:'root',readOnly:false,enabled:true,tlsStatus:'trusted',hasSecret:true,status:'connected',createdAt:'',updatedAt:''};
-function setup(connection=host){
+function setup(connection=host, local=false){
   const api=vi.fn(async(req:EsxiDatastoreRequest):Promise<IpcResult<EsxiDatastoreResponse>>=>{
     let data:EsxiDatastoreResponse=null;
     if(req.action==='stores')data=[{id:'c1:ds',name:'storage',capacity:1000,freeSpace:800,accessible:true}];
@@ -18,7 +19,9 @@ function setup(connection=host){
   });
   window.ivm={...old,esxiDatastore:api};
   const datastore={id:"c1:ds",name:"storage",capacity:1000,freeSpace:800,accessible:true};
-  render(<DatastoreView context={{connection,datastore,stores:[datastore]}}/>);
+  const onChanged=vi.fn();
+  if(local)render(<EsxiLocalImport connection={connection} onChanged={onChanged}/>);
+  else render(<DatastoreView context={{connection,datastore,stores:[datastore]}}/>);
   return api;
 }
 it('navega por teclado e implanta OVA remoto com confirmação e rede de destino',async()=>{
@@ -36,15 +39,21 @@ it('navega por teclado e implanta OVA remoto com confirmação e rede de destino
   expect(await screen.findByText('Máquina criada')).toBeTruthy();
 });
 it('implanta VMX vindo do seletor de arquivos, usando apenas token da origem',async()=>{
-  const api=setup();await screen.findByText('backup');
-  fireEvent.click(screen.getByRole('button',{name:'Implantar do computador'}));
-  await screen.findByRole('dialog',{name:'Implantar máquina virtual'});
+  const api=setup(host,true);
+  fireEvent.click(screen.getByRole('button',{name:'Importar OVA'}));
+  await screen.findByRole('dialog',{name:'Importar backup VMX'});
   vi.spyOn(window,'confirm').mockReturnValue(true);
-  fireEvent.click(screen.getByRole('button',{name:'Implantar'}));
+  fireEvent.click(screen.getByRole('button',{name:'Importar'}));
   await waitFor(()=>expect(api).toHaveBeenCalledWith(expect.objectContaining({action:'deploy',token:'local',options:expect.objectContaining({name:'saved'})})));
 });
 it('mantém as operações de escrita desabilitadas em uma conexão somente leitura',async()=>{
   setup({...host,readOnly:true});await screen.findByText('backup');
-  expect((screen.getByRole('button',{name:'Implantar do computador'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button',{name:'Implantar do computador'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Importar OVA'})).toBeNull();
   expect((screen.getByRole('button',{name:'＋ Pasta'}) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('bloqueia importações locais em conexões somente leitura',()=>{
+  setup({...host,readOnly:true},true);
+  expect((screen.getByRole('button',{name:'Importar OVA'}) as HTMLButtonElement).disabled).toBe(true);
 });

@@ -1,3 +1,4 @@
+import { APP_TITLE } from '../app-version';
 import { registerFileIcons } from './file-icons';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
@@ -45,11 +46,12 @@ function createWindow(dataDir: string): BrowserWindow {
     minWidth: Math.min(960, restored.width), minHeight: Math.min(600, restored.height),
     show: false, backgroundColor: '#ffffff',
     ...(iconPath ? { icon: iconPath } : {}),
-    title: 'Ideal Virtual Manager',
+    title: APP_TITLE,
     webPreferences: buildWebPreferences(join(__dirname, '../preload/index.js')),
   });
 
   track(win);
+  win.on('page-title-updated', event => { event.preventDefault(); });
   if (restored.isMaximized) win.maximize();
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -102,7 +104,7 @@ async function main(): Promise<void> {
   win.on('closed', () => { dockerFiles.destroy(); esxiDatastoreWindows.destroy(); });
   win.on('close', event => { if (!esxiDatastoreWindows.closeBeforeExit() || !editor.closeBeforeExit() || !dockerFiles.closeBeforeExit()) event.preventDefault(); });
   const extras = { hub, ssh, sshHub, sftpHub, editor, dockerFiles, esxiDatastoreWindows, dialogs: {
-    chooseVmPackage: () => dialog.showOpenDialog({ title: 'Selecionar máquina virtual de backup', properties: ['openFile'], filters: [{name:'Máquinas VMware',extensions:['vmx','ovf','ova']}] }),
+    chooseVmPackage: () => dialog.showOpenDialog(win, { title: 'Importar OVA, OVF ou VMX', properties: ['openFile'], filters: [{name:'Appliances OVA / OVF e backups VMX',extensions:['ova','ovf','vmx']}] }),
     chooseUploadFiles: () => dialog.showOpenDialog({ title: 'Selecionar arquivos para enviar', properties: ['openFile', 'multiSelections'] }),
     chooseDownloadPath: async (defaultName: string) => { const result = await dialog.showSaveDialog({ title: 'Salvar arquivo remoto', defaultPath: defaultName }); return { canceled: result.canceled, filePath: result.filePath }; },
     chooseDownloadDirectory: () => dialog.showOpenDialog({ title: 'Selecionar pasta para os downloads', properties: ['openDirectory', 'createDirectory'] }),

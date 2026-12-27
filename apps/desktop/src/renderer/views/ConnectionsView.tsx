@@ -1,17 +1,19 @@
 import { useState, type FormEvent } from 'react';
-import { DEFAULT_PORTS, PLATFORMS, PLATFORM_LABELS, type PlatformType } from '@ivm/core';
-import type { CertificateProbeDTO, ConnectionDTO } from '@ivm/shared';
+import { CAPABILITY_NAMES, DEFAULT_PORTS, PLATFORMS, PLATFORM_LABELS, type PlatformType } from '@ivm/core';
+import type { CertificateProbeDTO, ConnectionDTO, InventoryDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog, Empty, StatusBadge } from '../components';
+import { CAPABILITY_LABELS, capabilityText } from '../labels';
 
 interface Props {
   onDocker: () => void;
   connections: ConnectionDTO[];
+  inventory: InventoryDTO | null;
   onChanged: () => Promise<void> | void;
   onError: (message: string | null) => void;
 }
 
-export function ConnectionsView({ onDocker, connections, onChanged, onError }: Props) {
+export function ConnectionsView({ onDocker, connections, inventory, onChanged, onError }: Props) {
   const [name, setName] = useState('');
   const [platform, setPlatform] = useState<PlatformType>('esxi');
   const [host, setHost] = useState('');
@@ -23,6 +25,9 @@ export function ConnectionsView({ onDocker, connections, onChanged, onError }: P
   const [busy, setBusy] = useState(false);
   const [toDelete, setToDelete] = useState<ConnectionDTO | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [capabilityId, setCapabilityId] = useState<string | null>(null);
+  const capConnection = connections.find(c=>c.id===capabilityId);
+  const capEntry = inventory?.connections.find(c=>c.connection.id===capabilityId);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); onError(null);
@@ -73,7 +78,7 @@ export function ConnectionsView({ onDocker, connections, onChanged, onError }: P
 
       {connections.length === 0 ? <Empty title="Nenhuma conexão cadastrada" /> : (
         <table>
-          <thead><tr><th>Nome</th><th>Plataforma</th><th>Endereço / usuário</th><th>Modo</th><th>Certificado</th><th>Estado</th><th>Ações</th></tr></thead>
+          <thead><tr><th>Nome</th><th>Plataforma</th><th>Endereço / usuário</th><th>Modo</th><th>Certificado</th><th>Estado</th><th>Recursos</th><th>Ações</th></tr></thead>
           <tbody>
             {connections.map((c) => (
               <tr key={c.id}>
@@ -81,6 +86,7 @@ export function ConnectionsView({ onDocker, connections, onChanged, onError }: P
                 <td>{c.readOnly ? 'Somente leitura' : 'Leitura e escrita'}</td>
                 <td>{c.tlsStatus === 'trusted' ? 'Confirmado' : 'Pendente'} <button disabled={busy} onClick={() => verify(c)}>{c.tlsStatus === 'trusted' ? 'Rever' : 'Verificar certificado'}</button></td>
                 <td><StatusBadge status={c.status} />{!c.enabled && ' (desativada)'}</td>
+                <td><button aria-label={'Capacidades de '+c.name} onClick={()=>setCapabilityId(c.id)}>Capacidades</button></td>
                 <td className="row-actions">
                   <button disabled={busy || !c.enabled} onClick={() => test(c)}>Testar</button>
                   <button disabled={busy} onClick={() => void run(async () => { await unwrap(window.ivm.updateConnection({ id: c.id, enabled: !c.enabled })); })}>
@@ -94,6 +100,17 @@ export function ConnectionsView({ onDocker, connections, onChanged, onError }: P
         </table>
       )}
 
+      {capConnection && (
+        <div className="overlay"><section className="dialog wide connection-capabilities" role="dialog" aria-modal="true" aria-labelledby="capability-title">
+          <header><h3 id="capability-title">Capacidades · {capConnection.name}</h3><button aria-label="Fechar capacidades" onClick={()=>setCapabilityId(null)}>×</button></header>
+          <p className="muted">{PLATFORM_LABELS[capConnection.platform]} · {capConnection.host}:{capConnection.port} · <StatusBadge status={capConnection.status}/></p>
+          <p>{capConnection.readOnly ? 'Conexão somente leitura.' : 'Conexão com leitura e escrita.'}</p>
+          {capEntry?.error && <p role="alert" className="error-text">{capEntry.error}</p>}
+          {capEntry?.capabilities ? <ul className="plain capability-list">{CAPABILITY_NAMES.map(n=><li key={n}><strong>{CAPABILITY_LABELS[n]}</strong><span>{capabilityText(capEntry.capabilities![n])}</span></li>)}</ul> :
+            <p className="muted">Capacidades ainda não disponíveis. Teste a conexão e atualize o inventário.</p>}
+          <div className="actions"><button onClick={()=>setCapabilityId(null)}>Fechar</button></div>
+        </section></div>
+      )}
       {cert && (
         <div className="overlay">
           <div className="dialog wide" role="alertdialog" aria-labelledby="cert-title">
