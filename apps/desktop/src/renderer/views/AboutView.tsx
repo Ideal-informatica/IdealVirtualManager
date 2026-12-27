@@ -1,4 +1,4 @@
-import appPackage from '../../../package.json';
+import { APP_VERSION } from '../../app-version';
 import brandIconUrl from '../../../../../build/icon.ico?url';
 import { ABOUT_INFO } from '../about';
 
@@ -32,7 +32,7 @@ export function AboutView() {
           <h1 id="about-title">Sobre o Desenvolvedor</h1>
           <h2>{ABOUT_INFO.developer}</h2>
           <p className="about-role">{ABOUT_INFO.role}</p>
-          <span className="about-version">Ideal Virtual Manager · versão {appPackage.version}</span>
+          <span className="about-version">Ideal Virtual Manager · versão {APP_VERSION}</span>
         </div>
         <div className="about-circuit-art" aria-hidden="true">
           <svg viewBox="0 0 420 260" preserveAspectRatio="xMidYMid meet">
@@ -63,7 +63,7 @@ export function AboutView() {
         <div className="about-meta-grid">
           <div className="about-meta-card">
             <span>Versão instalada</span>
-            <strong>{appPackage.version}</strong>
+            <strong>{APP_VERSION}</strong>
           </div>
           <div className="about-meta-card">
             <span>Desenvolvedor</span>
@@ -111,7 +111,7 @@ export function AboutView() {
 
       <footer className="about-footer">
         <p>© {new Date().getFullYear()} {ABOUT_INFO.brand}. Todos os direitos reservados.</p>
-        <p>Ideal Virtual Manager · v{appPackage.version}</p>
+        <p>Ideal Virtual Manager · v{APP_VERSION}</p>
       </footer>
     </section>
   );

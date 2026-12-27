@@ -47,6 +47,7 @@ it('mantém uma janela nativa por datastore, restringe IPC, evita fechar em tran
   expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{...b,action:'browse'})).toBe(false);
   expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'other',action:'stores'})).toBe(false);
   expect(manager.allows(first.webContents,IPC_CHANNELS.vmPower,{})).toBe(false);
+  expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'c1',action:'selectLocal'})).toBe(false);
   expect(manager.allows(first.webContents,IPC_CHANNELS.esxiDatastore,{connectionId:'c1',action:'deploy',options:{datastoreId:'other:ds'}})).toBe(false);
   await expect(manager.run(first.webContents,{...b,action:'upload'},async()=>null)).rejects.toThrow();
   let done!:()=>void;
@@ -59,4 +60,14 @@ it('mantém uma janela nativa por datastore, restringe IPC, evita fechar em tran
   expect(manager.closeBeforeExit()).toBe(true);
   expect(first.isDestroyed()&&second.isDestroyed()).toBe(true);
   expect(manager.isOwner(first.webContents)).toBe(false);
+});
+
+it('impede encerrar o aplicativo durante uma importação iniciada pelo cabeçalho ESXi',async()=>{
+  const main={webContents:{send:vi.fn()},isDestroyed:()=>false,isMinimized:()=>false,isVisible:()=>true,focus:vi.fn()};
+  const manager=new EsxiDatastoreWindows({} as never,main as never,'/tmp');
+  let done!:()=>void;
+  const pending=manager.run(main.webContents,{connectionId:'c1',action:'deploy'},()=>new Promise<void>(r=>{done=r;}));
+  expect(manager.closeBeforeExit()).toBe(false);
+  done();await pending;
+  expect(manager.closeBeforeExit()).toBe(true);
 });

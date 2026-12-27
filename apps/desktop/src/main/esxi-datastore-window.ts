@@ -10,11 +10,12 @@ import { buildWebPreferences } from './window-options';
 interface OwnedWindow { win: BrowserWindow; context: EsxiDatastoreWindowContext; active: number }
 const fileActions=new Set(['browse','mkdir','upload','download','inspectRemote']);
 const guardedActions=new Set(['mkdir','upload','download','inspectRemote','selectLocal','deploy']);
-const hostActions=new Set(['stores','networks','selectLocal','deploy']);
+const hostActions=new Set(['stores','networks','deploy']);
 
 /** One native window per connection/datastore. Renderer access is bound to that pair. */
 export class EsxiDatastoreWindows {
   private readonly windows=new Map<string,OwnedWindow>();
+  private mainActive=0;
   constructor(private readonly service:Pick<IvmService,'listConnections'|'esxiDatastore'>,private readonly main:BrowserWindow,
     private readonly dataDir:string,private readonly devUrl?:string){}
 
@@ -41,7 +42,13 @@ export class EsxiDatastoreWindows {
   async run<T>(sender:SenderLike,payload:unknown,operation:()=>Promise<T>):Promise<T>{
     const owned=this.owner(sender);
     const action=(payload as {action?:string}|null)?.action;
-    if(!owned)return operation(); // main renderer uses the catalog
+    if(!owned){
+      // Local imports belong to the main renderer. Keep the application open until
+      // the native selection or deployment completes (including the NFC upload).
+      if(sender!==this.main.webContents||!guardedActions.has(action??''))return operation();
+      this.mainActive++;
+      try{return await operation();}finally{this.mainActive--;}
+    }
     if(!this.allows(sender,IPC_CHANNELS.esxiDatastore,payload))throw new ValidationError('Operação fora do datastore desta janela.');
     const guarded=guardedActions.has(action??'');
     if(guarded)owned.active++;
@@ -100,6 +107,7 @@ export class EsxiDatastoreWindows {
     return null;
   }
   closeBeforeExit(){
+    if(this.mainActive&&!this.main.isDestroyed()){this.warnBusy(this.main);return false;}
     const active=[...this.windows.values()].find(w=>w.active&&!w.win.isDestroyed());
     if(active){this.warnBusy(active.win);return false;}
     for(const {win} of [...this.windows.values()])if(!win.isDestroyed())win.close();

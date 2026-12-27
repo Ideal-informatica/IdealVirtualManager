@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DatastoreEntry, EsxiDatastore, EsxiDeploymentResult, Network } from '@ivm/core';
+import type { DatastoreEntry, EsxiDatastore, EsxiDeploymentOptions, EsxiDeploymentResult, Network } from '@ivm/core';
 import type { EsxiDatastoreWindowContext, EsxiDatastoreProgress, EsxiDatastoreRequest, EsxiPackageSelection } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { focusItem, listIndex } from '../keyboard-navigation';
 import { SftpFileIcon } from './SftpFileIcon';
 import './datastore.css';
+import { EsxiDeploymentDialog } from './EsxiDeploymentDialog';
 
 const bytes=(n:number|null)=>n===null?'—':n<1024?n+' B':n<1024**2?(n/1024).toFixed(1)+' KB':n<1024**3?(n/1024**2).toFixed(1)+' MB':(n/1024**3).toFixed(2)+' GB';
 const parent=(p:string)=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'';
@@ -31,11 +32,7 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
   const [revision,reload]=useState(0);
   const [newFolder,setNewFolder]=useState<string|null>(null);
   const [source,setSource]=useState<EsxiPackageSelection>();
-  const [name,setName]=useState('');
-  const [destination,setDestination]=useState('');
-  const [provisioning,setProvisioning]=useState<'thin'|'thick'>('thin');
   const [networks,setNetworks]=useState<Network[]>([]);
-  const [mapping,setMapping]=useState<Record<string,string>>({});
   const [menu,setMenu]=useState<{file:DatastoreEntry;x:number;y:number}>();
   const store=stores.find(s=>s.id===storeId&&s.accessible);
   const writable=!!store&&!server.readOnly&&server.tlsStatus==='trusted';
@@ -56,14 +53,13 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
     if(operation.current)return;operation.current=true;setBusy(true);setError('');setProgress(undefined);setResult(undefined);setMenu(undefined);
     try{await task();}catch(e){setError(errorMessage(e));}finally{operation.current=false;setBusy(false);setProgress(undefined);}
   }
-  async function prepare(file?:DatastoreEntry){
+  async function prepare(file:DatastoreEntry){
     if(!writable||locked)return;
     void run(async()=>{
-      const info=await request<EsxiPackageSelection|null>(file?{action:'inspectRemote',connectionId:serverId,datastoreId:storeId,path:file.path}:{action:'selectLocal',connectionId:serverId});
+      const info=await request<EsxiPackageSelection|null>({action:'inspectRemote',connectionId:serverId,datastoreId:storeId,path:file.path});
       if(!info)return;
       const list=info.networks.length?await request<Network[]>({action:'networks',connectionId:serverId}):[];
-      setNetworks(list);setMapping(Object.fromEntries(info.networks.map(n=>[n,list.find(l=>l.name===n)?.id??(list.length===1?list[0]!.id:'')])));
-      setName(info.name.replace(/\.(?:vmx|ovf|ova)$/i,''));setDestination(storeId||stores.find(s=>s.accessible)?.id||'');setProvisioning('thin');setSource(info);
+      setNetworks(list);setSource(info);
     });
   }
   function download(file:DatastoreEntry){
@@ -79,18 +75,12 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
     if(file.kind==='directory')jump(file.path);
     else if(isPackage(file)&&writable)void prepare(file);
   }
-  const remoteVmx=source?.origin==='datastore'&&source.format==='vmx';
-  const ready=!!source&&!!name.trim()&&(remoteVmx||!!destination)&&source.networks.every(n=>!!mapping[n]);
-  function deploy(){
-    if(!ready||!source||!writable||locked)return;
+  function deploy(options:EsxiDeploymentOptions){
+    if(!source||!writable||locked)return;
     const info=source;
-    if(!window.confirm('Implantar '+name+' em '+server?.name+'?\n'+(remoteVmx?'Registrar o VMX na pasta atual, sem copiar os arquivos.':info.format==='vmx'?'Enviar a pasta de backup e registrar a VM.':'Importar o appliance no datastore de destino.')+'\nA máquina permanecerá desligada.'))return;
     void run(async()=>{
-      // Selection token is single-use. Do not offer repeat with an old token if a task failed.
       setSource(undefined);
-      const response=await request<EsxiDeploymentResult>({action:'deploy',connectionId:serverId,token:info.token,confirmed:true,options:{
-        name:name.trim(),datastoreId:remoteVmx?info.datastoreId!:destination,provisioning,networks:info.networks.map(n=>({source:n,networkId:mapping[n]!}))
-      }});
+      const response=await request<EsxiDeploymentResult>({action:'deploy',connectionId:serverId,token:info.token,confirmed:true,options});
       setResult(response);reload(n=>n+1);
     });
   }
@@ -108,7 +98,6 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
       <div className="ds-title"><h2>{context.datastore.name}</h2><small>{server.name} · {server.host}</small></div>
       <div className="ds-capacity"><small>{bytes(store?.freeSpace??null)} livres / {bytes(store?.capacity??null)}</small>
         {store&&store.capacity!==null&&store.capacity>0&&store.freeSpace!==null&&<progress max={store.capacity} value={Math.max(0,store.capacity-store.freeSpace)}/>}</div>
-      <button disabled={locked||!store||!writable} className="primary" onClick={()=>void prepare()}>Implantar do computador</button>
       <button disabled={locked||server.tlsStatus!=='trusted'} onClick={refreshStores} title="Atualizar datastore">↻ Atualizar</button>
     </header>
     {!store&&<p role="alert">Armazenamento inacessível. Atualize para verificar a disponibilidade.</p>}
@@ -155,16 +144,7 @@ export function DatastoreView({context}:{context:EsxiDatastoreWindowContext}) {
       {menu.file.kind==='directory'?<button role="menuitem" onClick={()=>open(menu.file)}>Abrir pasta</button>:<button role="menuitem" onClick={()=>download(menu.file)}>Baixar arquivo</button>}
       {isPackage(menu.file)&&writable&&<button role="menuitem" onClick={()=>void prepare(menu.file)}>Implantar máquina</button>}
       <button role="menuitem" onClick={()=>setMenu(undefined)}>Fechar</button></div></div>}
-    {source&&<div className="ds-overlay"><section role="dialog" aria-modal="true" aria-label="Implantar máquina virtual" className="ds-deploy">
-      <header><h3>Implantar máquina virtual</h3><button aria-label="Fechar implantação" onClick={()=>setSource(undefined)}>×</button></header>
-      <div className="ds-source"><strong>{source.name}</strong><small>{source.origin==='local'?'Computador local':source.path} · {source.format.toUpperCase()}</small></div>
-      <label>Nome da máquina<input autoFocus value={name} onChange={e=>setName(e.target.value)} maxLength={80}/></label>
-      {remoteVmx?<p>Registrar os arquivos onde estão, sem copiar ou substituir o backup.</p>:<label>Datastore de destino<select value={destination} onChange={e=>setDestination(e.target.value)}><option value="">Selecionar</option>{stores.filter(s=>s.accessible).map(s=><option key={s.id} value={s.id}>{s.name} ({bytes(s.freeSpace)} livres)</option>)}</select></label>}
-      {source.format==='vmx'&&source.origin==='local'&&<p className="warn">A pasta que contém o VMX e seus discos será copiada para uma nova pasta no datastore. Use um backup completo de uma VM desligada.</p>}
-      {source.format!=='vmx'&&<><label>Provisionamento de discos<select value={provisioning} onChange={e=>setProvisioning(e.target.value as 'thin'|'thick')}><option value="thin">Thin (dinâmico)</option><option value="thick">Thick (pré-alocado)</option></select></label>
-        {!!source.networks.length&&<fieldset><legend>Mapeamento de redes</legend>{source.networks.map(n=><label key={n}>{n}<select value={mapping[n]??''} onChange={e=>setMapping(m=>({...m,[n]:e.target.value}))}><option value="">Selecionar rede de destino</option>{networks.map(net=><option key={net.id} value={net.id}>{net.name}</option>)}</select></label>)}</fieldset>}
-        {source.format==='ova'&&source.origin==='datastore'&&<p className="warn">O OVA remoto será preparado temporariamente no computador. É necessário espaço local para o arquivo completo.</p>}</>}
-      <footer><button onClick={()=>setSource(undefined)}>Cancelar</button><button className="primary" disabled={!ready||locked} onClick={deploy}>Implantar</button></footer>
-    </section></div>}
+    {source&&<EsxiDeploymentDialog key={source.token} source={source} serverName={server.name} stores={stores} networks={networks}
+      preferredDestination={storeId} locked={locked||!writable} onCancel={()=>setSource(undefined)} onDeploy={deploy}/>}
   </section>;
 }
