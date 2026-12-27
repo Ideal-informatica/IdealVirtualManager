@@ -359,12 +359,15 @@ export class EsxiDatastoreBrowser {
       await this.client.call('HttpNfcLeaseProgress','HttpNfcLease',lease,'<percent>100</percent>');
       await this.client.call('HttpNfcLeaseComplete','HttpNfcLease',lease);complete=true;
       return {message:'Máquina importada, desligada. Revise a configuração antes de ligar.',warnings};
-    }finally{
+    }catch(error){
       if(heartbeat)clearInterval(heartbeat);await beat;
       if(!complete){
         try{await this.client.call('HttpNfcLeaseAbort','HttpNfcLease',lease);}
         catch{if(signal?.aborted)throw new ValidationError('Envio interrompido, mas o ESXi não confirmou o cancelamento da sessão NFC. Confira as tarefas e arquivos no servidor antes de repetir.');}
       }
+      throw error;
+    }finally{
+      if(heartbeat)clearInterval(heartbeat);await beat;
     }
   }
 }
