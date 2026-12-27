@@ -213,14 +213,21 @@ it('envia VMDK em blocos maiores por NFC, aborta o envio em andamento e preserva
   }finally{fake.nfcSize=4;await p.disconnect();}
 },60000);
 
-it('não inicia a sessão NFC se o nome da pasta já estiver ocupado',async()=>{
+it('respeita conflito de arquivo informado pelo ImportVApp sem enviar discos',async()=>{
   const path=join(temp,'conflict.ova');await writeFile(path,ova());
   const p=make();await p.connect();
   try{
-    const phases:string[]=[];const leases=fake.nfcLeaseIds.length;
-    await expect(p.datastores.deploy({kind:'local',path},options('backup'),e=>phases.push(e.phase))).rejects.toThrow(/Já existe uma pasta.*backup-2/);
-    expect(phases).toEqual(['Verificando destino','Verificando pasta de destino']);
+    const phases:string[]=[];const leases=fake.nfcLeaseIds.length,uploads=fake.nfcUploaded.length;
+    const original=Buffer.from(fake.datastoreFiles.get('backup/backup.vmx')!);
+    const before=fake.stats.methods.length;
+    await expect(p.datastores.deploy({kind:'local',path},options('backup'),e=>phases.push(e.phase))).rejects.toThrow(/Conflito confirmado pelo ESXi: já existe um arquivo/);
+    expect(phases).toContain('Validando especificação OVF no ESXi');
+    expect(phases).toContain('Solicitando sessão NFC ao ESXi');
+    expect(phases).not.toContain('Verificando pasta de destino');
+    expect(fake.stats.methods.slice(before)).toContain('ImportVApp');
     expect(fake.nfcLeaseIds).toHaveLength(leases);
+    expect(fake.nfcUploaded).toHaveLength(uploads);
+    expect(fake.datastoreFiles.get('backup/backup.vmx')).toEqual(original);
   }finally{await p.disconnect();}
 });
 it('reutiliza a referência HostSystem e apenas consulta as métricas leves',async()=>{
@@ -234,27 +241,49 @@ it('reutiliza a referência HostSystem e apenas consulta as métricas leves',asy
   }finally{await p.disconnect();}
 });
 
-it('importa OVA local sem executar pesquisa de toda a raiz do datastore',async()=>{
-  const path=join(temp,'direct-probe.ova');await writeFile(path,ova());
+it('importa OVA local mesmo sem navegador do datastore, GET de pastas ou pesquisa',async()=>{
+  const path=join(temp,'native-import.ova');await writeFile(path,ova());
   const p=make();await p.connect();
-  fake.rejectUnfilteredRootSearch=true;
+  fake.folderProbeUnsupported=true;fake.rejectDatastoreSearch=true;fake.omitDatastoreBrowser=true;
   try{
-    const before=fake.stats.methods.length;
+    const before=fake.stats.methods.length,requests=fake.stats.folderRequests;
     await p.datastores.deploy({kind:'local',path},options('DNS Server-1'),()=>undefined);
-    expect(fake.stats.methods.slice(before)).not.toContain('SearchDatastore_Task');
-  }finally{fake.rejectUnfilteredRootSearch=false;await p.disconnect();}
+    const methods=fake.stats.methods.slice(before);
+    expect(methods).not.toContain('SearchDatastore_Task');
+    expect(methods).toContain('CreateImportSpec');
+    expect(methods).toContain('ImportVApp');
+    expect(methods).toContain('HttpNfcLeaseComplete');
+    expect(fake.stats.folderRequests).toBe(requests);
+  }finally{fake.folderProbeUnsupported=false;fake.rejectDatastoreSearch=false;fake.omitDatastoreBrowser=false;await p.disconnect();}
 });
-it('usa pesquisa filtrada em hosts sem GET de pasta e recusa conflitos sem iniciar NFC',async()=>{
-  const path=join(temp,'fallback-probe.ova');await writeFile(path,ova());
+it('mostra conflitos nativos de nome no CreateImportSpec e ImportVApp sem obter lease',async()=>{
+  const path=join(temp,'duplicate.ova');await writeFile(path,ova());
   const p=make();await p.connect();
-  fake.folderProbeUnsupported=true;fake.rejectUnfilteredRootSearch=true;
   try{
-    const before=fake.stats.methods.length,leases=fake.nfcLeaseIds.length;
-    await expect(p.datastores.deploy({kind:'local',path},options('backup'),()=>undefined)).rejects.toThrow(/Já existe uma pasta/);
-    expect(fake.nfcLeaseIds.length).toBe(leases);
-    await p.datastores.deploy({kind:'local',path},options('Fallback VM'),()=>undefined);
-    expect(fake.stats.methods.slice(before)).toContain('SearchDatastore_Task');
-  }finally{fake.folderProbeUnsupported=false;fake.rejectUnfilteredRootSearch=false;await p.disconnect();}
+    const leases=fake.nfcLeaseIds.length,uploads=fake.nfcUploaded.length;
+    fake.nativeImportSpecFault=true;
+    const before=fake.stats.methods.length;
+    await expect(p.datastores.deploy({kind:'local',path},options('Duplicada pelo servidor'),()=>undefined)).rejects.toThrow(/Conflito confirmado pelo ESXi: já existe uma máquina/);
+    expect(fake.stats.methods.slice(before)).not.toContain('ImportVApp');
+    fake.nativeImportSpecFault=false;
+    await expect(p.datastores.deploy({kind:'local',path},options('lab-dc01'),()=>undefined)).rejects.toThrow(/Conflito confirmado pelo ESXi: já existe uma máquina/);
+    expect(fake.stats.methods.slice(before)).toContain('ImportVApp');
+    expect(fake.nfcLeaseIds).toHaveLength(leases);
+    expect(fake.nfcUploaded).toHaveLength(uploads);
+  }finally{fake.nativeImportSpecFault=false;await p.disconnect();}
+});
+it('não envia discos se a sessão NFC retornar FileAlreadyExists e tenta abortá-la',async()=>{
+  const path=join(temp,'native-lease-conflict.ova');await writeFile(path,ova());
+  const p=make();await p.connect();
+  fake.nativeImportLeaseFault=true;
+  try{
+    const before=fake.stats.methods.length,uploads=fake.nfcUploaded.length;
+    await expect(p.datastores.deploy({kind:'local',path},options('Conflito NFC'),()=>undefined)).rejects.toThrow(/Conflito confirmado pelo ESXi: já existe um arquivo.*conflict.vmx/);
+    const methods=fake.stats.methods.slice(before);
+    expect(methods).toContain('HttpNfcLeaseAbort');
+    expect(methods).not.toContain('HttpNfcLeaseComplete');
+    expect(fake.nfcUploaded).toHaveLength(uploads);
+  }finally{fake.nativeImportLeaseFault=false;await p.disconnect();}
 });
 it('consulta tarefas nativas de outro cliente com usuário, progresso e horários reais do TaskManager',async()=>{
   const other=new VimClient({host:fake.host,port:fake.port,pin:fake.fingerprint});

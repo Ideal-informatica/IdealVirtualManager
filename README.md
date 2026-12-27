@@ -1,10 +1,15 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.5  
+**Versão de desenvolvimento:** 0.7.6  
+
+### Novidades 0.7.6
+
+- OVA/OVF: o próprio ESXi valida o destino por `CreateImportSpec`, `ImportVApp` e pelo estado da sessão NFC; não há mais uma verificação paralela de pasta por HTTP ou busca de datastore. Erros reais de nome duplicado/arquivo existente são apresentados sem enviar discos.
+- A restauração VMX continua usando a criação nativa de diretório, sem sobrescrever backups. A importação OVA/OVF não apaga, renomeia nem envia arquivos diretamente a pastas preexistentes; usa exclusivamente a sessão de importação fornecida pelo ESXi.
 
 ### Novidades 0.7.5
 
-- OVA/OVF: consulta direta ao caminho no datastore, sem listar os metadados de toda a raiz. Em caso de incompatibilidade, consulta filtrada e limitada; não inicia importação quando a verificação não é conclusiva.
+- OVA/OVF: tentativa de otimização da consulta prévia de destino (substituída pela validação nativa em 0.7.6).
 - ESXi: painel inferior recolhível de tarefas nativas (TaskManager), sincronizado com operações de outros clientes, com estado, usuário, progresso e horários do próprio servidor.
 
 ### Novidades 0.7.4

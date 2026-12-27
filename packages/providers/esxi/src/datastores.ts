@@ -8,7 +8,7 @@ import { type Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { PermissionError, ProviderUnavailableError, TimeoutError, ValidationError, type DatastoreEntry,
   type DatastoreProgress, type EsxiDatastore, type EsxiDeploymentOptions, type EsxiDeploymentResult, type EsxiHostInfo, type EsxiHostMetrics, type EsxiServerTask, type EsxiServerTasks, type VmPackageInfo } from '@ivm/core';
-import type { VimClient } from './vim-client';
+import { nativeDestinationConflict, type VimClient } from './vim-client';
 import { asArray, esc, get, str, text, deepFind, isMoRef, isNfcLeaseRef } from './xml';
 import { childPath, datastorePath, descriptorFile, fileName, inspectVmxFolder, localMember, ovaIndex, ovfInfo, packageFormat,
   packageMember, parentPath, readDescriptor, regularFile, remoteOvaDescriptor, withoutIsoMedia, TRANSFER_BUFFER } from './vm-package';
@@ -131,13 +131,13 @@ export class EsxiDatastoreBrowser {
     });
     return {observedAt:new Date().toISOString(),tasks};
   }
-  private async store(id:string):Promise<Store>{
+  private async store(id:string,requireBrowser=true):Promise<Store>{
     const moid=this.unprefix(id);await this.direct();
-    const o=await this.client.getObject('Datastore',moid,['name','browser','summary.capacity','summary.freeSpace','summary.accessible']);
+    const o=await this.client.getObject('Datastore',moid,['name','summary.capacity','summary.freeSpace','summary.accessible',...(requireBrowser?['browser']:[])]);
     const store:Store|null=o&&o.id===moid?{id,moid,browser:text(o.props.browser)??'',name:text(o.props.name)??moid,
       capacity:number(o.props['summary.capacity']),freeSpace:number(o.props['summary.freeSpace']),accessible:text(o.props['summary.accessible'])==='true'}:null;
     if(!store||!store.accessible)throw new ValidationError('Datastore não encontrado ou inacessível.');
-    requireMoid(store.browser,'o explorador do datastore');
+    if(requireBrowser)requireMoid(store.browser,'o explorador do datastore');
     return store;
   }
   private qualified(store:Store,path:string){return '['+store.name+']'+(path?' '+path:'');}
@@ -262,14 +262,13 @@ export class EsxiDatastoreBrowser {
     if(format==='vmx'){
       if(source.kind==='datastore'){const store=await this.store(source.datastoreId);return this.register(store,datastorePath(source.path,false),name,progress,signal);}
       const store=await this.store(options.datastoreId);
-      progress({phase:'Verificando pasta de destino',item:name,transferred:0,total:null});
-      // MakeDirectory below is the atomic conflict check for a VMX restore.
       progress({phase:'Analisando backup VMX',item:name,transferred:0,total:null});
       const backup=await inspectVmxFolder(source.path);
       const total=backup.files.reduce((n,f)=>n+f.size,0);
       if(!Number.isSafeInteger(total)||store.freeSpace!==null&&total>store.freeSpace)throw new ValidationError('Espaço insuficiente para enviar a pasta da VM.');
       // MakeDirectory fails if the target exists. Do not upload into an existing backup or running VM.
       signal?.throwIfAborted();
+      progress({phase:'Criando pasta de destino no ESXi',item:name,transferred:0,total:null});
       await this.makeFolder(store,name);
       try {
         for(const dir of backup.directories){signal?.throwIfAborted();await this.makeFolder(store,name+'/'+dir);}
@@ -287,9 +286,10 @@ export class EsxiDatastoreBrowser {
         throw new ValidationError('Implantação não concluída. Verifique a pasta ['+store.name+'] '+name+' e as tarefas antes de repetir. '+(e instanceof Error?e.message:''));
       }
     }
-    const target=await this.store(options.datastoreId);
-    progress({phase:'Verificando pasta de destino',item:name,transferred:0,total:null});
-    await this.checkDestination(target,name,signal);
+    // OVA/OVF destinations are managed by CreateImportSpec/ImportVApp.
+    // No directory probes or datastore-browser permissions are required for a local package.
+    const target=await this.store(options.datastoreId,false);
+    signal?.throwIfAborted();
     progress({phase:'Analisando pacote '+format.toUpperCase(),item:name,transferred:0,total:null});
     let stage:string|undefined;
     try{
@@ -319,35 +319,6 @@ export class EsxiDatastoreBrowser {
       return await this.importOvf(target,xml,openFile,options,progress,signal);
     }finally{if(stage)await rm(stage,{recursive:true,force:true});}
   }
-  private async checkDestination(store:Store,name:string,signal?:AbortSignal){
-    signal?.throwIfAborted();
-    const conflict=()=>{throw new ValidationError('Já existe uma pasta ou arquivo no destino ['+store.name+'] '+name+'. Nenhum arquivo foi alterado. Escolha outro nome (por exemplo '+name.slice(0,76)+'-2).');};
-    const quick=AbortSignal.timeout(5000);
-    const probeSignal=signal?AbortSignal.any([signal,quick]):quick;
-    // GET the exact path and its directory form. Both must return 404 before
-    // treating it as absent; permission/redirect/timeout are not evidence.
-    const codes=await Promise.all([name,name+'/'].map(path=>this.client.probeDatastorePath(store.name,path,probeSignal).catch(()=>0)));
-    signal?.throwIfAborted();
-    if(codes.some(code=>code>=200&&code<300))conflict();
-    if(codes.every(code=>code===404))return;
-    // Compatibility fallback, matching only the requested name; no VMDK
-    // metadata or full-root scan. Never fail open if the server is slow.
-    const deadline=AbortSignal.timeout(8000);
-    const searchSignal=signal?AbortSignal.any([signal,deadline]):deadline;
-    let result:unknown;
-    try{
-      result=await this.task('SearchDatastore_Task','HostDatastoreBrowser',store.browser,
-        '<datastorePath>'+esc(this.qualified(store,''))+'</datastorePath><searchSpec><details><fileType>false</fileType><fileSize>false</fileSize><modification>false</modification><fileOwner>false</fileOwner></details><searchCaseInsensitive>true</searchCaseInsensitive><matchPattern>'+esc(name)+'</matchPattern></searchSpec>',searchSignal);
-    }catch(e){
-      signal?.throwIfAborted();
-      if(deadline.aborted||e instanceof TimeoutError)throw new TimeoutError('O ESXi não confirmou se a pasta de destino está livre. A importação não foi iniciada; verifique o datastore e tente novamente.');
-      throw e;
-    }
-    signal?.throwIfAborted();
-    if(!result||text(get(result,'folderPath'))===undefined)throw new ProviderUnavailableError('O ESXi não retornou um resultado válido para a verificação do destino.');
-    if(asArray(get(result,'file')).some(f=>str(f,'path')?.replace(/\/$/,'').toLowerCase()===name.toLowerCase()))conflict();
-
-  }
   private async importOvf(store:Store,xml:string,openFile:(path:string)=>Promise<{size:number|null;stream:Readable}>,options:EsxiDeploymentOptions,progress:Progress,signal?:AbortSignal):Promise<EsxiDeploymentResult>{
     signal?.throwIfAborted();
     const adjusted=options.ignoreIso?withoutIsoMedia(xml):{xml,removed:0};
@@ -367,7 +338,11 @@ export class EsxiDatastoreBrowser {
       '<ovfDescriptor>'+esc(adjusted.xml)+'</ovfDescriptor><resourcePool type="ResourcePool">'+esc(target.pool)+'</resourcePool><datastore type="Datastore">'+esc(store.moid)+'</datastore>'+
       '<cisp><locale></locale><deploymentOption></deploymentOption><entityName>'+esc(vmName(options.name))+'</entityName><hostSystem type="HostSystem">'+esc(target.host)+'</hostSystem>'+networkXml+'<diskProvisioning>'+options.provisioning+'</diskProvisioning></cisp>');
     const rv=get(result.result,'returnval');
-    const errors=asArray(get(rv,'error'));if(errors.length)throw new ValidationError('ESXi recusou o OVF: '+errors.map(e=>str(e,'localizedMessage')??'erro de compatibilidade').join('; '));
+    const errors=asArray(get(rv,'error'));
+    if(errors.length){
+      const message=errors.map(e=>str(e,'localizedMessage')??'erro de compatibilidade').join('; ');
+      throw nativeDestinationConflict(errors,message)??new ValidationError('ESXi recusou o OVF: '+redactString(message));
+    }
     const warnings=asArray(get(rv,'warning')).map(w=>str(w,'localizedMessage')??'Aviso de compatibilidade OVF.');
     if(adjusted.removed)warnings.push('Foram ignoradas '+adjusted.removed+' unidade(s) CD/DVD com mídia ISO; o arquivo de origem e os discos virtuais foram preservados.');
     // Preserve the typed import specification exactly as generated by the trusted ESXi; the generic XML parser loses namespaces.
@@ -405,6 +380,8 @@ export class EsxiDatastoreBrowser {
           const fault=obj?.props.error;
           const detail=text(deepFind(fault,'localizedMessage'))??state;
           const file=text(deepFind(fault,'file'));
+          const conflict=nativeDestinationConflict(fault,detail+(file?' · Arquivo: '+file:''));
+          if(conflict)throw conflict;
           const missing=/FileNotFound/i.test(detail)||JSON.stringify(fault??{}).includes('FileNotFound');
           throw new ProviderUnavailableError('ESXi não iniciou a importação: '+detail+(file?' · Arquivo: '+file:'')+
             (missing?' · Verifique o datastore de destino, mídias ISO vinculadas e tarefas anteriores. '+(options.ignoreIso?'A opção de ignorar ISO foi aplicada.':'Tente importar com a opção de ignorar mídias ISO.')+' Se persistir, consulte /var/log/hostd.log no ESXi.':''));

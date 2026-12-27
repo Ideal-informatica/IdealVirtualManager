@@ -18,7 +18,7 @@ export interface FakeEsxi {
   host: string; port: number; fingerprint: string; user: string; password: string;
   vms: Map<string, FakeVm>;
   datastoreFiles: Map<string, Buffer>; datastoreFolders: Set<string>; nfcUploaded: Buffer[]; nfcLeaseIds: string[];
-  stats: { requests: number; methods: string[]; mutations: string[]; logins: number; fileOps: string[] };
+  stats: { requests: number; methods: string[]; mutations: string[]; logins: number; fileOps: string[]; folderRequests: number };
   defaultDevices(name: string, id: string): string[];
   console: FakeConsole;
   expireSessions(): void;
@@ -27,6 +27,10 @@ export interface FakeEsxi {
   hangRequests: boolean;
   folderProbeUnsupported: boolean;
   rejectUnfilteredRootSearch: boolean;
+  rejectDatastoreSearch: boolean;
+  omitDatastoreBrowser: boolean;
+  nativeImportSpecFault: boolean;
+  nativeImportLeaseFault: boolean;
   nfcSize: number;
   close(): Promise<void>;
 }
@@ -76,7 +80,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const sessions = new Set<string>();
   const tasks = new Map<string, { polls: number; error: boolean; result?: string; method:string; target:string }>();
   let seq = 0;
-  const stats = { requests: 0, methods: [] as string[], mutations: [] as string[], logins: 0, fileOps: [] as string[] };
+  const stats = { requests: 0, methods: [] as string[], mutations: [] as string[], logins: 0, fileOps: [] as string[], folderRequests: 0 };
   const MUTATING = /^(?!Search).*Task$|^ShutdownGuest$|^RebootGuest$/;
 
   const snapTree = (vm: FakeVm, parent: string | null): string =>
@@ -126,7 +130,8 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
     } else if(type==='ComputeResource'){
       add('resourcePool','<val type="ResourcePool" xsi:type="ManagedObjectReference">ha-root-pool</val>');
     } else if(type==='HttpNfcLease'){
-      add('state',sval('string',importHasIso?'error':'ready'));
+      add('state',sval('string',importHasIso||server.nativeImportLeaseFault?'error':'ready'));
+      if(server.nativeImportLeaseFault)add('error','<val xsi:type="LocalizedMethodFault"><fault xsi:type="FileAlreadyExists"><file>[datastore1] conflict.vmx</file></fault><localizedMessage>File already exists</localizedMessage></val>');
       if(importHasIso)add('error','<val xsi:type="LocalizedMethodFault"><fault xsi:type="FileNotFound"><file>[old-datastore] missing.iso</file></fault><localizedMessage>A general system error occurred: vim.fault.FileNotFound</localizedMessage></val>');
       add('info','<val xsi:type="HttpNfcLeaseInfo"><deviceUrl><key>disk-1</key><importKey>disk-1</importKey><url>https://*:'+server.port+nfcPath+'</url></deviceUrl><leaseTimeout>60</leaseTimeout></val>');
     } else if (type === 'HostSystem') {
@@ -142,7 +147,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       add('summary.hardware.memorySize', sval('long', 32 * 1024 ** 3));
       add('summary.quickStats.overallCpuUsage', sval('int', 3600)); add('summary.quickStats.overallMemoryUsage', sval('int', 12288));
     } else if (type === 'Datastore') {
-      add('name', sval('string', 'datastore1')); add('browser', '<val type="HostDatastoreBrowser" xsi:type="ManagedObjectReference">browser-1</val>'); add('summary.accessible', sval('boolean', true));
+      add('name', sval('string', 'datastore1')); if(!server.omitDatastoreBrowser)add('browser', '<val type="HostDatastoreBrowser" xsi:type="ManagedObjectReference">browser-1</val>'); add('summary.accessible', sval('boolean', true));
       if(!server.omitDatastoreUncommitted)add('summary.uncommitted',sval('long',400*1024**3));
       add('summary.capacity', sval('long', 500 * 1024 ** 3)); add('summary.freeSpace', sval('long', 200 * 1024 ** 3));
     } else if (type === 'Network') {
@@ -176,6 +181,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       case 'RetrieveServiceContent':
         return { status: 200, xml: wrap(`<RetrieveServiceContentResponse xmlns="urn:vim25"><returnval><rootFolder type="Folder">ha-folder-root</rootFolder><propertyCollector type="PropertyCollector">ha-property-collector</propertyCollector><viewManager type="ViewManager">ViewManager</viewManager><about><name>VMware ESXi</name><fullName>VMware ESXi ${apiVersion}.0 build-4564106</fullName><vendor>VMware, Inc.</vendor><version>${apiVersion}.0</version><build>4564106</build><apiType>HostAgent</apiType><apiVersion>${apiVersion}</apiVersion></about><sessionManager type="SessionManager">ha-sessionmgr</sessionManager><taskManager type="TaskManager">ha-taskmgr</taskManager><fileManager type="FileManager">ha-filemanager</fileManager><ovfManager type="OvfManager">ha-ovfmanager</ovfManager></returnval></RetrieveServiceContentResponse>`) };
       case 'SearchDatastore_Task': {
+        if(server.rejectDatastoreSearch)return {status:500,xml:fault('Datastore search unavailable','InvalidRequest')};
         // Reproduz a validação SOAP do ESXi 6.5: todos os flags são exigidos em details.
         const details=argId(/<details>([\s\S]*?)<\/details>/);
         for(const flag of ['fileType','fileSize','modification','fileOwner']){
@@ -217,16 +223,22 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
         }
         if(!/^<locale(?:>[^<]*<\/locale>|\s*\/>)<deploymentOption(?:>[^<]*<\/deploymentOption>|\s*\/>)/.test(cisp))
           return {status:500,xml:fault('Invalid CommonParams order','InvalidRequest')};
-        return {status:200,xml:wrap('<CreateImportSpecResponse xmlns="urn:vim25"><returnval><importSpec xsi:type="VirtualMachineImportSpec"><configSpec><name>imported</name></configSpec></importSpec><fileItem><deviceId>disk-1</deviceId><path>disk.vmdk</path><size>'+server.nfcSize+'</size><create>false</create></fileItem></returnval></CreateImportSpecResponse>')};
+        if(server.nativeImportSpecFault)return {status:200,xml:wrap('<CreateImportSpecResponse xmlns="urn:vim25"><returnval><error><fault xsi:type="DuplicateName"><name>existing</name></fault><localizedMessage>Duplicate VM name</localizedMessage></error></returnval></CreateImportSpecResponse>')};
+        const entity=unesc(argId(/<entityName>([^<]*)<\/entityName>/));
+        return {status:200,xml:wrap('<CreateImportSpecResponse xmlns="urn:vim25"><returnval><importSpec xsi:type="VirtualMachineImportSpec"><configSpec><name>'+esc(entity)+'</name></configSpec></importSpec><fileItem><deviceId>disk-1</deviceId><path>disk.vmdk</path><size>'+server.nfcSize+'</size><create>false</create></fileItem></returnval></CreateImportSpecResponse>')};
       }
-      case 'ImportVApp':
+      case 'ImportVApp': {
         if(!body.includes('<spec xsi:type="VirtualMachineImportSpec"')||!body.includes('<host type="HostSystem">ha-host</host>'))return {status:500,xml:fault('Invalid import spec','InvalidArgument')};
+        const entity=unesc(argId(/<configSpec><name>([^<]*)<\/name>/));
+        if([...vms.values()].some(vm=>vm.name===entity))return {status:500,xml:fault('Duplicate VM name','DuplicateName')};
+        if(datastoreFiles.has(entity+'/'+entity+'.vmx'))return {status:500,xml:fault('VMX already exists','FileAlreadyExists')};
         // The standalone HostAgent uses a session-scoped MoRef of exactly 81 characters.
         activeLease='session['+randomUUID()+']'+randomUUID();
         nfcLeaseIds.push(activeLease);
         // Exercise both NFC endpoints; direct ESXi commonly uses /ha-nfc/.
         nfcPath=(nfcLeaseIds.length%2===1?'/ha-nfc/':'/nfc/')+randomUUID()+'/disk-1.vmdk';
         return {status:200,xml:wrap('<ImportVAppResponse xmlns="urn:vim25"><returnval type="HttpNfcLease">'+activeLease+'</returnval></ImportVAppResponse>')};
+      }
       case 'HttpNfcLeaseProgress':case 'HttpNfcLeaseComplete':case 'HttpNfcLeaseAbort':
         if(!activeLease||unesc(thisId)!==activeLease)return {status:500,xml:fault('Invalid lease reference','ManagedObjectNotFound')};
         if(method!=='HttpNfcLeaseProgress'){activeLease=null;nfcPath='';}
@@ -360,6 +372,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
           if(req.method!=='POST'||req.headers['content-type']!=='application/x-vnd.vmware-streamVmdk'){res.writeHead(400);res.end();return;}
           nfcUploaded.push(Buffer.concat(chunks));res.writeHead(200);res.end();return;
         }
+        stats.folderRequests++;
         const url=new URL(req.url,'https://localhost');
         const path=decodeURIComponent(url.pathname.slice('/folder/'.length));
         if(url.searchParams.get('dsName')!=='datastore1'||url.searchParams.get('dcPath')!=='ha-datacenter'){res.writeHead(400);res.end();return;}
@@ -397,7 +410,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const server: FakeEsxi = {
     host: '127.0.0.1', port: (httpServer.address() as AddressInfo).port,
     fingerprint: sha256Fingerprint(new X509Certificate(cert).raw), user, password, vms, datastoreFiles, datastoreFolders, nfcUploaded, nfcLeaseIds, stats, defaultDevices, console: consoleState,
-    expireSessions: () => sessions.clear(), failTasks: false, omitDatastoreUncommitted:false, hangRequests: false,folderProbeUnsupported:false,rejectUnfilteredRootSearch:false,nfcSize:4,
+    expireSessions: () => sessions.clear(), failTasks: false, omitDatastoreUncommitted:false, hangRequests: false,folderProbeUnsupported:false,rejectUnfilteredRootSearch:false,rejectDatastoreSearch:false,omitDatastoreBrowser:false,nativeImportSpecFault:false,nativeImportLeaseFault:false,nfcSize:4,
     close: () => new Promise((r) => { httpServer.closeAllConnections(); httpServer.close(() => r()); }),
   };
   return server;

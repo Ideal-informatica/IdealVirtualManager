@@ -29,12 +29,35 @@ const ENVELOPE_OPEN =
   'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><soapenv:Body>';
 const ENVELOPE_CLOSE = '</soapenv:Body></soapenv:Envelope>';
 
+/** Conflicts explicitly reported by the native SOAP fault or LocalizedMethodFault.
+ * Do not infer a conflict from a timeout, a folder name or an HTTP status. */
+export function nativeDestinationConflict(detail:unknown,message:string):ValidationError|undefined {
+  const kind=(value:unknown):'DuplicateName'|'FileAlreadyExists'|undefined=>{
+    if(Array.isArray(value)){
+      for(const item of value){const result=kind(item);if(result)return result;}
+    }else if(isObj(value)){
+      for(const [key,entry] of Object.entries(value)){
+        const match=(key==='@_type'||key==='@_xsi:type'?String(entry):key).match(/^(?:[\w.-]+:)?(DuplicateName|FileAlreadyExists)(?:Fault)?$/);
+        if(match)return match[1] as 'DuplicateName'|'FileAlreadyExists';
+        const nested=kind(entry);if(nested)return nested;
+      }
+    }
+    return undefined;
+  };
+  const conflict=kind(detail);
+  if(!conflict)return undefined;
+  const description=conflict==='DuplicateName'?'já existe uma máquina com o mesmo nome.':'já existe um arquivo no destino.';
+  return new ValidationError('Conflito confirmado pelo ESXi: '+description+' Revise o inventário/datastore ou selecione outro nome. '+redactString(message));
+}
+
 export function mapFault(faultstring: string, detail: unknown): Error {
   const kind = JSON.stringify(detail ?? {});
   const msg = redactString(faultstring || 'Falha desconhecida');
   if (/InvalidLogin/.test(kind)) return new AuthenticationError('Usuário ou senha inválidos no ESXi.');
   if (/NotAuthenticated/.test(kind)) return new SessionExpired(msg);
   if (/NoPermission/.test(kind)) return new PermissionError(`Permissão insuficiente no ESXi: ${msg}`);
+  const conflict=nativeDestinationConflict(detail,msg);
+  if(conflict)return conflict;
   if (/InvalidPowerState|InvalidState|InvalidArgument|TaskInProgress|InvalidName|AlreadyExists/.test(kind)) {
     return new ValidationError(`O ESXi recusou a operação: ${msg}`);
   }
@@ -228,25 +251,6 @@ export class VimClient {
   private folderUrl(datastore:string,path:string) {
     const encoded=path.split('/').map(encodeURIComponent).join('/');
     return '/folder/'+encoded+'?dcPath=ha-datacenter&dsName='+encodeURIComponent(datastore);
-  }
-  async probeDatastorePath(datastore:string,path:string,signal?:AbortSignal):Promise<number>{
-    signal?.throwIfAborted();
-    if(!this.cookie)throw new AuthenticationError('Sessão ESXi não autenticada.');
-    const socket=await connectPinned(this.o.host,this.o.port,this.o.pin,3500);
-    class ProbeAgent extends http.Agent { override createConnection(){return socket;} }
-    const agent=new ProbeAgent({keepAlive:true,maxSockets:1});
-    try{
-      signal?.throwIfAborted();
-      return await new Promise<number>((resolve,reject)=>{
-        const req=http.request({method:'GET',host:this.o.host,port:this.o.port,path:this.folderUrl(datastore,path),agent,signal,
-          headers:{Cookie:this.cookie!}},res=>{
-          // Only the status is needed; never download a disk or HTML directory listing.
-          const code=res.statusCode??0;resolve(code);res.destroy();
-        });
-        req.setTimeout(3500,()=>req.destroy(new TimeoutError('Consulta direta ao caminho sem resposta.')));
-        req.on('error',reject);req.end();
-      });
-    }finally{agent.destroy();socket.destroy();}
   }
   async readDatastoreFile(datastore:string,path:string,signal?:AbortSignal) {
     return this.fileRequest('GET',this.folderUrl(datastore,path),undefined,signal);
