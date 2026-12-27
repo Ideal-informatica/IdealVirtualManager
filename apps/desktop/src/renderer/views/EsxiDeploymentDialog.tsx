@@ -32,7 +32,6 @@ export function EsxiDeploymentDialog({ source, serverName, stores, networks, pre
   const ready = !!name.trim() && (remoteVmx ? !!source.datastoreId : accessible.some(s => s.id === destination)) && source.networks.every(n => networks.some(net => net.id === mapping[n]));
   function deploy() {
     if (!ready || locked) return;
-    if (!window.confirm('Implantar ' + name.trim() + ' em ' + serverName + '?\n' + (remoteVmx ? 'Registrar o VMX na pasta atual, sem copiar os arquivos.' : source.format === 'vmx' ? 'Enviar a pasta de backup e registrar a VM.' : 'Importar o appliance no datastore de destino.') + '\nA máquina permanecerá desligada.')) return;
     onDeploy({ name: name.trim(), datastoreId: remoteVmx ? source.datastoreId! : destination, provisioning, ...(source.format==='vmx'?{}:{ignoreIso}), networks: source.networks.map(n => ({ source:n, networkId:mapping[n]! })) });
   }
   return <div className="ds-overlay"><section role="dialog" aria-modal="true" aria-label={title} className="ds-deploy">
@@ -47,6 +46,7 @@ export function EsxiDeploymentDialog({ source, serverName, stores, networks, pre
       <small className="muted">Evita referências a ISOs indisponíveis. As unidades CD/DVD com ISO são omitidas da nova VM; o OVA/OVF e os discos VMDK originais não são alterados.</small>
       {!!source.networks.length && <fieldset><legend>Mapeamento de redes</legend>{source.networks.map(n => <label key={n}>{n}<select value={mapping[n] ?? ''} onChange={e => setMapping(m => ({ ...m, [n]:e.target.value }))} disabled={locked}><option value="">Selecionar rede de destino</option>{networks.map(net => <option key={net.id} value={net.id}>{net.name}</option>)}</select></label>)}</fieldset>}
       {source.format === 'ova' && !local && <p className="warn">O OVA remoto será preparado temporariamente no computador. É necessário espaço local para o arquivo completo.</p>}</>}
+    <small className="muted">A máquina permanecerá desligada após a implantação.</small>
     <footer><button onClick={onCancel}>Cancelar</button><button className="primary" disabled={!ready || locked} onClick={deploy}>{local ? 'Importar' : 'Implantar'}</button></footer>
   </section></div>;
 }

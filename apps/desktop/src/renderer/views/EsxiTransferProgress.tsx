@@ -17,14 +17,18 @@ export function EsxiTransferProgress({progress,fallback,cancel,onCancel,cancelEr
   useEffect(()=>{setSteps(old=>old.at(-1)?.phase===phase?old:[...old,{at:Date.now(),phase}]);},[phase]);
   const rate=progress?.bytesPerSecond;
   const pct=progress?.total!=null&&progress.total>0?Math.min(100,Math.floor(progress.transferred/progress.total*100)):null;
+  const initializing=progress?.initializationProgress!==undefined;
+  const initPct=progress?.initializationProgress;
+  const slow=initializing&&clock-(steps.at(-1)?.at??started)>=120000;
   return <div className="ds-progress ds-transfer-meter" role="status">
     <strong>{cancel?'Cancelando…':progress?.phase??fallback}</strong>
     <span className="muted">Tempo total: {duration(Math.floor((clock-started)/1000))} · Etapa: {duration(Math.floor(Math.max(0,clock-(steps.at(-1)?.at??started))/1000))}</span>
     {progress&&<><span className="ds-transfer-item">{progress.item}</span>
-      <progress aria-label="Progresso da transferência" {...(pct!==null?{max:progress.total!,value:progress.transferred}:{})}/>
-      <div className="ds-transfer-stats"><span>{datastoreBytes(progress.transferred)}{progress.total!==null?' / '+datastoreBytes(progress.total):''}{pct!==null?' · '+pct+'%':''}</span>
+      <progress aria-label={initializing?"Preparação no ESXi":"Progresso da transferência"} {...(initializing?initPct!=null?{max:100,value:initPct}:{}:pct!==null?{max:progress.total!,value:progress.transferred}:{})}/>
+      {initializing?<div className="ds-transfer-stats"><span>{initPct==null?'Preparação: percentual não informado pelo ESXi':'Preparação no ESXi: '+initPct+'%'}</span><span>Transferência ainda não iniciada</span></div>:<div className="ds-transfer-stats"><span>{datastoreBytes(progress.transferred)}{progress.total!==null?' / '+datastoreBytes(progress.total):''}{pct!==null?' · '+pct+'%':''}</span>
         {rate!=null&&rate>0&&!progress.finalizing&&<span>{(rate/1e6).toFixed(1)} MB/s · {(rate*8/1e6).toFixed(1)} Mbit/s</span>}
-        {progress.remainingSeconds!==undefined&&!progress.finalizing&&<span>Restante: {duration(progress.remainingSeconds)}</span>}</div></>}
+        {progress.remainingSeconds!==undefined&&!progress.finalizing&&<span>Restante: {duration(progress.remainingSeconds)}</span>}</div>}
+      {slow&&<small className="muted">O ESXi continua preparando a VM. Consulte as tarefas do servidor; você pode aguardar ou cancelar.</small>}</>}
     <div className="ds-phase-log" aria-label="Etapas da operação">{steps.map((step,i)=><div key={i}><time>{new Date(step.at).toLocaleTimeString('pt-BR')}</time> {step.phase}</div>)}</div>
     {onCancel&&<footer><button className="danger" disabled={cancel||progress?.finalizing} onClick={onCancel}>{cancel?'Cancelando…':'Cancelar importação'}</button></footer>}
     {cancelError&&<p role="alert" className="error-text">{cancelError}</p>}

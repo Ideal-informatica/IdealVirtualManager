@@ -369,25 +369,37 @@ export class EsxiDatastoreBrowser {
       '<spec'+spec[1]+(spec[1]?.includes('xmlns:vim25=')?'':' xmlns:vim25="urn:vim25"')+'>'+spec[2]+'</spec><folder type="Folder">'+esc(target.folder)+'</folder><host type="HostSystem">'+esc(target.host)+'</host>'),'returnval'),'a sessão NFC',isNfcLeaseRef);
     let heartbeat:ReturnType<typeof setInterval>|undefined,beat:Promise<unknown>|undefined,leaseError:unknown,percent=0,activeStream:Readable|undefined,complete=false;
     try{
-      progress({phase:'Aguardando o ESXi preparar a VM e os discos (NFC)',item:options.name,transferred:0,total:null});
-      const deadline=Date.now()+120000;let info:unknown;
+      const phase='Aguardando o ESXi preparar a VM e os discos (NFC)';
+      let info:unknown;
+      progress({phase,item:options.name,transferred:0,total:null,initializationProgress:null});
       for(;;){
         signal?.throwIfAborted();
-        const obj=await this.client.getObject('HttpNfcLease',lease,['state','info','error']);
-        const state=text(obj?.props.state);
-        if(state==='ready'){info=obj?.props.info;break;}
+        // State + initialization progress are valid while objects are being
+        // created. Info is valid only when ready; error only in error state.
+        const props=await this.client.leaseProperties(lease,['state','initializeProgress'],signal);
+        const state=text(props.state);
+        if(state==='ready'){
+          info=(await this.client.leaseProperties(lease,['info'],signal)).info;
+          if(!info)throw new ProviderUnavailableError('O ESXi confirmou NFC pronta, mas não retornou as informações de transferência.');
+          break;
+        }
         if(state==='error'||state==='done'){
-          const fault=obj?.props.error;
+          const fault=state==='error'?(await this.client.leaseProperties(lease,['error'],signal)).error:undefined;
           const detail=text(deepFind(fault,'localizedMessage'))??state;
           const file=text(deepFind(fault,'file'));
           const conflict=nativeDestinationConflict(fault,detail+(file?' · Arquivo: '+file:''));
           if(conflict)throw conflict;
           const missing=/FileNotFound/i.test(detail)||JSON.stringify(fault??{}).includes('FileNotFound');
-          throw new ProviderUnavailableError('ESXi não iniciou a importação: '+detail+(file?' · Arquivo: '+file:'')+
+          throw new ProviderUnavailableError('ESXi não iniciou a importação: '+redactString(detail+(file?' · Arquivo: '+file:''))+
             (missing?' · Verifique o datastore de destino, mídias ISO vinculadas e tarefas anteriores. '+(options.ignoreIso?'A opção de ignorar ISO foi aplicada.':'Tente importar com a opção de ignorar mídias ISO.')+' Se persistir, consulte /var/log/hostd.log no ESXi.':''));
         }
-        if(Date.now()>deadline)throw new TimeoutError('O ESXi não disponibilizou a sessão NFC em 120 segundos. Confira as tarefas, o espaço e o desempenho do datastore e /var/log/hostd.log.');
-        await delay(this.poll);
+        if(state!=='initializing')throw new ProviderUnavailableError('O ESXi não retornou um estado NFC válido ('+(state?redactString(state):'ausente')+'). Consulte as tarefas e /var/log/hostd.log.');
+        const pct=number(props.initializeProgress);
+        progress({phase,item:options.name,transferred:0,total:null,initializationProgress:pct!==null&&pct<=100?pct:null});
+        // Preparing thick disks or creating objects can take longer than two
+        // minutes. As long as the ESXi confirms initializing, wait for its
+        // ready/error decision or the user's cancel request, not a guessed deadline.
+        try{await wait(this.poll,undefined,{signal});}catch(e){signal?.throwIfAborted();throw e;}
       }
       signal?.throwIfAborted();
       const devices=asArray(get(info,'deviceUrl'));

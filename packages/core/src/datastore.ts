@@ -18,7 +18,7 @@ export interface EsxiDeploymentOptions {
   ignoreIso?: boolean;
 }
 export interface EsxiDeploymentResult { message: string; warnings: string[]; cancelled?: boolean }
-export interface DatastoreProgress { phase: string; item: string; transferred: number; total: number | null; bytesPerSecond?: number; remainingSeconds?: number; finalizing?: boolean }
+export interface DatastoreProgress { phase: string; item: string; transferred: number; total: number | null; bytesPerSecond?: number; remainingSeconds?: number; finalizing?: boolean; /** Native NFC preparation percent, null if the host does not report it. */ initializationProgress?: number | null }
 
 /** Real HostSystem properties; missing values are null, never invented. */
 export interface EsxiHostInfo {

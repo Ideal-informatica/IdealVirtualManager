@@ -856,9 +856,10 @@ describe('App', () => {
       const dlg=await screen.findByRole('dialog',{name:'Importar OVA'});
       expect((within(dlg).getByRole('button',{name:'Importar'}) as HTMLButtonElement).disabled).toBe(true);
       await user.selectOptions(within(dlg).getByLabelText('Datastore de destino'),'c1:ds2');
-      const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+      const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
       try {
         await user.click(within(dlg).getByRole('button',{name:'Importar'}));
+        expect(confirm).not.toHaveBeenCalled();
         await waitFor(()=>expect(api.esxiDatastore).toHaveBeenCalledWith({action:'deploy',connectionId:'c1',token:'token',confirmed:true,options:{name:'appliance',datastoreId:'c1:ds2',provisioning:'thin',ignoreIso:true,networks:[{source:'net',networkId:'c1:net1'}]}}));
         expect(await screen.findByText('VM importada')).toBeTruthy();
         await user.click(within(screen.getByRole('dialog',{name:'Resultado da importação'})).getByRole('button',{name:'Fechar'}));

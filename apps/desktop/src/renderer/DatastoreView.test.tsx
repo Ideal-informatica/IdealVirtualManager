@@ -27,7 +27,7 @@ function setup(connection=host, local=false){
   else render(<DatastoreView context={{connection,datastore,stores:[datastore]}}/>);
   return api;
 }
-it('navega por teclado e implanta OVA remoto com confirmação e rede de destino',async()=>{
+it('navega por teclado e implanta OVA remoto sem confirmação redundante e com rede de destino',async()=>{
   const api=setup();
   const folder=await screen.findByText('backup');
   fireEvent.click(folder);fireEvent.keyDown(folder.closest('tr')!,{key:'ArrowRight'});
@@ -36,10 +36,9 @@ it('navega por teclado e implanta OVA remoto com confirmação e rede de destino
   await screen.findByRole('dialog',{name:'Implantar máquina virtual'});
   const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button',{name:'Implantar'}));
-  expect(api.mock.calls.some(([r])=>r.action==='deploy')).toBe(false);
-  confirm.mockReturnValue(true);fireEvent.click(screen.getByRole('button',{name:'Implantar'}));
   await waitFor(()=>expect(api).toHaveBeenCalledWith({connectionId:'c1',action:'deploy',token:'remote',confirmed:true,options:{datastoreId:'c1:ds',name:'vm',provisioning:'thin',ignoreIso:true,networks:[{source:'origem',networkId:'c1:net'}]}}));
   expect(await screen.findByText('Máquina criada')).toBeTruthy();
+  expect(confirm).not.toHaveBeenCalled();
 });
 it('implanta VMX vindo do seletor de arquivos, usando apenas token da origem',async()=>{
   const api=setup(host,true);
@@ -48,7 +47,7 @@ it('implanta VMX vindo do seletor de arquivos, usando apenas token da origem',as
   expect(api.mock.calls.some(([r])=>r.action==='selectLocal')).toBe(false);
   fireEvent.click(screen.getByRole('button',{name:'Selecionar arquivo…'}));
   await screen.findByRole('dialog',{name:'Importar backup VMX'});
-  vi.spyOn(window,'confirm').mockReturnValue(true);
+  vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button',{name:'Importar'}));
   await waitFor(()=>expect(api).toHaveBeenCalledWith(expect.objectContaining({action:'deploy',token:'local',options:expect.objectContaining({name:'saved'})})));
 });
@@ -72,7 +71,7 @@ it('seleciona um arquivo do histórico sem solicitar o seletor nativo e permite 
   fireEvent.change(screen.getByLabelText('Nome da máquina'),{target:{value:'Nova VM'}});
   expect(api).toHaveBeenCalledWith({action:'selectRecent',connectionId:'c1',recentId:'recent'});
   expect(api.mock.calls.some(([r])=>r.action==='selectLocal')).toBe(false);
-  vi.spyOn(window,'confirm').mockReturnValue(true);
+  vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button',{name:'Importar'}));
   await waitFor(()=>expect(api).toHaveBeenCalledWith(expect.objectContaining({action:'deploy',token:'recent-token',options:expect.objectContaining({name:'Nova VM',ignoreIso:true})})));
 });
@@ -94,7 +93,7 @@ it('envia pedido de cancelamento ao backend e espera confirmação da importaç�
   fireEvent.click(screen.getByRole('button',{name:'Importar OVA'}));
   fireEvent.click(await screen.findByRole('button',{name:/^saved\.ova/}));
   await screen.findByRole('dialog',{name:'Importar OVA'});
-  vi.spyOn(window,'confirm').mockReturnValue(true);
+  vi.spyOn(window,'confirm').mockReturnValue(false);
   fireEvent.click(screen.getByRole('button',{name:'Importar'}));
   fireEvent.click(await screen.findByRole('button',{name:'Cancelar importação'}));
   expect(api).toHaveBeenCalledWith({action:'cancelDeploy',connectionId:'c1',token:'recent-token'});
@@ -125,4 +124,17 @@ it('mostra tarefas do TaskManager no painel recolhível e não usa histórico lo
   expect(screen.queryByRole('table',{name:'Tarefas nativas do servidor ESXi'})).toBeNull();
   expect(screen.getByRole('button',{name:'Mostrar tarefas'})).toBeTruthy();
   localStorage.removeItem('ivm.esxi.tasks.visible');
+});
+
+
+it('exibe percentual de preparação do servidor separado dos bytes enviados',async()=>{
+  const {EsxiTransferProgress}=await import('./views/EsxiTransferProgress');
+  const progress={connectionId:'c1',phase:'Aguardando NFC',item:'DNS Server',transferred:0,total:null,initializationProgress:42};
+  const view=render(<EsxiTransferProgress progress={progress} fallback="" onCancel={()=>undefined}/>);
+  expect(screen.getByText('Preparação no ESXi: 42%')).toBeTruthy();
+  expect(screen.getByText('Transferência ainda não iniciada')).toBeTruthy();
+  expect(screen.getByRole('progressbar',{name:'Preparação no ESXi'})).toHaveProperty('value',42);
+  view.rerender(<EsxiTransferProgress progress={{...progress,initializationProgress:null}} fallback="" onCancel={()=>undefined}/>);
+  expect(screen.getByText('Preparação: percentual não informado pelo ESXi')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Cancelar importação'})).toHaveProperty('disabled',false);
 });

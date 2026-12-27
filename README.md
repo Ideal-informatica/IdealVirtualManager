@@ -1,6 +1,12 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.6  
+**Versão de desenvolvimento:** 0.7.7  
+
+### Novidades 0.7.7
+
+- Importação OVF/OVA: consulta nativa da sessão NFC via PropertyCollector/RetrievePropertiesEx, com compatibilidade com RetrieveProperties. O estado de preparação e seu percentual real (quando informado) são exibidos; as informações dos discos são lidas só quando a sessão estiver pronta.
+- Enquanto o ESXi confirma o estado de inicialização, a importação aguarda a decisão do host ou cancelamento do usuário, sem abortar automaticamente após 120 segundos. Estados ausentes/inválidos não são tratados como uma espera normal.
+- Importação sem confirmação redundante do navegador: o botão Importar/Implantar do formulário é a confirmação explícita; validações e permissões continuam ativas.
 
 ### Novidades 0.7.6
 
