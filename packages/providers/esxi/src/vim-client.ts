@@ -165,7 +165,7 @@ export class VimClient {
     body?: { stream: Readable; size: number; type: string; progress: (bytes:number)=>void; headers?: Record<string,string> }, signal?: AbortSignal): Promise<http.IncomingMessage> {
     signal?.throwIfAborted();
     if (!this.cookie) throw new AuthenticationError('Sessão ESXi não autenticada.');
-    const socket = await connectPinned(this.o.host, this.o.port, this.o.pin, 10000);
+    const socket = await connectPinned(this.o.host, this.o.port, this.o.pin, 10000, TRANSFER_BUFFER);
     class OneShotAgent extends http.Agent { override createConnection() { return socket; } }
     const agent = new OneShotAgent({ keepAlive: true, maxSockets: 1 });
     const finish = () => { agent.destroy(); socket.destroy(); };
@@ -174,9 +174,12 @@ export class VimClient {
       socket.setNoDelay(true);
       let req!: http.ClientRequest;
       const response = new Promise<http.IncomingMessage>((resolve, reject) => {
-        req = http.request({ method, host: this.o.host, port: this.o.port, path, agent, highWaterMark:TRANSFER_BUFFER, signal,
+        // Node supports a writable highWaterMark for outgoing requests; the
+        // pinned TLS socket also uses the same bounded buffer.
+        const options:http.RequestOptions & {highWaterMark:number}={ method, host: this.o.host, port: this.o.port, path, agent, highWaterMark:TRANSFER_BUFFER, signal,
           headers: { Cookie: this.cookie!, ...(body ? { 'Content-Length': body.size, 'Content-Type': body.type, ...body.headers } : {}) },
-        }, res => {
+        };
+        req = http.request(options, res => {
           if (res.statusCode === undefined || res.statusCode < 200 || res.statusCode >= 300) {
             const code = res.statusCode ?? 0;
             res.destroy(); req.destroy();
