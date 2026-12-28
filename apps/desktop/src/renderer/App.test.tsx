@@ -11,14 +11,14 @@ import { IVM_TERMINAL_THEME } from './terminalTheme';
 const rfbs = vi.hoisted(() => [] as Array<Record<string, any>>); // eslint-disable-line @typescript-eslint/no-explicit-any
 vi.mock('@novnc/novnc', () => ({
   default: class FakeRfb extends EventTarget {
-    received: ArrayBuffer[] = []; pasted: string[] = []; keys: number[] = []; ctrl = 0; disconnected = false;
+    received: ArrayBuffer[] = []; pasted: string[] = []; keys: number[] = []; keyEvents: Array<{key:number;code:string;down?:boolean}>=[]; ctrl = 0; disconnected = false;
     scaleViewport = false; viewOnly = false; focusOnClick = false; showDotCursor = false;
     constructor(public target: HTMLElement, public channel: { onmessage: ((e: { data: ArrayBuffer }) => void) | null; readyState: number }, public opts: unknown) {
       super(); rfbs.push(this as never);
       channel.onmessage = (e) => { this.received.push(e.data); };
       queueMicrotask(() => this.dispatchEvent(new Event('connect')));
     }
-    disconnect() { this.disconnected = true; } sendCtrlAltDel() { this.ctrl += 1; } clipboardPasteFrom(t: string) { this.pasted.push(t); } focus() { /* noop */ } blur() { /* noop */ } sendKey(key:number) { this.keys.push(key); }
+    disconnect() { this.disconnected = true; } sendCtrlAltDel() { this.ctrl += 1; } clipboardPasteFrom(t: string) { this.pasted.push(t); } focus() { /* noop */ } blur() { /* noop */ } sendKey(key:number,code:string,down?:boolean) { this.keys.push(key);this.keyEvents.push({key,code,down}); }
   },
 }));
 vi.mock('@xterm/xterm', () => ({
@@ -1129,6 +1129,54 @@ describe('App', () => {
         vi.mocked(api.readClipboard).mockResolvedValueOnce(okR('outro texto'));
         fireEvent.focusIn(screen.getByLabelText('Tela da máquina virtual'));
         await waitFor(() => expect(rfb['pasted']).toEqual(['texto do PC', 'outro texto']));
+      });
+      it('Ctrl+V e Ctrl+C fora da imagem: colagem multilinha sem diálogo, atalho de cópia e foco local',async()=>{
+        const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on'))),
+          getVmDetails:vi.fn(async()=>okR({...baseDetails(),clipboardEnabled:true})),
+          readClipboard:vi.fn(async()=>okR('linha 1\r\nlinha 2\t!'))});
+        const user=userEvent.setup();render(<App/>);
+        const rfb=await openConsoleTab(user);
+        await screen.findByRole('status',{name:'Conectado'});
+        const tab=screen.getByRole('tab',{name:'Console'});
+        tab.focus();
+        expect(fireEvent.keyDown(tab,{key:'v',ctrlKey:true})).toBe(false);
+        await waitFor(()=>expect(rfb['keys']).toEqual([108,105,110,104,97,32,49,0xff0d,108,105,110,104,97,32,50,0xff09,33]));
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(document.activeElement).toBe(tab);
+        expect(fireEvent.keyDown(tab,{key:'c',ctrlKey:true})).toBe(false);
+        expect(rfb['keyEvents'].slice(-3)).toEqual([
+          {key:0xffe3,code:'ControlLeft',down:true},{key:0x63,code:'KeyC',down:undefined},{key:0xffe3,code:'ControlLeft',down:false}]);
+        rfb.dispatchEvent(new CustomEvent('clipboard',{detail:{text:'texto da VM'}}));
+        await waitFor(()=>expect(api.writeClipboard).toHaveBeenCalledWith('texto da VM'));
+        expect(fireEvent.keyDown(tab,{key:'c',ctrlKey:true,shiftKey:true})).toBe(false);
+        expect(rfb['keyEvents'].slice(-5).map((e:{key:number})=>e.key)).toEqual([0xffe3,0xffe1,0x63,0xffe1,0xffe3]);
+        const guest=screen.getByLabelText('Tela da máquina virtual');
+        const canvas=document.createElement('canvas');canvas.tabIndex=-1;guest.appendChild(canvas);canvas.focus();
+        const count=rfb['keys'].length;
+        expect(fireEvent.keyDown(canvas,{key:'v',ctrlKey:true})).toBe(true);
+        expect(fireEvent.keyDown(canvas,{key:'c',ctrlKey:true})).toBe(true);
+        expect(rfb['keys']).toHaveLength(count);
+        fireEvent.pointerDown(guest);
+        expect(document.activeElement?.hasAttribute('data-console-shortcuts')).toBe(true);
+      });
+      it('modo de cores BGR no ESXi troca os canais do framebuffer; alternar RGB reconecta somente o console',async()=>{
+        localStorage.removeItem('ivm.console.color.c1');
+        const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on')))});
+        const user=userEvent.setup();render(<App/>);
+        const first=await openConsoleTab(user);
+        await screen.findByRole('status',{name:'Conectado'});
+        const pixel=new Uint8Array([0,0,0,0,32,24,0,1,0,255,0,255,0,255,0,8,16,0,0,0]);
+        first['channel'].send(pixel);
+        expect(api.sendConsole).toHaveBeenCalledWith('sess1',new Uint8Array([0,0,0,0,32,24,0,1,0,255,0,255,0,255,16,8,0,0,0,0]));
+        await waitFor(()=>expect(screen.getByLabelText('Tela da máquina virtual').style.getPropertyValue('--console-frame-filter')).toContain('url('));
+        await user.click(screen.getByRole('button',{name:/Cores ESXi/}));
+        await waitFor(()=>expect(rfbs).toHaveLength(2));
+        expect(first['disconnected']).toBe(true);
+        expect(localStorage.getItem('ivm.console.color.c1')).toBe('rgb');
+        rfbs[1]!['channel'].send(pixel);
+        expect(api.sendConsole).toHaveBeenLastCalledWith('sess1',pixel);
+        expect(screen.getByLabelText('Tela da máquina virtual').style.getPropertyValue('--console-frame-filter')).toBe('none');
+        localStorage.removeItem('ivm.console.color.c1');
       });
       it('copiar/colar desabilitado na VM: avisa, desabilita o botão e oferece habilitar (com confirmação)', async () => {
         const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'on'))) });

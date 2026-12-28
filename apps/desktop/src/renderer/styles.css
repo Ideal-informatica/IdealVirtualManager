@@ -1858,3 +1858,8 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .console.console-fullscreen .console-bar { flex:none; }
 .console.console-fullscreen .console-screen { flex:1; height:auto; min-height:0; width:100%; border-radius:0; }
 .console.console-fullscreen .overlay { z-index:1001; }
+
+/* RFB native BGR: exact channel correction on the framebuffer only (not UI or cursor). */
+.console-color-defs { position:absolute; width:0; height:0; pointer-events:none; }
+.console-screen > div > canvas { filter:var(--console-frame-filter,none); }
+[data-console-shortcuts]:focus { outline:none; }

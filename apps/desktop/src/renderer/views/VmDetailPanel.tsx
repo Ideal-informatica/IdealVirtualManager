@@ -48,7 +48,7 @@ export function VmPage({ entry, vm, actions, reloadToken, onBack, initialTab, on
   };
 
   return (
-    <div className="panel" aria-label={`Detalhes de ${d.name}`}>
+    <div className="panel" aria-label={`Detalhes de ${d.name}`} data-console-shortcuts={tab==='console'?'':undefined} tabIndex={tab==='console'?-1:undefined}>
       {header}
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'resumo'} className={tab === 'resumo' ? 'active' : ''} onClick={() => setTab('resumo')}>Resumo</button>

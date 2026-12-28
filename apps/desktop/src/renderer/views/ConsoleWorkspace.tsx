@@ -42,8 +42,9 @@ export function ConsoleWorkspace(){
   useEffect(()=>{
     const selected=strip.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     selected?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    selected?.focus({preventScroll:true});
   },[activeId]);
-  return <main className="console-native-window">
+  return <main className="console-native-window" data-console-shortcuts tabIndex={-1}>
     {error&&<p role="alert" className="error-text">{error}</p>}
     {!state?(!error&&<p role="status">Abrindo console…</p>):<>
       <div ref={strip} className="console-tab-strip" role="tablist" aria-label="Consoles ESXi"

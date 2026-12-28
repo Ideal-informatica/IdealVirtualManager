@@ -1,13 +1,31 @@
+export type ConsoleColorOrder = 'rgb'|'bgr';
+/** Swap R/B exactly, leaving G and alpha untouched (SVG sRGB color matrix). */
+export const CONSOLE_BGR_MATRIX='0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0';
+
 /** noVNC 1.7 flushes SetPixelFormat and SetEncodings as separate RFB messages.
- * Keep standard pixel negotiation and remove lossy video/JPEG and CopyRect
+ * ESXi's older RFB server can send native BGR pixels irrespective of SetPixelFormat.
+ * Ask explicitly for BGR when this mode is selected and correct only the display
+ * canvas with the exact exchange above. Keep a standard RGB mode for other hosts.
+ * Remove lossy video/JPEG and CopyRect
  * (which can leave stale regions on older ESXi consoles). Preserve pseudo
  * encodings for resizing, cursors, keyboard and clipboard.
  */
 export class ConsoleRfbCompatibility {
   private initialized=false;
+  constructor(private readonly color:ConsoleColorOrder='rgb',private readonly onBgr:(enabled:boolean)=>void=()=>undefined){}
   outgoing(data:Uint8Array):Uint8Array {
     if(!this.initialized){
-      if(data.length===20&&data[0]===0&&data[1]===0&&data[2]===0&&data[3]===0)this.initialized=true;
+      if(data.length===20&&data[0]===0&&data[1]===0&&data[2]===0&&data[3]===0){
+        this.initialized=true;
+        // 32-bit, little-endian, true-color, 8 bits per channel; noVNC expects R,G,B bytes.
+        const v=new DataView(data.buffer,data.byteOffset,data.byteLength);
+        const supported=data[4]===32&&data[5]===24&&data[6]===0&&data[7]===1
+          &&v.getUint16(8)===255&&v.getUint16(10)===255&&v.getUint16(12)===255
+          &&data[14]===0&&data[15]===8&&data[16]===16;
+        const bgr=this.color==='bgr'&&supported;
+        this.onBgr(bgr);
+        if(bgr){const out=data.slice();out[14]=16;out[16]=0;return out;}
+      }
       return data;
     }
     if(data.length<4||data[0]!==2||data[1]!==0)return data;

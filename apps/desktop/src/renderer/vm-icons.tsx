@@ -27,6 +27,7 @@ const paths={
   exitFullscreen:'M3 8h5V3 M21 8h-5V3 M16 21v-5h5 M8 21v-5H3',
   detach:'M13 3h8v8 M21 3l-9 9 M10 5H3v16h16v-7',
   close:'M6 6l12 12 M18 6 6 18',
+  palette:'M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a1.5 1.5 0 0 1 0-3h4a4 4 0 0 0 4-4 6 6 0 0 0-6-6z M7 10h.1 M10 7h.1 M15 7h.1 M7 15h.1',
   clipboardSync:'M9 5H5v16h14v-7 M9 3h6v5H9z M14 11h8 M19 8l3 3-3 3',
 } as const;
 export type VmIconName=keyof typeof paths;
