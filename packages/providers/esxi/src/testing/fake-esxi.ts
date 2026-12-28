@@ -83,7 +83,7 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
   const tasks = new Map<string, { polls: number; error: boolean; result?: string; method:string; target:string }>();
   let seq = 0;
   const stats = { requests: 0, methods: [] as string[], mutations: [] as string[], logins: 0, fileOps: [] as string[], folderRequests: 0,soapSessions:[] as {method:string;type:string;session:string}[],nfcUploadSessions:[] as string[],ovfDescriptors:[] as string[] };
-  const MUTATING = /^(?!Search).*Task$|^ShutdownGuest$|^RebootGuest$/;
+  const MUTATING = /^(?!Search).*Task$|^ShutdownGuest$|^RebootGuest$|^UnregisterVM$/;
 
   const snapTree = (vm: FakeVm, parent: string | null): string =>
     vm.snaps.filter((s) => s.parent === parent).map((s) => {
@@ -105,6 +105,9 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
       add('runtime.powerState', `<val xsi:type="VirtualMachinePowerState">${vm.power}</val>`);
       add('runtime.host', '<val type="HostSystem" xsi:type="ManagedObjectReference">ha-host</val>');
       add('guest.ipAddress', vm.power === 'poweredOn' && vm.ip ? sval('string', vm.ip) : null);
+      add('guest.hostName', vm.power==='poweredOn'?sval('string',vm.name+'.local'):null);
+      add('summary.storage.committed',sval('long',2147483648));
+      add('summary.storage.uncommitted',vm.id==='3'?null:sval('long',8589934592));
       add('config.template', sval('boolean', vm.template));
       add('guest.guestFullName', sval('string', 'Microsoft Windows Server 2019 (64-bit)'));
       add('config.guestFullName', sval('string', 'Microsoft Windows Server 2019 (64-bit)'));
@@ -278,6 +281,8 @@ export async function startFakeEsxi(opts: { user?: string; password?: string; ap
     // operações de VM
     const vm = vms.get(thisId);
     const stateFault = () => ({ status: 500, xml: fault('The operation is not allowed in the current state.', 'InvalidPowerState') });
+    if(method==='UnregisterVM'&&vm){if(vm.power!=='poweredOff')return stateFault();return {status:200,xml:wrap('<UnregisterVMResponse xmlns="urn:vim25"/>')};}
+    if(method==='Destroy_Task'&&vm){if(vm.power!=='poweredOff')return stateFault();return {status:200,xml:task()};}
     if (method === 'PowerOnVM_Task' && vm) { if (vm.power === 'poweredOn') return stateFault(); vm.power = 'poweredOn'; return { status: 200, xml: task() }; }
     if (method === 'PowerOffVM_Task' && vm) { if (vm.power === 'poweredOff') return stateFault(); vm.power = 'poweredOff'; return { status: 200, xml: task() }; }
     if (method === 'SuspendVM_Task' && vm) { if (vm.power !== 'poweredOn') return stateFault(); vm.power = 'suspended'; return { status: 200, xml: task() }; }

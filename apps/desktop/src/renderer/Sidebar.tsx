@@ -3,6 +3,7 @@ import { PLATFORM_LABELS } from '@ivm/core';
 import type { InventoryDTO } from '@ivm/shared';
 import { POWER_LABELS } from './labels';
 import { compareVmNames } from './vm-order';
+import { VmStateIcon } from './vm-icons';
 
 export type View = 'dashboard' | 'connections' | 'inventory' | 'server' | 'vm' | 'docker' | 'ssh' | 'about';
 export type ContextTarget = { kind: 'server'; connectionId: string } | { kind: 'vm'; connectionId: string; vmId: string };
@@ -56,7 +57,7 @@ export function Sidebar({ view, onNavigate, inventory, selectedConnectionId, sel
                   <ul>
                     {[...h.vms].sort(compareVmNames).map((vm) => (
                       <li key={vm.id} title={POWER_LABELS[vm.powerState]}>
-                        <span className={`dot dot-${vm.powerState}`} aria-hidden />{' '}
+                        <VmStateIcon state={vm.powerState}/>{' '}
                         <button className={view === 'vm' && vm.id === selectedVmId ? 'vm-link sel' : 'vm-link'}
                           onClick={() => onSelectVm(connection.id, vm.id)}
                           onContextMenu={(e) => { e.preventDefault(); onContext(e, { kind: 'vm', connectionId: connection.id, vmId: vm.id }); }}>{vm.name}</button>

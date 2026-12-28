@@ -266,7 +266,7 @@ export class IvmService {
           connection: this.toDto(conn), simulated: r.simulated, capabilities: r.capabilities, error: null,
           hosts: r.hosts.map((h) => ({
             id: h.id, name: h.name,
-            vms: r.vms.filter((v) => v.hostId === h.id).map((v) => ({ id: v.id, name: v.name, kind: v.kind, powerState: v.powerState, ipAddress: v.ipAddress })),
+            vms: r.vms.filter((v) => v.hostId === h.id).map((v) => ({ id: v.id, name: v.name, kind: v.kind, powerState: v.powerState, ipAddress: v.ipAddress, provisionedBytes: v.provisionedBytes ?? null, usedBytes: v.usedBytes ?? null, memoryMiB: v.memoryMiB ?? null, dnsName: v.dnsName ?? null })),
           })),
         });
       } catch (err) {
@@ -385,6 +385,21 @@ export class IvmService {
     if (conn.readOnly) throw new PermissionError('A conexão está em modo somente leitura. Desative esse modo para executar operações.');
     if (req.action !== 'power_on') this.needConfirm(req.confirmed);
     return this.operate('vm.power', conn, req.vmId, { action: req.action }, (p) => p.executePowerAction(req.vmId, req.action));
+  }
+
+  async removeVm(input: unknown): Promise<OperationResultDTO> {
+    const {connectionId,vmId,o}=parseVmRef(input);
+    const mode=o['mode'];
+    if(mode!=='unregister'&&mode!=='destroy')throw new ValidationError('Modo de remoção inválido.');
+    this.needConfirm(o['confirmed']===true);
+    if(mode==='destroy'&&o['acknowledgeDiskDeletion']!==true)throw new ValidationError('Confirme a exclusão permanente dos arquivos.');
+    const conn=this.vmTarget(connectionId,vmId);
+    if(conn.readOnly)throw new PermissionError('A conexão está em modo somente leitura.');
+    if(conn.platform!=='esxi')throw new ValidationError('Operação disponível apenas no ESXi.');
+    return this.operate('vm.remove',conn,vmId,{action:mode},p=>{
+      if(!(p instanceof EsxiProvider))throw new ValidationError('A remoção exige uma conexão ESXi real.');
+      return p.removeVirtualMachine(vmId,mode);
+    });
   }
 
   async getVmDetails(input: unknown): Promise<VmDetailsDTO> {

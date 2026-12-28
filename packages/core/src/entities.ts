@@ -63,6 +63,8 @@ export interface VirtualMachine {
   kind: WorkloadKind;
   powerState: PowerState;
   ipAddress: string | null;
+  /** Ausente quando a plataforma ou o convidado não informa os dados. */
+  provisionedBytes?: number | null; usedBytes?: number | null; memoryMiB?: number | null; dnsName?: string | null;
 }
 
 export interface Datastore { id: string; connectionId: string; name: string }

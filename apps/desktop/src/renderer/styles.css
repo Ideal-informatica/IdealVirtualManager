@@ -1798,3 +1798,35 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .connection-capabilities header h3 { margin:0; }
 .capability-list { display:grid; gap:0; }
 .capability-list li { display:grid; grid-template-columns:minmax(135px,1fr) minmax(0,1.5fr); gap:12px; margin:0; padding:8px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+
+/* Inventory and VM hardware editing — dark surfaces and accessible action icons. */
+.props-pane { color:#dce5ef; background:#171d26; border-color:#3a4a5d; }
+.props-list tr.sel td { color:#e8edf4; background:#203e59; }
+.props-list tr.sel .vm-link { color:#e8edf4; }
+.props .tick.fill { color:#e8edf4; background:#225267; }
+.props .tick:hover:not(:disabled) { background:#31506e; }
+.props .tick[aria-selected='true'] { outline-color:#8ec6ee; }
+.vm-name { display:inline-flex; gap:7px; align-items:center; text-align:left; }
+.vm-state-icon { display:inline-flex; align-items:center; flex-shrink:0; vertical-align:middle; color:#9eacbd; }
+.vm-state-on { color:#39b875; }
+.vm-state-off { color:#8793a1; }
+.vm-state-suspended { color:#e7b454; }
+.vm-state-unknown { color:#a3aabd; }
+.vm-icon-button { display:inline-flex; align-items:center; justify-content:center; width:29px; height:29px; padding:4px; border-radius:4px; vertical-align:middle; }
+.vm-icon-button:disabled { opacity:.45; }
+.vm-icon-button:focus-visible, .dashboard-card:focus-visible { outline:2px solid #8ec6ee; outline-offset:2px; }
+.vm-table-scroll { overflow-x:auto; }
+.vm-inventory-table { width:100%; }
+.vm-inventory-table td { vertical-align:middle; }
+.vm-inventory-table .vm-size { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.vm-inventory-table .vm-actions { min-width:135px; }
+.vm-list-filters { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+.vm-list-filters input { flex:1; min-width:180px; }
+.dashboard-card { text-align:left; cursor:pointer; }
+.dashboard-card:hover:not(:disabled) { background:#26394a; border-color:#8ec6ee; }
+.dashboard-card .card-n { color:#8ec6ee; }
+.dashboard-platforms { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+.dashboard-platforms button { text-align:left; min-width:145px; }
+.console-native-window { padding:10px; height:100vh; overflow:auto; display:flex; flex-direction:column; }
+.console-native-window .console { display:flex; flex-direction:column; flex:1; min-height:0; }
+.console-native-window .console-screen { flex:1; min-height:220px; height:auto; }

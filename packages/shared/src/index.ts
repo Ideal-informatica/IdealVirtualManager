@@ -12,6 +12,7 @@ export const IPC_CHANNELS = {
   certificateProbe: 'ivm:certificate:probe',
   certificateTrust: 'ivm:certificate:trust',
   vmPower: 'ivm:vm:power',
+  vmRemove: 'ivm:vm:remove',
   esxiDatastore: 'ivm:esxi:datastore',
   esxiDatastoreWindowOpen: 'ivm:esxi:datastore:window:open',
   esxiDatastoreWindowContext: 'ivm:esxi:datastore:window:context',
@@ -24,6 +25,8 @@ export const IPC_CHANNELS = {
   vmEditOptions: 'ivm:vm:editOptions',
   vmDeviceOptions: 'ivm:vm:deviceOptions',
   consoleOpen: 'ivm:console:open',
+  consoleWindowOpen: 'ivm:console:window:open',
+  consoleWindowContext: 'ivm:console:window:context',
   sshAvailability: 'ivm:ssh:availability',
   docker: 'ivm:docker:request',
   dockerFilesOpen: 'ivm:docker:files:open',
@@ -209,6 +212,8 @@ export interface ConnectionTestResultDTO {
 
 export interface VmDTO {
   id: string; name: string; kind: WorkloadKind; powerState: PowerState; ipAddress: string | null;
+  /** Ausente quando a plataforma ou o convidado não informa os dados. */
+  provisionedBytes?: number | null; usedBytes?: number | null; memoryMiB?: number | null; dnsName?: string | null;
 }
 export interface HostNodeDTO { id: string; name: string; vms: VmDTO[] }
 export interface ConnectionInventoryDTO {
@@ -243,6 +248,8 @@ export interface CertificateProbeDTO {
 export interface TrustCertificateRequest { id: string; fingerprintSha256: string }
 
 export interface VmRef { connectionId: string; vmId: string }
+export interface VmRemoveRequest extends VmRef { mode: 'unregister'|'destroy'; confirmed: boolean; acknowledgeDiskDeletion?: boolean }
+export interface ConsoleWindowContext extends VmRef { vmName: string; powered: boolean; clipboardEnabled: boolean }
 export interface PowerRequest extends VmRef { action: PowerAction; confirmed?: boolean }
 export interface SnapshotDTO { id: string; name: string; description: string; createdAt: string; parentId: string | null }
 export interface CreateSnapshotRequest extends VmRef { name: string; description?: string }
@@ -291,6 +298,9 @@ export interface IvmApi {
   getVmDetails(req: VmRef): Promise<IpcResult<VmDetailsDTO>>;
   getVmEditOptions(req: VmRef): Promise<IpcResult<VmEditOptionsDTO>>;
   getVmDeviceOptions(req: VmRef): Promise<IpcResult<VmDeviceOptionsDTO>>;
+  removeVm?(req: VmRemoveRequest): Promise<IpcResult<OperationResultDTO>>;
+  openConsoleWindow?(req: VmRef): Promise<IpcResult<null>>;
+  getConsoleWindowContext?(): Promise<IpcResult<ConsoleWindowContext>>;
   openConsole(req: VmRef): Promise<IpcResult<ConsoleOpenDTO>>;
   sendConsole(id: string, data: Uint8Array): void;
   closeConsole(id: string): void;

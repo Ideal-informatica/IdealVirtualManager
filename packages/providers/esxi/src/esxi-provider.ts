@@ -148,14 +148,19 @@ export class EsxiProvider implements Provider {
   }
 
   private toVm(o: { id: string; props: Record<string, unknown> }): VirtualMachine {
+    const nonnegative = (v: unknown) => { const n=num(v); return n !== null && Number.isSafeInteger(n) && n >= 0 ? n : null; };
+    const used=nonnegative(o.props['summary.storage.committed']);
+    const uncommitted=nonnegative(o.props['summary.storage.uncommitted']);
     return {
       id: this.id(o.id), connectionId: this.conn.id, hostId: this.id(text(o.props['runtime.host']) ?? ''),
       name: text(o.props['name']) ?? o.id, platform: 'esxi', kind: 'vm-vmware',
       powerState: POWER[text(o.props['runtime.powerState']) ?? ''] ?? 'unknown',
       ipAddress: text(o.props['guest.ipAddress']) ?? null,
+      usedBytes: used, provisionedBytes: used !== null && uncommitted !== null && Number.isSafeInteger(used+uncommitted) ? used+uncommitted : null,
+      memoryMiB: nonnegative(o.props['config.hardware.memoryMB']), dnsName: text(o.props['guest.hostName']) || null,
     };
   }
-  private static VM_PATHS = ['name', 'runtime.powerState', 'runtime.host', 'guest.ipAddress', 'config.template'];
+  private static VM_PATHS = ['name', 'runtime.powerState', 'runtime.host', 'guest.ipAddress', 'config.template', 'summary.storage.committed', 'summary.storage.uncommitted', 'config.hardware.memoryMB', 'guest.hostName'];
 
   async listVirtualMachines(): Promise<VirtualMachine[]> {
     const all = await this.client.listObjects('VirtualMachine', EsxiProvider.VM_PATHS);
@@ -413,6 +418,20 @@ export class EsxiProvider implements Provider {
     const taskId = str(r, 'returnval');
     if (!taskId) throw new ValidationError('O ESXi não devolveu a tarefa da operação.');
     return this.waitTask(taskId);
+  }
+
+  /** Native ESXi inventory removal vs permanent destruction; never delete datastore paths manually. */
+  async removeVirtualMachine(vmId: string, mode: 'unregister' | 'destroy'): Promise<{state: Task['state'];message?:string;id?:string}> {
+    this.assertWritable('Remover máquina virtual');
+    if (mode !== 'unregister' && mode !== 'destroy') throw new ValidationError('Modo de remoção inválido.');
+    const id=this.moid(vmId);
+    const vm=await this.client.getObject('VirtualMachine',id,['runtime.powerState','config.template']);
+    if(!vm)throw new NotFoundError('Máquina virtual não encontrada no ESXi.');
+    if(text(vm.props['config.template'])==='true'||text(vm.props['runtime.powerState'])!=='poweredOff')
+      throw new ValidationError('Desligue a VM antes de removê-la do inventário ou do disco.');
+    if(mode==='destroy')return this.runTask('Destroy_Task','VirtualMachine',id);
+    await this.client.call('UnregisterVM','VirtualMachine',id);
+    return {state:'succeeded',message:'VM removida do inventário. Os arquivos foram preservados no datastore.'};
   }
 
   async executePowerAction(vmId: string, action: PowerAction): Promise<Task> {

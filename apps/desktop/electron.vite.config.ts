@@ -28,6 +28,7 @@ export default defineConfig({
     build: { rollupOptions: { input: {
       index: resolve(__dirname, 'src/renderer/index.html'),
       'docker-files': resolve(__dirname, 'src/renderer/docker-files.html'),
+      'console-window': resolve(__dirname, 'src/renderer/console-window.html'),
       'esxi-datastore': resolve(__dirname, 'src/renderer/esxi-datastore.html'),
     } } },
   },

@@ -64,7 +64,8 @@ describe('inventário', () => {
     const vms = await p.listVirtualMachines();
     expect(vms.map((v) => v.name).sort()).toEqual(['lab-arquivos', 'lab-dc01', 'lab-teste']);
     expect(vms.find((v) => v.name === 'lab-dc01')).toMatchObject({ id: 'c1:1', hostId: 'c1:ha-host', powerState: 'on', ipAddress: '192.0.2.11', kind: 'vm-vmware' });
-    expect(vms.find((v) => v.name === 'lab-teste')).toMatchObject({ powerState: 'off', ipAddress: null });
+    expect(vms.find((v) => v.name === 'lab-dc01')).toMatchObject({usedBytes:2147483648,provisionedBytes:10737418240,dnsName:'lab-dc01.local'});
+    expect(vms.find((v) => v.name === 'lab-teste')).toMatchObject({ powerState: 'off', ipAddress: null,usedBytes:2147483648,provisionedBytes:null,dnsName:null,memoryMiB:expect.any(Number) });
     expect((await p.listDatastores())[0]?.name).toBe('datastore1');
     expect((await p.listNetworks())[0]?.name).toBe('VM Network');
   });
@@ -89,6 +90,27 @@ describe('inventário', () => {
     const ro = await make(conn({ readOnly: true })).getCapabilities();
     expect(ro.powerOn.status).toBe('permission_required');
     expect(ro.inventory.status).toBe('supported');
+  });
+});
+
+describe('remover VM pelo ESXi',()=>{
+  it('distingue UnregisterVM de Destroy_Task e não realiza operações de arquivos',async()=>{
+    const p=make();await p.connect();
+    expect(await p.removeVirtualMachine('c1:3','unregister')).toMatchObject({state:'succeeded'});
+    expect(fake.stats.mutations).toContain('UnregisterVM');
+    expect(fake.stats.mutations).not.toContain('Destroy_Task');
+    expect(await p.removeVirtualMachine('c1:3','destroy')).toMatchObject({state:'succeeded'});
+    expect(fake.stats.mutations).toContain('Destroy_Task');
+    expect(fake.stats.mutations.some(m=>m.includes('DeleteDatastore'))).toBe(false);
+    await p.disconnect();
+  });
+  it('recusa VM ligada, template e conexão somente leitura antes de qualquer mutação',async()=>{
+    const p=make();await p.connect();
+    await expect(p.removeVirtualMachine('c1:1','destroy')).rejects.toMatchObject({code:'VALIDATION'});
+    await expect(p.removeVirtualMachine('c1:4','unregister')).rejects.toMatchObject({code:'VALIDATION'});
+    await expect(make(conn({readOnly:true})).removeVirtualMachine('c1:3','destroy')).rejects.toMatchObject({code:'PERMISSION'});
+    expect(fake.stats.mutations).toEqual([]);
+    await p.disconnect();
   });
 });
 

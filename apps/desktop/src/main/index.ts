@@ -2,12 +2,13 @@ import { APP_TITLE } from '../app-version';
 import { registerFileIcons } from './file-icons';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { openDatabase } from '@ivm/database';
 import { EncryptedFileVault, createFileSink, createLogger, type SecretCipher } from '@ivm/security';
 import { IvmService, SshService } from '@ivm/service';
 import { buildCsp } from './csp';
 import { ConsoleHub } from './console-hub';
+import { ConsoleWindows } from './console-window';
 import { SshHub } from './ssh-hub';
 import { DockerFilesWindow } from './docker-files-window';
 import { EsxiImportHistory } from './esxi-import-history';
@@ -45,7 +46,7 @@ function createWindow(dataDir: string): BrowserWindow {
   const win = new BrowserWindow({
     x: restored.x, y: restored.y, width: restored.width, height: restored.height,
     minWidth: Math.min(960, restored.width), minHeight: Math.min(600, restored.height),
-    show: false, backgroundColor: '#ffffff',
+    show: false, backgroundColor: '#171d26', autoHideMenuBar:true,
     ...(iconPath ? { icon: iconPath } : {}),
     title: APP_TITLE,
     webPreferences: buildWebPreferences(join(__dirname, '../preload/index.js')),
@@ -75,6 +76,7 @@ async function main(): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   if (process.platform === 'win32') app.setAppUserModelId('com.idealinformatica.idealvirtualmanager');
   await app.whenReady();
+  Menu.setApplicationMenu(null);
 
   const logger = createLogger(createFileSink(join(dataDir, 'logs', 'ivm.log')), { base: { app: 'ivm' } });
   const db = openDatabase(join(dataDir, 'ivm.sqlite'));
@@ -93,18 +95,19 @@ async function main(): Promise<void> {
   const dragIconPath = join(app.getPath('temp'), 'ideal-vm-sftp-drag-icon.png');
   await writeFile(dragIconPath, Buffer.from(SFTP_DRAG_ICON_PNG, 'base64'));
   const ipcLike = {
-    handle: (channel: string, listener: (e: never, p?: unknown) => unknown) => ipcMain.handle(channel, (e: IpcMainInvokeEvent, payload) => (e.senderFrame === e.sender.mainFrame && (e.sender === win.webContents || dockerFiles.isOwner(e.sender) || esxiDatastoreWindows.isOwner(e.sender))) ? (listener as (e: unknown, p?: unknown) => unknown)(e, payload) : { ok: false, error: { code: 'PERMISSION', message: 'Origem não autorizada.' } }),
-    on: (channel: string, listener: (e: never, ...a: unknown[]) => void) => ipcMain.on(channel, (e, ...args) => { if (e.senderFrame === e.sender.mainFrame && (e.sender === win.webContents || (dockerFiles.isOwner(e.sender) && channel === 'ivm:sftp:dragOut'))) (listener as (e: unknown, ...a: unknown[]) => void)(e, ...args); }),
+    handle: (channel: string, listener: (e: never, p?: unknown) => unknown) => ipcMain.handle(channel, (e: IpcMainInvokeEvent, payload) => (e.senderFrame === e.sender.mainFrame && (e.sender === win.webContents || dockerFiles.isOwner(e.sender) || esxiDatastoreWindows.isOwner(e.sender) || consoleWindows.allows(e.sender,channel,payload))) ? (listener as (e: unknown, p?: unknown) => unknown)(e, payload) : { ok: false, error: { code: 'PERMISSION', message: 'Origem não autorizada.' } }),
+    on: (channel: string, listener: (e: never, ...a: unknown[]) => void) => ipcMain.on(channel, (e, ...args) => { if (e.senderFrame === e.sender.mainFrame && (e.sender === win.webContents || (dockerFiles.isOwner(e.sender) && channel === 'ivm:sftp:dragOut') || consoleWindows.allowsSend(e.sender,channel))) (listener as (e: unknown, ...a: unknown[]) => void)(e, ...args); }),
   };
   const trusted = (url: string | undefined) => isTrustedSender(url, devServerUrl);
   const win = createWindow(dataDir);
   const editor = new EditorWindow(sftpHub, win, dataDir, devServerUrl, sender => dockerFiles.isOwner(sender));
   const dockerFiles: DockerFilesWindow = new DockerFilesWindow(sftpHub, win, dataDir, () => ssh.list(), sender => editor.checkOwner(sender), devServerUrl, logger);
+  const consoleWindows=new ConsoleWindows(service,hub,win,dataDir,devServerUrl);
   const esxiDatastoreWindows = new EsxiDatastoreWindows(service,win,dataDir,devServerUrl);
   registerFileIcons(win, sender => dockerFiles.isOwner(sender) || esxiDatastoreWindows.isOwner(sender));
-  win.on('closed', () => { dockerFiles.destroy(); esxiDatastoreWindows.destroy(); });
+  win.on('closed', () => { dockerFiles.destroy(); esxiDatastoreWindows.destroy(); consoleWindows.destroy(); });
   win.on('close', event => { if (!esxiDatastoreWindows.closeBeforeExit() || !editor.closeBeforeExit() || !dockerFiles.closeBeforeExit()) event.preventDefault(); });
-  const extras = { hub, ssh, sshHub, sftpHub, editor, dockerFiles, esxiDatastoreWindows, esxiImportHistory:new EsxiImportHistory(dataDir), dialogs: {
+  const extras = { hub, consoleWindows, ssh, sshHub, sftpHub, editor, dockerFiles, esxiDatastoreWindows, esxiImportHistory:new EsxiImportHistory(dataDir), dialogs: {
     chooseVmPackage: (defaultPath?:string) => dialog.showOpenDialog(win, { ...(defaultPath?{defaultPath}:{}), title: 'Importar OVA, OVF ou VMX', properties: ['openFile'], filters: [{name:'Appliances OVA / OVF e backups VMX',extensions:['ova','ovf','vmx']}] }),
     chooseUploadFiles: () => dialog.showOpenDialog({ title: 'Selecionar arquivos para enviar', properties: ['openFile', 'multiSelections'] }),
     chooseDownloadPath: async (defaultName: string) => { const result = await dialog.showSaveDialog({ title: 'Salvar arquivo remoto', defaultPath: defaultName }); return { canceled: result.canceled, filePath: result.filePath }; },

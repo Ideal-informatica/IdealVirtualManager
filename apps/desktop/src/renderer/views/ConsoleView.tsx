@@ -27,6 +27,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   const rfb = useRef<RFB | null>(null);
   const chan = useRef<IpcChannel | null>(null);
   const sessionId = useRef<string | null>(null);
+  const generation=useRef(0);
   const off = useRef<(() => void) | null>(null);
   const last = useRef<string>(''); // último texto sincronizado (evita eco PC ⇄ VM)
   const [status, setStatus] = useState<Status>('idle');
@@ -36,6 +37,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   const [askClip, setAskClip] = useState(false);
 
   const stop = useCallback(() => {
+    generation.current++;
     off.current?.(); off.current = null;
     try { rfb.current?.disconnect(); } catch { /* já desconectado */ }
     rfb.current = null;
@@ -44,20 +46,21 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   }, []);
 
   const pasteToVm = useCallback(async (force = false) => {
-    if (!rfb.current) return;
+    if (!rfb.current || !clipboardEnabled || rfb.current.viewOnly) return;
     const r = await window.ivm.readClipboard();
     if (!r.ok || !r.data || (!force && r.data === last.current)) return;
     last.current = r.data; rfb.current.clipboardPasteFrom(r.data);
     if (force) onNotice('Texto do PC enviado à área de transferência da VM.');
-  }, [onNotice]);
+  }, [onNotice,clipboardEnabled]);
 
   const start = useCallback(async () => {
-    stop(); setStatus('connecting'); setInfo('Pedindo o console ao ESXi…'); onError(null);
+    stop(); const attempt=generation.current; setStatus('connecting'); setInfo('Pedindo o console ao ESXi…'); onError(null);
     try {
       // assina ANTES de abrir: o host manda a versão RFB logo ao conectar e esse evento não pode se perder
       const early: ConsoleEvent[] = []; let current: ((ev: ConsoleEvent) => void) | null = null;
       off.current = window.ivm.onConsoleEvent((ev) => { if (current) current(ev); else early.push(ev); });
       const s = await unwrap(window.ivm.openConsole({ connectionId, vmId }));
+      if(attempt!==generation.current||!box.current){window.ivm.closeConsole(s.id);return;}
       sessionId.current = s.id; setViewOnly(s.viewOnly);
       const ch = new IpcChannel(s.id); chan.current = ch;
       const r = new RFB(box.current!, ch, { shared: true });
@@ -66,6 +69,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       r.addEventListener('disconnect', () => { setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => x || 'Console desconectado.'); });
       r.addEventListener('securityfailure', () => { setStatus('error'); setInfo('Falha de segurança ao abrir o console.'); });
       r.addEventListener('clipboard', (e) => {
+        if(s.viewOnly||!clipboardEnabled)return;
         const text = (e as CustomEvent<{ text: string }>).detail.text;
         last.current = text; void window.ivm.writeClipboard(text); onNotice('Texto copiado da VM para a área de transferência do PC.');
       });
@@ -75,8 +79,8 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
         if (ev.type === 'data') ch.deliver(ev.data); else { setInfo(ev.reason || 'Console encerrado.'); ch.remoteClosed(); }
       };
       early.filter((e) => e.id === s.id).forEach(current);
-    } catch (e) { setStatus('error'); setInfo(errorMessage(e)); stop(); }
-  }, [connectionId, vmId, fit, stop, onError, onNotice]);
+    } catch (e) { if(attempt===generation.current){setStatus('error'); setInfo(errorMessage(e)); stop();} }
+  }, [connectionId, vmId, fit, stop, onError, onNotice,clipboardEnabled]);
 
   // reconecta só quando muda a VM/estado de energia (start/stop são estáveis o bastante)
   useEffect(() => { if (powered) void start(); return stop; }, [powered, connectionId, vmId]);
@@ -118,3 +122,4 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
     </div>
   );
 }
+

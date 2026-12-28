@@ -36,6 +36,9 @@ const mainApi: IvmApi = {
   trustCertificate: (req) => invoke(IPC_CHANNELS.certificateTrust, req),
   powerAction: (req) => invoke(IPC_CHANNELS.vmPower, req),
   getVmDetails: (req) => invoke(IPC_CHANNELS.vmDetails, req),
+  removeVm: req => invoke(IPC_CHANNELS.vmRemove,req),
+  openConsoleWindow: req => invoke(IPC_CHANNELS.consoleWindowOpen,req),
+  getConsoleWindowContext: () => invoke(IPC_CHANNELS.consoleWindowContext),
   openConsole: (req) => invoke(IPC_CHANNELS.consoleOpen, req),
   sendConsole: (id, data) => ipcRenderer.send(IPC_SEND.consoleSend, id, data),
   closeConsole: (id) => ipcRenderer.send(IPC_SEND.consoleClose, id),
@@ -147,6 +150,11 @@ const datastoreApi = {
   esxiDatastore: mainApi.esxiDatastore, getEsxiDatastoreWindowContext: mainApi.getEsxiDatastoreWindowContext,
   onEsxiDatastoreProgress: mainApi.onEsxiDatastoreProgress, fileIcon: mainApi.fileIcon,
 };
+const consoleApi = {
+  getConsoleWindowContext: mainApi.getConsoleWindowContext, openConsole: mainApi.openConsole,
+  sendConsole: mainApi.sendConsole, closeConsole:mainApi.closeConsole, onConsoleEvent:mainApi.onConsoleEvent,
+  readClipboard:mainApi.readClipboard, writeClipboard:mainApi.writeClipboard,
+};
 const api = process.argv.includes('--ivm-editor') ? { editor } : process.argv.includes('--ivm-docker-files') ? filesApi
-  : process.argv.includes('--ivm-esxi-datastore') ? datastoreApi : mainApi;
+  : process.argv.includes('--ivm-esxi-datastore') ? datastoreApi : process.argv.includes('--ivm-console') ? consoleApi : mainApi;
 contextBridge.exposeInMainWorld('ivm', api);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ConnectionInventoryDTO, VmDTO, VmDetailsDTO } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { POWER_LABELS } from '../labels';
+import { VmIconButton, VmStateIcon } from '../vm-icons';
 import { ConsoleView } from './ConsoleView';
 import type { VmActions } from '../vmActions';
 
@@ -26,12 +27,12 @@ export function VmPage({ entry, vm, actions, reloadToken, onBack, initialTab, on
   const header = (
     <header>
       <button onClick={onBack}>← {entry.connection.name}</button>
-      <h3>{vm.name} <small className="muted">({POWER_LABELS[vm.powerState]})</small></h3>
+      <h3 className="vm-name"><VmStateIcon state={vm.powerState}/>{vm.name} <small className="muted">({POWER_LABELS[vm.powerState]})</small></h3>
       <div className="vm-actions">
         {actions.rowButtons(entry, vm)}
-        {vm.ipAddress && <button onClick={() => onOpenSsh(vm.name, vm.ipAddress!)}>SSH…</button>}
-        {actions.canEdit(entry) && <button disabled={actions.busy} onClick={()=>actions.openRename(entry,vm)}>Renomear…</button>}
-        {actions.canEdit(entry) && <button className="primary" onClick={() => actions.openEdit(entry, vm)}>Editar configurações…</button>}
+        {vm.ipAddress && <VmIconButton icon="terminal" label="SSH…" onClick={()=>onOpenSsh(vm.name,vm.ipAddress!)}/>}
+        {actions.canEdit(entry) && <VmIconButton icon="edit" label="Renomear…" disabled={actions.busy} onClick={()=>actions.openRename(entry,vm)}/>}
+        {actions.canEdit(entry) && <VmIconButton icon="settings" label="Editar configurações…" disabled={actions.busy} onClick={()=>actions.openEdit(entry,vm)}/>}
         {actions.readOnly(entry) && <small className="muted">Somente leitura: edição desativada</small>}
       </div>
     </header>

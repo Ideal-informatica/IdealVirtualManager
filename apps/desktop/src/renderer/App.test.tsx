@@ -734,6 +734,43 @@ describe('App', () => {
       hosts: [{ id: 'h', name: 'esxi-lab-01', vms: [{ id: 'c1:1', name: 'lab-dc01', kind: 'vm-vmware', powerState: power, ipAddress: null }] }],
     }] });
 
+    it('painel abre inventário filtrado e exibe campos nativos de armazenamento',async()=>{
+      const sample=inv(true,'on');
+      const host=sample.connections[0]!.hosts[0]!;
+      host.vms[0]={...host.vms[0]!,usedBytes:2147483648,provisionedBytes:10737418240,memoryMiB:4096,dnsName:'lab.local'};
+      host.vms.push({...host.vms[0]!,id:'c1:2',name:'VM desligada',powerState:'off'});
+      mockApi({getInventory:vi.fn(async()=>okR(sample)),getDashboard:vi.fn(async()=>okR({...emptyDash,connections:[conn]}))});
+      const user=userEvent.setup();render(<App/>);
+      await user.click(await screen.findByRole('button',{name:/1 Ligadas/}));
+      const table=within(await within(screen.getByRole('main')).findByRole('table'));
+      expect(table.getByRole('columnheader',{name:'Provisionado'})).toBeTruthy();
+      expect(table.getByText('10 GiB')).toBeTruthy();expect(table.getByText('2 GiB')).toBeTruthy();
+      expect(table.getByText('4 GiB')).toBeTruthy();expect(table.getByText('lab.local')).toBeTruthy();
+      expect(table.queryByRole('button',{name:'VM desligada'})).toBeNull();
+      await user.selectOptions(screen.getByLabelText('Filtrar estado das VMs'),'off');
+      expect(table.getByRole('button',{name:'VM desligada'})).toBeTruthy();
+    });
+    it('remover do inventário e destruir usam confirmações e modos distintos',async()=>{
+      const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'off'))),removeVm:vi.fn(async()=>okR({state:'succeeded' as const,message:'ok'}))});
+      const user=userEvent.setup();render(<App/>);
+      await user.click(await screen.findByRole('button',{name:'Inventário'}));
+      await user.click(await screen.findByRole('button',{name:'Excluir definitivamente do disco'}));
+      const dlg=within(screen.getByRole('alertdialog'));
+      expect((dlg.getByRole('button',{name:'Excluir do disco'}) as HTMLButtonElement).disabled).toBe(true);
+      await user.click(dlg.getByRole('checkbox'));
+      await user.click(dlg.getByRole('button',{name:'Excluir do disco'}));
+      await waitFor(()=>expect(api.removeVm).toHaveBeenCalledWith({connectionId:'c1',vmId:'c1:1',mode:'destroy',confirmed:true,acknowledgeDiskDeletion:true}));
+      await user.click(await screen.findByRole('button',{name:'Remover do inventário'}));
+      await user.click(within(screen.getByRole('alertdialog')).getByRole('button',{name:'Remover do inventário'}));
+      await waitFor(()=>expect(api.removeVm).toHaveBeenCalledWith({connectionId:'c1',vmId:'c1:1',mode:'unregister',confirmed:true}));
+    });
+    it('abre console em janela separada pelo ícone da VM selecionada',async()=>{
+      const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on'))),openConsoleWindow:vi.fn(async()=>okR(null))});
+      const user=userEvent.setup();render(<App/>);
+      await user.click(await screen.findByRole('button',{name:'Inventário'}));
+      await user.click(await screen.findByRole('button',{name:'Abrir console em janela separada'}));
+      expect(api.openConsoleWindow).toHaveBeenCalledWith({connectionId:'c1',vmId:'c1:1'});
+    });
     it('ligar não pede confirmação; desligar pede e envia confirmed:true', async () => {
       const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'off'))) });
       const user = userEvent.setup();

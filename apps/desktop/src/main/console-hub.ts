@@ -62,6 +62,7 @@ export class ConsoleHub {
       onData: (d) => { if (alive()) owner.send(IPC_EVENTS.consoleData, id, d); },
       onClose: (reason) => { this.sessions.delete(id); if (alive()) owner.send(IPC_EVENTS.consoleState, id, { closed: true, reason }); },
     });
+    if (!alive()) { chan.close(); throw new Error('Janela do console encerrada.'); }
     this.sessions.set(id, { chan, owner, filter: t.viewOnly ? new RfbInputFilter() : null });
     this.logger.info('console aberto', { sessionId: id, viewOnly: t.viewOnly });
     return { id, viewOnly: t.viewOnly, title: t.title };
@@ -82,6 +83,8 @@ export class ConsoleHub {
     this.sessions.delete(id as string);
     s.chan.close();
   }
+
+  closeOwner(owner: SenderLike): void { for (const [id,s] of this.sessions) if(s.owner===owner)this.close(owner,id); }
 
   closeAll(): void { for (const [id, s] of this.sessions) { this.sessions.delete(id); s.chan.close(); } }
 }

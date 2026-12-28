@@ -1,6 +1,15 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.9  
+**Versão de desenvolvimento:** 0.7.10  
+
+### Novidades 0.7.10
+
+- Inventário de VMs com ícones de energia, armazenamento provisionado/comprometido, IP, memória configurada e DNS informado pelo convidado.
+- Painel com totais clicáveis, filtros de estado e plataformas configuradas; contagem Docker pelo catálogo dedicado.
+- Ações compactas com ícones e edição em tema escuro; menu nativo oculto.
+- ESXi: remover do inventário sem excluir arquivos ou excluir do disco pela API nativa, com confirmação reforçada e VM desligada.
+- Console remoto em janela independente por VM, com posição/tamanho persistidos e acesso restrito à própria VM.
+- Mantido o mecanismo de importação OVA/OVF e a medição de transferência da versão anterior.
 
 ### Novidades 0.7.9
 

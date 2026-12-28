@@ -9,6 +9,7 @@ import { createAvailabilityCheck } from './ssh-availability';
 import { IvmError } from '@ivm/core';
 import type { Logger } from '@ivm/security';
 import { IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type IpcChannel, type IpcResult, type SftpProgressDTO } from '@ivm/shared';
+import type { ConsoleWindows } from './console-window';
 import type { ConsoleHub, SenderLike } from './console-hub';
 import type { SshHub } from './ssh-hub';
 import type { SftpHub } from './sftp-hub';
@@ -28,6 +29,7 @@ export interface IpcExtras {
   dockerFiles?: Pick<DockerFilesWindow, 'open' | 'isOwner' | 'allows'>;
   esxiDatastoreWindows?: Pick<EsxiDatastoreWindows, 'open' | 'isOwner' | 'allows' | 'context' | 'run'>;
   editor?: Pick<EditorWindow, 'open' | 'checkSession'>;
+  consoleWindows?: Pick<ConsoleWindows,'open'|'context'|'isOwner'|'allows'>;
   hub: ConsoleHub;
   ssh: SshService;
   sshHub: SshHub;
@@ -59,6 +61,9 @@ export function registerIpcHandlers(
     [IPC_CHANNELS.dashboardGet]: () => service.getDashboard(),
     [IPC_CHANNELS.certificateProbe]: (p) => service.probeCertificate(p),
     [IPC_CHANNELS.certificateTrust]: (p) => service.trustCertificate(p),
+    [IPC_CHANNELS.consoleWindowOpen]: (p,e) => need(need(extras).consoleWindows).open(need(e.sender),p),
+    [IPC_CHANNELS.consoleWindowContext]: (_p,e) => need(need(extras).consoleWindows).context(need(e.sender)),
+    [IPC_CHANNELS.vmRemove]: p => service.removeVm(p),
     [IPC_CHANNELS.consoleOpen]: (p, e) => need(extras).hub.openSession(need(e.sender), p),
     [IPC_CHANNELS.sshAvailability]: (id) => checkAvailability(need(extras).ssh.list(), id),
     [IPC_CHANNELS.dockerFilesOpen]: (p, e) => need(need(extras).dockerFiles).open(need(e.sender), p),
@@ -217,7 +222,8 @@ export function registerIpcHandlers(
   for (const [channel, route] of Object.entries(routes) as Array<[IpcChannel, (p: unknown, e: IpcEventLike) => unknown]>) {
     ipc.handle(channel, async (event, payload): Promise<IpcResult<unknown>> => {
       if (!isTrusted(event.senderFrame?.url) || (event.sender && extras?.dockerFiles?.isOwner(event.sender) && !extras.dockerFiles.allows(channel, payload)) ||
-        (event.sender && extras?.esxiDatastoreWindows?.isOwner(event.sender) && !extras.esxiDatastoreWindows.allows(event.sender,channel,payload))) {
+        (event.sender && extras?.esxiDatastoreWindows?.isOwner(event.sender) && !extras.esxiDatastoreWindows.allows(event.sender,channel,payload)) ||
+        (event.sender && extras?.consoleWindows?.isOwner(event.sender) && !extras.consoleWindows.allows(event.sender,channel,payload))) {
         logger.warn('IPC recusado: remetente não confiável', { channel });
         return { ok: false, error: { code: 'PERMISSION', message: 'Origem não autorizada.' } };
       }

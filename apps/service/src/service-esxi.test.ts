@@ -70,6 +70,20 @@ describe('ESXi pelo serviço (certificado → teste → inventário)', () => {
     expect(dash.metrics.find((m) => m.name === 'cpu')).toMatchObject({ used: 3600, total: 19200, source: 'esxi:quickStats' });
   });
 
+  it('remoção exige confirmação, VM correta, RW e confirmação adicional para destruir',async()=>{
+    const {service}=setup();
+    const c=await trusted(service,{readOnly:false});
+    const ref={connectionId:c.id,vmId:c.id+':3'};
+    await expect(service.removeVm({...ref,mode:'unregister',confirmed:false})).rejects.toMatchObject({code:'VALIDATION'});
+    await expect(service.removeVm({...ref,mode:'destroy',confirmed:true})).rejects.toMatchObject({code:'VALIDATION'});
+    await expect(service.removeVm({...ref,vmId:'other:3',mode:'unregister',confirmed:true})).rejects.toMatchObject({code:'VALIDATION'});
+    expect(fake.stats.mutations).toEqual([]);
+    expect(await service.removeVm({...ref,mode:'unregister',confirmed:true})).toMatchObject({state:'succeeded'});
+    expect(await service.removeVm({...ref,mode:'destroy',confirmed:true,acknowledgeDiskDeletion:true})).toMatchObject({state:'succeeded'});
+    expect(fake.stats.mutations).toEqual(['UnregisterVM','Destroy_Task']);
+    await service.dispose();
+  });
+
   it('confirmar fingerprint errada é recusado e nada é gravado', async () => {
     const { service } = setup();
     const c = await create(service);

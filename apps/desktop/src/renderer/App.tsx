@@ -9,7 +9,7 @@ import { useVmActions } from './vmActions';
 import { DockerView } from './views/DockerView';
 import { ConnectionsView } from './views/ConnectionsView';
 import { DashboardView } from './views/DashboardView';
-import { InventoryView, type ServerTab } from './views/InventoryView';
+import { InventoryView, type ServerTab, type VmFilter } from './views/InventoryView';
 import { SshView } from './views/SshView';
 import { EsxiTasksView } from './views/EsxiTasksView';
 import { AboutView } from './views/AboutView';
@@ -17,6 +17,8 @@ import { VmPage } from './views/VmDetailPanel';
 
 export function App() {
   const [view, setView] = useState<View>('dashboard');
+  const [inventoryFilter,setInventoryFilter]=useState<VmFilter>('all');
+  const [inventoryPlatform,setInventoryPlatform]=useState<ConnectionDTO['platform']|null>(null);
   const [serverTab,setServerTab]=useState<ServerTab>('info');
   const [dockerRefresh, refreshDocker] = useState(0);
   const [sshMode, setSshMode] = useState<'servers' | 'workspace' | 'sftp'>('servers');
@@ -60,7 +62,7 @@ export function App() {
 
   const actions = useVmActions({ onChanged: refresh, onError: setError, onNotice: setNotice });
 
-  const openServer = useCallback((connectionId: string, tab: ServerTab = 'info') => { setSel({ connectionId, vmId: null }); setServerTab(tab); setView('server'); }, []);
+  const openServer = useCallback((connectionId: string, tab: ServerTab = 'info') => { setInventoryFilter('all');setInventoryPlatform(null);setSel({ connectionId, vmId: null }); setServerTab(tab); setView('server'); }, []);
   const openVm = useCallback((connectionId: string, vmId: string, tab?: 'console') => { setSel({ connectionId, vmId, ...(tab ? { tab } : {}) }); setView('vm'); }, []);
   const entryOf = (id: string | null): ConnectionInventoryDTO | undefined => inventory?.connections.find((c) => c.connection.id === id);
 
@@ -115,7 +117,7 @@ export function App() {
         <button onClick={() => view === 'docker' ? refreshDocker(n => n + 1) : void refresh()}>Atualizar</button>
       </header>
       {view !== 'ssh' && view !== 'about' && <Sidebar view={view} inventory={inventory} selectedConnectionId={sel.connectionId} selectedVmId={sel.vmId}
-        onNavigate={setView} onSelectServer={openServer} onSelectVm={openVm} onContext={contextOf} />}
+        onNavigate={v=>{if(v==='inventory'){setInventoryFilter('all');setInventoryPlatform(null);}setView(v);}} onSelectServer={openServer} onSelectVm={openVm} onContext={contextOf} />}
       <div className="ivm-flashes" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
         <ErrorBanner message={error} onClose={() => { setFocused(false); setError(null); }} />
@@ -127,10 +129,10 @@ export function App() {
         {loading && view !== 'about' && <p>Carregando…</p>}
         {view === 'docker' && <DockerView refresh={dockerRefresh} onServers={() => { setSshMode('servers'); setView('ssh'); }} onNotice={setNotice} />}
         {view === 'about' && <AboutView />}
-        {!loading && view === 'dashboard' && <DashboardView data={dashboard} onGoToConnections={() => setView('connections')} />}
+        {!loading && view === 'dashboard' && <DashboardView data={dashboard} inventory={inventory} onGoToConnections={() => setView('connections')} onShowVms={(filter,platform)=>{setInventoryFilter(filter);setInventoryPlatform(platform??null);setView('inventory');}} onOpenDocker={()=>setView('docker')}/>}
         {!loading && view === 'connections' && <ConnectionsView onDocker={() => setView('docker')} connections={connections} inventory={inventory} onChanged={refresh} onError={setError} />}
-        {!loading && view === 'inventory' && <InventoryView data={inventory} connectionId={null} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
-        {!loading && view === 'server' && <InventoryView data={inventory} connectionId={sel.connectionId} actions={actions} onOpenVm={openVm} onContext={vmContext} serverTab={serverTab} onServerTab={setServerTab} onChanged={refresh} />}
+        {!loading && view === 'inventory' && <InventoryView data={inventory} connectionId={null} filter={inventoryFilter} onFilter={setInventoryFilter} platform={inventoryPlatform} actions={actions} onOpenVm={openVm} onContext={vmContext} />}
+        {!loading && view === 'server' && <InventoryView data={inventory} connectionId={sel.connectionId} filter={inventoryFilter} onFilter={setInventoryFilter} actions={actions} onOpenVm={openVm} onContext={vmContext} serverTab={serverTab} onServerTab={setServerTab} onChanged={refresh} />}
         {!loading && view === 'vm' && (pageEntry && pageVm
           ? <VmPage key={`${pageVm.id}:${sel.tab ?? ''}`} entry={pageEntry} vm={pageVm} actions={actions} reloadToken={inventory} initialTab={sel.tab ?? 'resumo'} onNotice={setNotice} onError={setError} onBack={() => openServer(pageEntry.connection.id,'vms')} onOpenSsh={openSshFor} />
           : <Empty title="Máquina virtual não encontrada"><p>Ela pode ter sido removida ou renomeada.</p><button onClick={() => setView('inventory')}>Voltar ao inventário</button></Empty>)}
