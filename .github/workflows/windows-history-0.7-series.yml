@@ -1,0 +1,104 @@
+name: Complete 0.7 historical Windows distributions
+on:
+  push:
+    branches: [release/windows-history-0.7-series]
+permissions:
+  contents: read
+jobs:
+  build-publish:
+    name: Windows v${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        include:
+          - version: '0.7.0'
+            sha: 292ac36b467bc17765da17cb66ee2d41ad129dc6
+          - version: '0.7.1'
+            sha: 7f340677e4b5af0e63fecab61c75313802b11382
+          - version: '0.7.2'
+            sha: 7b91b6b19bd73dbf36a86a6835bfbf864e417ded
+          - version: '0.7.3'
+            sha: bc501d9e5215530f217011987ff60a7aa452d7bb
+          - version: '0.7.4'
+            sha: 7940693972385306ce0fa9a059bbdcf2376a13d6
+          - version: '0.7.5'
+            sha: 1a5529b938da8d07cc64401d9845910734defb02
+          - version: '0.7.6'
+            sha: 5361bf98ba7c4794652a7662febd05f4fd9d4a0b
+          - version: '0.7.7'
+            sha: bc928cbb05ce72bebb897aa93b3f15f02d9ccb81
+          - version: '0.7.8'
+            sha: 1a6d2620f8d4ba8a08ce3a272d70326c2024e6b8
+          - version: '0.7.9'
+            sha: 1ed0aab4766458762c6fde17e350f10367d6b3c5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build and validate this exact release
+        env:
+          VERSION: ${{ matrix.version }}
+          COMMIT: ${{ matrix.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$COMMIT" ]]
+          [[ "$(node -p "require('./apps/desktop/package.json').version")" == "$VERSION" ]]
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386
+          npm install -g "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          IVM_BUILD_MODE=wine IVM_OUTPUT_DIR="$RUNNER_TEMP/assets" bash scripts/build-windows-local.sh --local
+      - name: Verify and attach Windows assets to original release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ matrix.version }}
+          COMMIT: ${{ matrix.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="Ideal-informatica/IdealVirtualManager"
+          tag="v$VERSION"
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$COMMIT" ]]
+          [[ "$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft)" == false ]]
+          cd "$RUNNER_TEMP/assets"
+          files=("IVM-Instalador-Windows-x64-$tag.exe" "IVM-Windows-x64-$tag.zip" "IVM-atualizacao-app-$tag.zip" "IVM-app.asar.unpacked-$tag.zip")
+          sums="SHA256SUMS-$tag.txt"
+          sha256sum --check --strict "$sums"
+          for f in "${files[@]}"; do [[ -s "$f" ]]; sha256sum "$f" | grep -Fx -f - "$sums"; done
+          [[ "$(unzip -Z1 "${files[2]}")" == app.asar ]]
+          for f in "${files[@]:1}"; do unzip -tqq "$f"; done
+          [[ "$(head -c 2 "${files[0]}")" == MZ ]]
+          [[ "$(gh release view "$tag" -R "$repo" --json assets --jq '.assets | length')" == 0 ]] || { echo 'Existing files: refusing to overwrite'; exit 1; }
+          gh release upload "$tag" "${files[@]}" "$sums" -R "$repo"
+          printf '%s\n' "${files[@]}" "$sums" | sort > "$RUNNER_TEMP/expected-assets.txt"
+          gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/uploaded-assets.txt"
+          diff -u "$RUNNER_TEMP/expected-assets.txt" "$RUNNER_TEMP/uploaded-assets.txt"
+          gh release view "$tag" -R "$repo" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          cat >> "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+
+          ### Distribuição Windows x64
+          
+          Pacotes compilados a partir do commit original desta versão, após verificação do projeto e validação de integridade.
+          
+          - Instalador completo.
+          - Portátil completo.
+          - ZIP de atualização contendo exclusivamente app.asar.
+          - ZIP de módulos nativos app.asar.unpacked.
+          - SHA256SUMS com hashes dos quatro arquivos.
+          - Código-fonte em ZIP e tar.gz, gerado pelo GitHub.
+          
+          Esta é uma versão histórica. Feche o aplicativo antes de atualizar, preserve o perfil e os módulos nativos e prefira a versão mais recente para uso.
+          NOTES
+          gh release edit "$tag" -R "$repo" --notes-file "$RUNNER_TEMP/release-notes.md" --latest=false
+          gh release view "$tag" -R "$repo" --json url,assets --jq '"RELEASE " + .url + " assets=" + (.assets|length|tostring)'
