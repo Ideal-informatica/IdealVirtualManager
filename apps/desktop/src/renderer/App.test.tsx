@@ -750,6 +750,20 @@ describe('App', () => {
       await user.selectOptions(screen.getByLabelText('Filtrar estado das VMs'),'off');
       expect(table.getByRole('button',{name:'VM desligada'})).toBeTruthy();
     });
+    it('painel mostra Docker somente para o catálogo configurado e não consulta todos os perfis SSH',async()=>{
+      localStorage.setItem('ivm.docker.servers.v1',JSON.stringify(['p1']));
+      try{
+        const api=mockApi({listSshProfiles:vi.fn(async()=>okR([sshP(),sshP({id:'p2'})])),
+          docker:vi.fn(async()=>okR({rows:[['id','container','img','running']],logs:''}))});
+        const user=userEvent.setup();render(<App/>);
+        await waitFor(()=>expect(screen.getByRole('button',{name:/1 Containers Docker/})).toBeTruthy());
+        expect(api.docker).toHaveBeenCalledWith({profileId:'p1',action:'containers'});
+        expect(api.docker).not.toHaveBeenCalledWith({profileId:'p2',action:'containers'});
+        expect(screen.queryByRole('button',{name:/Proxmox/})).toBeNull();
+        await user.click(screen.getByRole('button',{name:/1 Containers Docker/}));
+        expect(await screen.findByRole('button',{name:'Docker',exact:true})).toBeTruthy();
+      }finally{localStorage.removeItem('ivm.docker.servers.v1');}
+    });
     it('remover do inventário e destruir usam confirmações e modos distintos',async()=>{
       const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'off'))),removeVm:vi.fn(async()=>okR({state:'succeeded' as const,message:'ok'}))});
       const user=userEvent.setup();render(<App/>);

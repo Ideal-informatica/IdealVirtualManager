@@ -60,6 +60,7 @@ export function DashboardView({ data, inventory, onGoToConnections, onShowVms, o
         {cards.map(([label,count,filter])=><button type="button" className="card dashboard-card" key={label} onClick={()=>onShowVms(filter)}><span className="card-n">{fmt(count)}</span><span>{label}</span></button>)}
         {docker.configured>0&&<button type="button" className="card dashboard-card" onClick={onOpenDocker}><span className="card-n">{docker.loading?'…':docker.reachable?fmt(docker.total):'—'}</span><span>Containers Docker</span><small className="muted">{docker.loading?'Consultando servidores…':docker.reachable?fmt(docker.running)+' em execução'+(docker.reachable<docker.configured?' · parcial':''):'Não foi possível consultar'}</small></button>}
       </div>
+      {docker.configured>0&&<p className="muted">Total de VMs e containers: {docker.loading?'…':docker.reachable===docker.configured?fmt(c.total+docker.total):docker.reachable?fmt(c.total+docker.total)+' (parcial)':'indisponível'}</p>}
       {(configured.length>0||docker.configured>0)&&<div className="dashboard-platforms">
         {configured.map(platform=>{
           const entries=(inventory?.connections??[]).filter(x=>x.connection.platform===platform);
