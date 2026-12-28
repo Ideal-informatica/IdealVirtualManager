@@ -23,6 +23,8 @@ interface Props {
   connectionId: string; vmId: string; vmName: string; powered: boolean; clipboardEnabled: boolean; canEdit: boolean;
   active?: boolean; onClipboardEnabled: () => void; onNotice: (m: string) => void; onError: (m: string | null) => void;
 }
+// noVNC 1.7 exposes these documented members, missing in its bundled TS declaration.
+type ConsoleRfb = RFB & {sendKey(keysym:number,code:string,down?:boolean):void;qualityLevel:number};
 type Status = 'idle' | 'connecting' | 'connected' | 'closed' | 'error';
 
 export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnabled, canEdit, active=true, onClipboardEnabled, onNotice, onError }: Props) {
@@ -35,8 +37,8 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   const fullPending=useRef(false);
   const [fullscreen,setFullscreen]=useState(false);
   const [typing,setTyping]=useState(false);
-  const [askPaste,setAskPaste]=useState<{keys:number[];session:RFB;epoch:number}|null>(null);
-  const rfb = useRef<RFB | null>(null);
+  const [askPaste,setAskPaste]=useState<{keys:number[];session:ConsoleRfb;epoch:number}|null>(null);
+  const rfb = useRef<ConsoleRfb | null>(null);
   const chan = useRef<IpcChannel | null>(null);
   const sessionId = useRef<string | null>(null);
   const generation=useRef(0);
@@ -57,7 +59,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
     sessionId.current = null; chan.current = null;
   }, []);
 
-  const currentInput = useCallback((r: RFB, epoch: number) =>
+  const currentInput = useCallback((r: ConsoleRfb, epoch: number) =>
     activeRef.current && ready.current && rfb.current===r && !r.viewOnly && pasteEpoch.current===epoch, []);
   const syncClipboard = useCallback(async (force=false) => {
     const r=rfb.current,epoch=pasteEpoch.current;
@@ -67,7 +69,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
     last.current=result.data;r.clipboardPasteFrom(result.data);
   },[clipboardEnabled,currentInput]);
 
-  const typeText = useCallback(async (request:{keys:number[];session:RFB;epoch:number})=>{
+  const typeText = useCallback(async (request:{keys:number[];session:ConsoleRfb;epoch:number})=>{
     const {keys,session,epoch}=request;
     if(!currentInput(session,epoch))return;
     setTyping(true);
@@ -130,7 +132,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       if(attempt!==generation.current||!box.current){window.ivm.closeConsole(s.id);return;}
       sessionId.current = s.id; setViewOnly(s.viewOnly);
       const ch = new IpcChannel(s.id); chan.current = ch;
-      const r = new RFB(box.current!, ch, { shared: true });
+      const r = new RFB(box.current!, ch, { shared: true }) as ConsoleRfb;
       r.scaleViewport = fit; r.viewOnly = s.viewOnly; r.focusOnClick = true; r.showDotCursor = true; r.qualityLevel=9;
       r.addEventListener('connect', () => { if(attempt!==generation.current)return; ready.current=true; setStatus('connected'); setInfo(s.viewOnly ? 'Somente visualização (conexão em modo somente leitura).' : 'Conectado.'); if(activeRef.current)r.focus(); });
       r.addEventListener('disconnect', () => { if (attempt !== generation.current) return; ready.current=false; pasteEpoch.current++; setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => !x || x === 'Conectado.' || x.startsWith('Somente visualização') ? 'Console desconectado.' : x); });

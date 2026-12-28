@@ -20,7 +20,7 @@ it('monta sessões uma vez, alterna, destaca e fecha uma aba sem remontar a rest
   const detach=vi.fn(async()=>{onChange(state([a],a,3));return {ok:true as const,data:null};});
   const close=vi.fn(async()=>({ok:true as const,data:null}));
   window.ivm={getConsoleWindowContext:async()=>({ok:true,data:state([a,b],a,1)}),
-    onConsoleWindowChanged:cb=>{onChange=cb;return()=>undefined;},selectConsoleTab:select,detachConsoleTab:detach,closeConsoleTab:close} as IvmApi;
+    onConsoleWindowChanged:(cb:(state:ConsoleWorkspaceContext)=>void)=>{onChange=cb;return()=>undefined;},selectConsoleTab:select,detachConsoleTab:detach,closeConsoleTab:close} as unknown as IvmApi;
   render(<ConsoleWorkspace/>);
   const windows=await screen.findByRole('tab',{name:'Windows'});
   expect(windows.getAttribute('aria-selected')).toBe('true');
