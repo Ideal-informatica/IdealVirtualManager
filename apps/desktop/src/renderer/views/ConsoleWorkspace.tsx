@@ -8,12 +8,9 @@ const keyOf=(ref:VmRef)=>JSON.stringify([ref.connectionId,ref.vmId]);
 
 function ConsolePane({tab,active,id}:{tab:ConsoleWindowContext;active:boolean;id:string}){
   const [error,setError]=useState<string|null>(null);
-  const [notice,setNotice]=useState('');
-  useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(''),2200);return()=>window.clearTimeout(timer);},[notice]);
   return <section className="console-tab-pane" role="tabpanel" id={id} aria-labelledby={id+'-tab'} hidden={!active}>
     {error&&<p role="alert" className="error-text">{error}</p>}
-    {notice&&<p role="status" className="console-pane-notice">{notice}</p>}
-    <ConsoleView {...tab} active={active} canEdit={false} onClipboardEnabled={()=>undefined} onNotice={setNotice} onError={setError}/>
+    <ConsoleView {...tab} active={active} canEdit={false} onClipboardEnabled={()=>undefined} onError={setError}/>
   </section>;
 }
 export function ConsoleWorkspace(){

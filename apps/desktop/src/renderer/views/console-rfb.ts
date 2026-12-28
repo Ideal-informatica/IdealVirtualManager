@@ -47,16 +47,14 @@ export class ConsoleRfbCompatibility {
   }
 }
 
-/** RFB KeyEvent takes X11 keysyms, not DOM keycodes. No clipboard contents are logged. */
-export function consoleTextKeys(text:string):number[] {
-  const keys:number[]=[];
-  for(const char of text.replace(/\r\n?/g,'\n')){
-    const n=char.codePointAt(0)!;
-    if(n===10)keys.push(0xff0d);
-    else if(n===9)keys.push(0xff09);
-    else if(n>=32&&n!==127&&!(n>=128&&n<160))keys.push(n<=255?n:0x01000000|n);
-    else throw new Error('A área de transferência contém caracteres de controle não suportados.');
-    if(keys.length>8192)throw new Error('O texto é muito longo para colagem por teclado (limite de 8192 caracteres). Use a sincronização da área de transferência.');
-  }
-  return keys;
+/** Encaminha somente os atalhos de clipboard; o texto viaja em ClientCutText/ExtendedClipboard.
+ * Nunca traduza o conteúdo do clipboard em teclas, inclusive Enter ou Tab.
+ */
+export function sendConsoleClipboardShortcut(rfb:{sendKey(keysym:number,code:string,down?:boolean):void},key:'c'|'v',shift=false):void {
+  rfb.sendKey(0xffe3,'ControlLeft',true);
+  try{
+    if(shift)rfb.sendKey(0xffe1,'ShiftLeft',true);
+    try{rfb.sendKey(key==='c'?0x63:0x76,key==='c'?'KeyC':'KeyV');}
+    finally{if(shift)rfb.sendKey(0xffe1,'ShiftLeft',false);}
+  }finally{rfb.sendKey(0xffe3,'ControlLeft',false);}
 }

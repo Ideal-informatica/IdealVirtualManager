@@ -11,14 +11,14 @@ import { IVM_TERMINAL_THEME } from './terminalTheme';
 const rfbs = vi.hoisted(() => [] as Array<Record<string, any>>); // eslint-disable-line @typescript-eslint/no-explicit-any
 vi.mock('@novnc/novnc', () => ({
   default: class FakeRfb extends EventTarget {
-    received: ArrayBuffer[] = []; pasted: string[] = []; keys: number[] = []; keyEvents: Array<{key:number;code:string;down?:boolean}>=[]; ctrl = 0; disconnected = false;
+    received: ArrayBuffer[] = []; pasted: string[] = []; clipboardActions: string[] = []; keys: number[] = []; keyEvents: Array<{key:number;code:string;down?:boolean}>=[]; ctrl = 0; disconnected = false;
     scaleViewport = false; viewOnly = false; focusOnClick = false; showDotCursor = false;
     constructor(public target: HTMLElement, public channel: { onmessage: ((e: { data: ArrayBuffer }) => void) | null; readyState: number }, public opts: unknown) {
       super(); rfbs.push(this as never);
       channel.onmessage = (e) => { this.received.push(e.data); };
       queueMicrotask(() => this.dispatchEvent(new Event('connect')));
     }
-    disconnect() { this.disconnected = true; } sendCtrlAltDel() { this.ctrl += 1; } clipboardPasteFrom(t: string) { this.pasted.push(t); } focus() { /* noop */ } blur() { /* noop */ } sendKey(key:number,code:string,down?:boolean) { this.keys.push(key);this.keyEvents.push({key,code,down}); }
+    disconnect() { this.disconnected = true; } sendCtrlAltDel() { this.ctrl += 1; } clipboardPasteFrom(t: string) { this.pasted.push(t); this.clipboardActions.push('clipboard'); } focus() { /* noop */ } blur() { /* noop */ } sendKey(key:number,code:string,down?:boolean) { this.keys.push(key);this.keyEvents.push({key,code,down});this.clipboardActions.push(code); }
   },
 }));
 vi.mock('@xterm/xterm', () => ({
@@ -1121,7 +1121,9 @@ describe('App', () => {
         await waitFor(() => expect(api.writeClipboard).toHaveBeenCalledWith('copiado na VM'));
         await user.click(screen.getByRole('button', { name: 'Colar do PC na VM' }));
         await waitFor(() => expect(rfb['pasted']).toEqual(['texto do PC']));
-        expect(rfb['keys']).toEqual([...('texto do PC')].map(c=>c.codePointAt(0)));
+        expect(rfb['keys']).toEqual([0xffe3,0x76,0xffe3]);
+        expect(rfb['clipboardActions']).toEqual(['clipboard','ControlLeft','KeyV','ControlLeft']);
+        expect(screen.queryByText('Texto copiado da VM para a área de transferência do PC.')).toBeNull();
         expect(screen.queryByText('Texto do PC enviado à área de transferência da VM.')).toBeNull();
         fireEvent.focusIn(screen.getByLabelText('Tela da máquina virtual'));
         await new Promise((r) => setTimeout(r, 20));
@@ -1130,17 +1132,19 @@ describe('App', () => {
         fireEvent.focusIn(screen.getByLabelText('Tela da máquina virtual'));
         await waitFor(() => expect(rfb['pasted']).toEqual(['texto do PC', 'outro texto']));
       });
-      it('Ctrl+V e Ctrl+C fora da imagem: colagem multilinha sem diálogo, atalho de cópia e foco local',async()=>{
+      it('Ctrl+V e Ctrl+C fora e dentro da imagem: clipboard nativo, sem Enter/Tab simulados e foco preservado',async()=>{
         const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on'))),
           getVmDetails:vi.fn(async()=>okR({...baseDetails(),clipboardEnabled:true})),
-          readClipboard:vi.fn(async()=>okR('linha 1\r\nlinha 2\t!'))});
+          readClipboard:vi.fn(async()=>okR('linha 1\r\nlinha 2\t!\n'))});
         const user=userEvent.setup();render(<App/>);
         const rfb=await openConsoleTab(user);
         await screen.findByRole('status',{name:'Conectado'});
         const tab=screen.getByRole('tab',{name:'Console'});
         tab.focus();
         expect(fireEvent.keyDown(tab,{key:'v',ctrlKey:true})).toBe(false);
-        await waitFor(()=>expect(rfb['keys']).toEqual([108,105,110,104,97,32,49,0xff0d,108,105,110,104,97,32,50,0xff09,33]));
+        await waitFor(()=>expect(rfb['keys']).toEqual([0xffe3,0x76,0xffe3]));
+        expect(rfb['pasted']).toEqual(['linha 1\r\nlinha 2\t!\n']);
+        expect(rfb['clipboardActions']).toEqual(['clipboard','ControlLeft','KeyV','ControlLeft']);
         expect(screen.queryByRole('alertdialog')).toBeNull();
         expect(document.activeElement).toBe(tab);
         expect(fireEvent.keyDown(tab,{key:'c',ctrlKey:true})).toBe(false);
@@ -1153,11 +1157,50 @@ describe('App', () => {
         const guest=screen.getByLabelText('Tela da máquina virtual');
         const canvas=document.createElement('canvas');canvas.tabIndex=-1;guest.appendChild(canvas);canvas.focus();
         const count=rfb['keys'].length;
-        expect(fireEvent.keyDown(canvas,{key:'v',ctrlKey:true})).toBe(true);
+        vi.mocked(api.readClipboard).mockResolvedValue(okR('nova colagem\n'));
+        expect(fireEvent.keyDown(canvas,{key:'v',ctrlKey:true,shiftKey:true})).toBe(false);
+        expect(fireEvent.keyDown(canvas,{key:'v',ctrlKey:true,shiftKey:true,repeat:true})).toBe(false);
+        await waitFor(()=>expect(rfb['keys'].slice(count)).toEqual([0xffe3,0xffe1,0x76,0xffe1,0xffe3]));
+        expect(rfb['pasted'].at(-1)).toBe('nova colagem\n');
         expect(fireEvent.keyDown(canvas,{key:'c',ctrlKey:true})).toBe(true);
-        expect(rfb['keys']).toHaveLength(count);
+        expect(fireEvent.keyDown(canvas,{key:'Enter'})).toBe(true); // Enter físico continua normal
+        expect(rfb['keys']).not.toContain(0xff0d);
+        expect(rfb['keys']).not.toContain(0xff09);
         fireEvent.pointerDown(guest);
         expect(document.activeElement?.hasAttribute('data-console-shortcuts')).toBe(true);
+      });
+      it('não cola texto nem envia atalho se o console desconectar durante uma leitura da área de transferência',async()=>{
+        const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on'))),
+          getVmDetails:vi.fn(async()=>okR({...baseDetails(),clipboardEnabled:true}))});
+        const user=userEvent.setup();render(<App/>);
+        const rfb=await openConsoleTab(user);
+        await screen.findByRole('status',{name:'Conectado'});
+        let resolveRead:(result:IpcResult<string>)=>void=()=>undefined;
+        const delayedRead=vi.fn(()=>new Promise<IpcResult<string>>(resolve=>{resolveRead=resolve;}));
+        vi.mocked(api.readClipboard).mockImplementationOnce(delayedRead);
+        fireEvent.keyDown(screen.getByRole('tab',{name:'Console'}),{key:'v',ctrlKey:true});
+        await waitFor(()=>expect(delayedRead).toHaveBeenCalledTimes(1));
+        await user.click(screen.getByRole('button',{name:'Desconectar'}));
+        resolveRead(okR('texto com quebra\n'));
+        await waitFor(()=>expect(screen.getByRole('status',{name:'Desconectado'})).toBeTruthy());
+        expect(rfb['pasted']).toEqual([]);
+        expect(rfb['keys']).toEqual([]);
+      });
+      it('sincronização nativa não envia teclas e falha de leitura não dispara Ctrl+V',async()=>{
+        const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on'))),
+          getVmDetails:vi.fn(async()=>okR({...baseDetails(),clipboardEnabled:true})),
+          readClipboard:vi.fn(async()=>okR('texto\r\n\t'))});
+        const user=userEvent.setup();render(<App/>);
+        const rfb=await openConsoleTab(user);
+        await screen.findByRole('status',{name:'Conectado'});
+        await user.click(screen.getByRole('button',{name:'Sincronizar área de transferência'}));
+        await waitFor(()=>expect(rfb['pasted']).toEqual(['texto\r\n\t']));
+        expect(rfb['keys']).toEqual([]);
+        vi.mocked(api.readClipboard).mockResolvedValue(errR('VALIDATION','Falha de leitura'));
+        await user.click(screen.getByRole('button',{name:'Colar do PC na VM'}));
+        await screen.findByText('Falha de leitura');
+        expect(rfb['pasted']).toHaveLength(1);
+        expect(rfb['keys']).toEqual([]);
       });
       it('modo de cores BGR no ESXi troca os canais do framebuffer; alternar RGB reconecta somente o console',async()=>{
         localStorage.removeItem('ivm.console.color.c1');

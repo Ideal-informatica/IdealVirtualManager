@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {CONSOLE_BGR_MATRIX,ConsoleRfbCompatibility,consoleTextKeys} from './console-rfb';
+import {CONSOLE_BGR_MATRIX,ConsoleRfbCompatibility,sendConsoleClipboardShortcut} from './console-rfb';
 function encodings(values:number[]){
   const data=new Uint8Array(4+values.length*4),v=new DataView(data.buffer);
   data[0]=2;v.setUint16(2,values.length);values.forEach((n,i)=>v.setInt32(4+i*4,n));return data;
@@ -44,9 +44,13 @@ describe('compatibilidade RFB do console ESXi',()=>{
     const partial=new Uint8Array([2,0,0,5,0,0,0,7]);
     expect(c.outgoing(partial)).toBe(partial);
   });
-  it('converte texto e CRLF em keysyms, conservando Unicode e teclas especiais',()=>{
-    expect(consoleTextKeys('Aé\r\n\t中')).toEqual([65,233,0xff0d,0xff09,0x01004e2d]);
-    expect(()=>consoleTextKeys('a\x1b')).toThrow(/controle/);
-    expect(()=>consoleTextKeys('a'.repeat(8193))).toThrow(/8192/);
+  it('atalhos de clipboard enviam somente modificadores e C/V: nunca Enter, Tab ou texto',()=>{
+    const keys:Array<[number,string,boolean|undefined]>=[];
+    const rfb={sendKey:(key:number,code:string,down?:boolean)=>keys.push([key,code,down])};
+    sendConsoleClipboardShortcut(rfb,'v');
+    expect(keys).toEqual([[0xffe3,'ControlLeft',true],[0x76,'KeyV',undefined],[0xffe3,'ControlLeft',false]]);
+    keys.length=0;
+    sendConsoleClipboardShortcut(rfb,'c',true);
+    expect(keys).toEqual([[0xffe3,'ControlLeft',true],[0xffe1,'ShiftLeft',true],[0x63,'KeyC',undefined],[0xffe1,'ShiftLeft',false],[0xffe3,'ControlLeft',false]]);
   });
 });

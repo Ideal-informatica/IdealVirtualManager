@@ -2,7 +2,13 @@
 
 Registro da série 0.7, associado aos commits originais do aplicativo. Consulte os [Releases](https://github.com/Ideal-informatica/IdealVirtualManager/releases) para baixar as distribuições. As versões antigas são mantidas para rastreabilidade; recomenda-se a versão mais recente para uso.
 
-## 0.7.13 — em desenvolvimento
+## 0.7.14 — em desenvolvimento
+
+- Correção crítica no console ESXi: removida a conversão de texto em teclas. O conteúdo é transferido pelo clipboard RFB nativo; Ctrl+V e Ctrl+Shift+V enviam apenas os atalhos do convidado, sem Enter/Tab artificiais, inclusive com texto multilinha e quebra de linha final.
+- Cópia VM → PC automática e silenciosa; colagem PC → VM sincroniza antes do atalho, dentro ou fora da tela da VM. Mantidas as restrições de clipboard e somente leitura.
+- Proteção contra colagem atrasada após desconexão ou troca de aba, falhas de leitura e repetição do atalho. A integração depende do suporte nativo do servidor e do convidado; não há fallback de digitação.
+
+## 0.7.13 — compilação de teste
 
 - Console ESXi: negociação explícita de pixels BGR de 32 bits e troca exata dos canais vermelho/azul no framebuffer, mantendo verde e transparência; modo RGB alternativo memorizado por servidor.
 - Ctrl+C e Ctrl+V na área local do console (incluindo abas); Ctrl+Shift+C para terminais. Dentro da tela da VM, teclado nativo do convidado preservado.
