@@ -118,3 +118,12 @@
 .ds-phase-log { max-height:180px; overflow:auto; font-size:12px; padding:8px; border:1px solid var(--border,#555); border-radius:4px; line-height:1.65; overflow-wrap:anywhere; }
 .ds-phase-log time { font-variant-numeric:tabular-nums; opacity:.75; margin-right:8px; }
 .esxi-vmx-path { overflow-wrap:anywhere; }
+
+/* Separate the measured data direction from the elapsed/estimated time. */
+.ds-transfer-percent {font-size:15px;color:inherit;font-variant-numeric:tabular-nums}
+.ds-transfer-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.ds-transfer-metric {min-width:0;display:grid;align-content:start;gap:4px;padding:10px;border:1px solid var(--line);border-radius:5px;font-variant-numeric:tabular-nums}
+.ds-transfer-metric>span,.ds-transfer-metric>small {font-size:11px;color:var(--gray)}
+.ds-transfer-metric>strong {font-size:17px;overflow-wrap:anywhere}
+.ds-transfer-metric.is-active {border-color:#49b79a}
+.ds-transfer-metric.is-active>strong {color:#49b79a}

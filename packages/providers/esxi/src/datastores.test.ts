@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EsxiProvider, VimClient } from './index';
+import type { DatastoreProgress } from '@ivm/core';
 import { startFakeEsxi, type FakeEsxi } from './testing/fake-esxi';
 import { datastorePath, ovaIndex, ovfInfo, packageMember, withoutIsoMedia } from './vm-package';
 import { str, isMoRef, isNfcLeaseRef } from './xml';
@@ -62,10 +63,14 @@ it('lista pastas, tamanho e espaço, cria diretório, envia/baixa via HTTPS aute
   expect(await p.datastores.browse('c1:datastore-1','')).toEqual(expect.arrayContaining([expect.objectContaining({name:'backup',kind:'directory'}),expect.objectContaining({name:'install.iso',size:3})]));
   await p.datastores.mkdir('c1:datastore-1','','New Folder');
   const file=join(temp,'space test.txt');await writeFile(file,'hello');
-  await p.datastores.upload('c1:datastore-1','New Folder',[file],()=>undefined);
+  const upload=vi.fn<(e:DatastoreProgress)=>void>();
+  await p.datastores.upload('c1:datastore-1','New Folder',[file],upload);
+  expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({transferDirection:'upload',transferred:5,total:5}));
   expect(fake.datastoreFiles.get('New Folder/space test.txt')?.toString()).toBe('hello');
   await expect(p.datastores.upload('c1:datastore-1','New Folder',[file],()=>undefined)).rejects.toThrow(/Já existe/);
-  const output=join(temp,'download.txt');await p.datastores.download('c1:datastore-1','New Folder/space test.txt',output,()=>undefined);
+  const output=join(temp,'download.txt'),download=vi.fn<(e:DatastoreProgress)=>void>();
+  await p.datastores.download('c1:datastore-1','New Folder/space test.txt',output,download);
+  expect(download).toHaveBeenLastCalledWith(expect.objectContaining({transferDirection:'download',transferred:5,total:5}));
   expect(await readFile(output,'utf8')).toBe('hello');
   await expect(p.datastores.download('c1:datastore-1','New Folder/space test.txt',output,()=>undefined)).rejects.toThrow(/já existe/);
   await expect(p.datastores.browse('other:datastore-1','')).rejects.toThrow(/pertence/);
@@ -122,7 +127,13 @@ it('importa OVF e OVA do computador e do datastore pelo fluxo NFC',async()=>{
   ];
   for(const [i,source] of sources.entries()){
     expect((await p.datastores.inspect(source)).networks).toEqual(['source-net']);
-    await p.datastores.deploy(source,options('Appliance '+i),()=>undefined);
+    const events:DatastoreProgress[]=[];
+    await p.datastores.deploy(source,options('Appliance '+i),e=>events.push(e));
+    expect(events.filter(e=>e.transferDirection==='upload').at(-1)).toMatchObject({transferred:4,total:4});
+    expect(events.at(-1)).toMatchObject({transferred:4,total:4,finalizing:true});
+    if(source.kind==='datastore'&&source.path.endsWith('.ova'))
+      expect(events.filter(e=>e.transferDirection==='download').at(-1)).toMatchObject({transferred:ova().length,total:ova().length});
+    else expect(events.some(e=>e.transferDirection==='download')).toBe(false);
   }
   expect(fake.nfcUploaded.map(b=>b.toString())).toEqual(['disk','disk','disk','disk']);
   expect(fake.nfcLeaseIds).toHaveLength(4);

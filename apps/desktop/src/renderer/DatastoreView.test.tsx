@@ -138,3 +138,24 @@ it('exibe percentual de preparação do servidor separado dos bytes enviados',as
   expect(screen.getByText('Preparação nativa em andamento')).toBeTruthy();
   expect(screen.getByRole('button',{name:'Cancelar importação'})).toHaveProperty('disabled',false);
 });
+
+it('diferencia UP/DOWN em MB/s, percentual e previsão, sem reutilizar a velocidade de outra etapa',async()=>{
+  const {EsxiTransferProgress}=await import('./views/EsxiTransferProgress');
+  const progress={connectionId:'c1',phase:'Importando OVF/OVA',item:'disk.vmdk',transferred:50_000_000,total:200_000_000,transferDirection:'upload' as const,bytesPerSecond:50_000_000,remainingSeconds:3};
+  const view=render(<EsxiTransferProgress progress={progress} fallback=""/>);
+  expect(screen.getByLabelText('Velocidade de envio').textContent).toBe('50,0 MB/s');
+  expect(screen.getByLabelText('Velocidade de recebimento').textContent).toBe('—');
+  expect(screen.getByText('25,0%')).toBeTruthy();
+  expect(screen.getByText('50,0 MB / 200,0 MB')).toBeTruthy();
+  expect(screen.getByText('3 s')).toBeTruthy();
+  view.rerender(<EsxiTransferProgress progress={{...progress,phase:'Baixando',transferDirection:'download',bytesPerSecond:80_000_000}} fallback=""/>);
+  expect(screen.getByLabelText('Velocidade de recebimento').textContent).toBe('80,0 MB/s');
+  expect(screen.getByLabelText('Velocidade de envio').textContent).toBe('—');
+  view.rerender(<EsxiTransferProgress progress={{...progress,bytesPerSecond:0,remainingSeconds:undefined}} fallback=""/>);
+  expect(screen.getByLabelText('Velocidade de envio').textContent).toBe('0,0 MB/s');
+  expect(screen.getByText('Sem transferência neste instante')).toBeTruthy();
+  expect(screen.queryByText('3 s')).toBeNull();
+  view.rerender(<EsxiTransferProgress progress={{...progress,total:null,remainingSeconds:undefined}} fallback=""/>);
+  expect(screen.queryByText('25,0%')).toBeNull();
+  expect(screen.getByText('Tamanho total desconhecido')).toBeTruthy();
+});

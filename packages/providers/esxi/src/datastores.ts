@@ -192,8 +192,8 @@ export class EsxiDatastoreBrowser {
     if(!Number.isSafeInteger(total)||store.freeSpace!==null&&total>store.freeSpace)throw new ValidationError('Espaço insuficiente no datastore.');
     for(const f of source){childPath(parent,f.name);if(existing.has(f.name))throw new ValidationError('Já existe um arquivo/pasta com esse nome: '+f.name);existing.add(f.name);}
     let transferred=0;
-    for(const f of source){progress({phase:'Enviando',item:f.name,transferred,total});
-      await this.writeFile(store,childPath(parent,f.name),f.local,f.size,n=>progress({phase:'Enviando',item:f.name,transferred:transferred+n,total}));transferred+=f.size;}
+    for(const f of source){progress({phase:'Enviando',item:f.name,transferred,total,transferDirection:'upload'});
+      await this.writeFile(store,childPath(parent,f.name),f.local,f.size,n=>progress({phase:'Enviando',item:f.name,transferred:transferred+n,total,transferDirection:'upload'}));transferred+=f.size;}
     return null;
   }
   private async copyToFile(store:Store,path:string,local:string,progress:Progress,phase='Baixando',signal?:AbortSignal){
@@ -206,7 +206,8 @@ export class EsxiDatastoreBrowser {
         const free=await statfs(dirname(local),{bigint:true});
         if(BigInt(total)>free.bavail*free.bsize)throw new ValidationError('Espaço insuficiente no disco local para a transferência.');
       }
-      const meter=new Transform({highWaterMark:TRANSFER_BUFFER,transform(chunk:Buffer,_encoding,cb){count+=chunk.length;progress({phase,item:fileName(path),transferred:count,total});cb(null,chunk);}});
+      progress({phase,item:fileName(path),transferred:0,total,transferDirection:'download'});
+      const meter=new Transform({highWaterMark:TRANSFER_BUFFER,transform(chunk:Buffer,_encoding,cb){count+=chunk.length;progress({phase,item:fileName(path),transferred:count,total,transferDirection:'download'});cb(null,chunk);}});
       await pipeline(stream,meter,createWriteStream(local,{flags:'wx',mode:0o600,highWaterMark:TRANSFER_BUFFER}),{signal});
       if(total!==null&&count!==total)throw new ValidationError('Download incompleto.');
     }catch(e){signal?.throwIfAborted();throw e;}finally{stream.destroy();}
@@ -276,8 +277,8 @@ export class EsxiDatastoreBrowser {
         let sent=0;
         for(const f of backup.files){
           signal?.throwIfAborted();
-          progress({phase:'Enviando pasta VMX',item:f.path,transferred:sent,total});
-          await this.writeFile(store,name+'/'+f.path,f.local,f.size,n=>progress({phase:'Enviando pasta VMX',item:f.path,transferred:sent+n,total}),signal);sent+=f.size;
+          progress({phase:'Enviando pasta VMX',item:f.path,transferred:sent,total,transferDirection:'upload'});
+          await this.writeFile(store,name+'/'+f.path,f.local,f.size,n=>progress({phase:'Enviando pasta VMX',item:f.path,transferred:sent+n,total,transferDirection:'upload'}),signal);sent+=f.size;
         }
         progress({phase:'Registrando VM',item:name,transferred:sent,total});
         return await this.register(store,name+'/'+backup.vmx,name,progress,signal);
@@ -357,6 +358,7 @@ export class EsxiDatastoreBrowser {
     // Check files and sizes before creating the VM/lease. A missing VMDK must
     // not leave behind a partially deployed machine on the target host.
     progress({phase:'Validando discos virtuais',item:options.name,transferred:0,total:null});
+    let verifiedBytes=0;
     for(const item of items){
       signal?.throwIfAborted();
       let source:{size:number|null;stream:Readable}|undefined;
@@ -366,6 +368,7 @@ export class EsxiDatastoreBrowser {
       const size=source.size??item.size;
       if(size===null||!Number.isSafeInteger(size)||size<=0||(item.size!==null&&item.size>0&&item.size!==size))
         throw new ValidationError('Tamanho do arquivo OVF não corresponde ao descritor: '+item.path);
+      verifiedBytes+=size;
     }
     signal?.throwIfAborted();
     progress({phase:'Solicitando sessão NFC ao ESXi',item:options.name,transferred:0,total:null});
@@ -413,13 +416,14 @@ export class EsxiDatastoreBrowser {
           .catch(e=>{leaseError=e;activeStream?.destroy(new Error('A sessão NFC expirou.'));}).finally(()=>{beat=undefined;});
       },Math.min(10000,Math.max(1000,(number(get(info,'leaseTimeout'))??60)*250)));
       const total=items.every(i=>i.size!==null)?items.reduce((n,i)=>n+(i.size??0),0):null;
+      const displayTotal=Number.isSafeInteger(verifiedBytes)?verifiedBytes:null;
       let sent=0;
       for(const item of items){
         signal?.throwIfAborted();
         if(leaseError)throw leaseError;
         const matched=devices.filter(d=>str(d,'importKey')===item.deviceId);
         if(matched.length!==1||!str(matched[0],'url'))throw new ProviderUnavailableError('O ESXi não retornou a URL NFC de um disco.');
-        progress({phase:'Importando OVF/OVA',item:item.path,transferred:sent,total});
+        progress({phase:'Importando OVF/OVA',item:item.path,transferred:sent,total:displayTotal,transferDirection:'upload'});
         const source=await openFile(item.path);activeStream=source.stream;
         try{
           const size=source.size??item.size;
@@ -427,13 +431,13 @@ export class EsxiDatastoreBrowser {
             throw new ValidationError('Tamanho do arquivo OVF não corresponde ao descritor: '+item.path);
           await this.client.uploadLeaseFile(str(matched[0],'url')!,source.stream,size,item.create,n=>{
             if(total&&total>0)percent=Math.min(99,Math.floor((sent+n)*100/total));
-            progress({phase:'Importando OVF/OVA',item:item.path,transferred:sent+n,total});
+            progress({phase:'Importando OVF/OVA',item:item.path,transferred:sent+n,total:displayTotal,transferDirection:'upload'});
           },signal);sent+=size;
         }finally{activeStream.destroy();activeStream=undefined;}
       }
       if(heartbeat)clearInterval(heartbeat);await beat;if(leaseError)throw leaseError;
       signal?.throwIfAborted();
-      progress({phase:'Finalizando importação',item:options.name,transferred:sent,total,finalizing:true});
+      progress({phase:'Finalizando importação',item:options.name,transferred:sent,total:displayTotal,finalizing:true});
       await this.client.call('HttpNfcLeaseProgress','HttpNfcLease',lease,'<percent>100</percent>');
       await this.client.call('HttpNfcLeaseComplete','HttpNfcLease',lease);complete=true;
       return {message:'Máquina importada, desligada. Revise a configuração antes de ligar.',warnings};

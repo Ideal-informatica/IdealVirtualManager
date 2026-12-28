@@ -1,6 +1,11 @@
 # Ideal Virtual Manager
 
-**Versão de desenvolvimento:** 0.7.8  
+**Versão de desenvolvimento:** 0.7.9  
+
+### Novidades 0.7.9
+
+- Transferências ESXi: envio (PC → ESXi) e recebimento (ESXi → PC) identificados separadamente, velocidade em MB/s medida por segundo, percentual, volume transferido e previsão de tempo restante. Sem estimativa quando não há velocidade ou tamanho conhecido. Os indicadores medem o payload da operação, não todo o tráfego da rede.
+- Mantido o fluxo nativo de importação, autenticação, NFC e cancelamento da 0.7.8; monitoramento sem requisições adicionais ao host.
 
 ### Novidades 0.7.8
 

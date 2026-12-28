@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import { ValidationError, type DatastoreProgress, type EsxiDeploymentOptions } from '@ivm/core';
+import { ValidationError, type EsxiDeploymentOptions } from '@ivm/core';
 import type { EsxiPackageSource } from '@ivm/provider-esxi';
 import type { IvmService } from '@ivm/service';
 import { IPC_EVENTS, type EsxiPackageSelection } from '@ivm/shared';
 import type { EsxiImportHistory } from './esxi-import-history';
 import type { SenderLike } from './console-hub';
+import { createEsxiTransferMeter } from './esxi-transfer-meter';
 
 interface Dialogs {
   chooseUploadFiles():Promise<{canceled:boolean;filePaths:string[]}>;
@@ -39,21 +40,10 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
     const req=object(payload),id=string(req.connectionId,256);
     if(!id)throw new ValidationError('Conexão ESXi inválida.');
     const action=string(req.action,32);
-    let lastProgress=0,phase='',sampleTime=0,sampleBytes=0,rate=0;
-    const progress=(p:DatastoreProgress)=>{
-      const now=performance.now(),changed=p.phase!==phase||p.transferred<sampleBytes;
-      if(changed){phase=p.phase;sampleTime=now;sampleBytes=p.transferred;rate=0;}
-      if(!changed&&!p.finalizing&&now-lastProgress<250&&p.transferred!==p.total)return;
-      const elapsed=now-sampleTime;
-      if(elapsed>=250&&p.transferred>=sampleBytes){
-        const instant=(p.transferred-sampleBytes)*1000/elapsed;
-        rate=rate?rate*0.65+instant*0.35:instant;
-        sampleTime=now;sampleBytes=p.transferred;
-      }
-      lastProgress=now;
-      if(!owner.isDestroyed?.())owner.send(IPC_EVENTS.esxiDatastoreProgress,{connectionId:id,...p,
-        ...(rate>0&&!p.finalizing?{bytesPerSecond:rate,...(p.total!==null?{remainingSeconds:Math.max(0,Math.ceil((p.total-p.transferred)/rate))}:{})}:{})});
-    };
+    const meter=createEsxiTransferMeter(p=>{
+      if(!owner.isDestroyed?.())owner.send(IPC_EVENTS.esxiDatastoreProgress,{connectionId:id,...p});
+    });
+    const progress=meter.update;
     const store=()=>string(req.datastoreId,256),path=()=>string(req.path);
     const remember=async(source:EsxiPackageSource):Promise<EsxiPackageSelection>=>{
       const info=await service.esxiDatastore(id,'inspect',false,false,p=>p.datastores.inspect(source));
@@ -65,7 +55,7 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
       if(source.kind==='local')history?.record(source.path);
       return {...info,token,origin:source.kind,...(source.kind==='datastore'?{datastoreId:source.datastoreId,path:source.path}:{})};
     };
-    switch(action){
+    try{switch(action){
       case 'serverTasks':return service.esxiDatastore(id,action,false,false,p=>p.datastores.recentTasks());
       case 'tasks':return service.listEsxiTasks(id);
       case 'hostMetrics':return service.esxiDatastore(id,action,false,false,p=>p.datastores.hostMetrics());
@@ -81,13 +71,13 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
         const selection=await dialogs().chooseUploadFiles();
         if(selection.canceled||!selection.filePaths.length)return null;
         if(selection.filePaths.length>1000)throw new ValidationError('Envie até 1000 arquivos por vez.');
-        return service.esxiDatastore(id,action,true,true,(p,report)=>p.datastores.upload(store(),path(),selection.filePaths,event=>{progress(event);report?.(event);}),{target:path()||"Raiz do datastore"});
+        return await service.esxiDatastore(id,action,true,true,(p,report)=>p.datastores.upload(store(),path(),selection.filePaths,event=>{progress(event);report?.(event);}),{target:path()||"Raiz do datastore"});
       }
       case 'download':{
         const name=basename(path());if(!name)throw new ValidationError('Selecione um arquivo para baixar.');
         const selection=await dialogs().chooseDownloadPath(name);
         if(selection.canceled||!selection.filePath)return null;
-        return service.esxiDatastore(id,action,false,true,(p,report)=>p.datastores.download(store(),path(),selection.filePath!,event=>{progress(event);report?.(event);}),{target:name});
+        return await service.esxiDatastore(id,action,false,true,(p,report)=>p.datastores.download(store(),path(),selection.filePath!,event=>{progress(event);report?.(event);}),{target:name});
       }
       case 'recentLocal':return history?.list()??[];
       case 'removeRecent':history?.remove(string(req.recentId,64));return history?.list()??[];
@@ -133,6 +123,6 @@ export function createEsxiDatastoreHandler(service:IvmService,dialogs:()=>Dialog
         }finally{jobs.delete(token);}
       }
       default:throw new ValidationError('Operação de datastore desconhecida.');
-    }
+    }}finally{meter.dispose();}
   };
 }
