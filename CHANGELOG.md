@@ -1,0 +1,70 @@
+# Histórico de alterações — Ideal Virtual Manager
+
+Registro da série 0.7, associado aos commits originais do aplicativo. Consulte os [Releases](https://github.com/Ideal-informatica/IdealVirtualManager/releases) para baixar as distribuições. As versões antigas são mantidas para rastreabilidade; recomenda-se a versão mais recente para uso.
+
+## [0.7.10](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.10) — 2026-12-28
+
+- Novo inventário de VMs com ícones de energia e colunas de espaço provisionado, utilizado, IP, memória e DNS.
+- Painel com totais clicáveis, filtros de estado, indicadores por plataforma configurada e contagem de containers Docker.
+- Ações de VM com ícones, correção do fundo claro na edição e menu nativo superior ocultado.
+- ESXi: remover do inventário preservando arquivos ou excluir do disco via API nativa, com confirmação reforçada e VM desligada.
+- Console remoto em janela independente por VM, com memória de posição/tamanho e acesso restrito à própria máquina.
+- Mecanismo de importação e medição da 0.7.9 preservado; 354 testes automatizados aprovados.
+
+## [0.7.9](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.9) — 2026-12-28
+
+- Monitoramento de transferência com direção explícita: envio do PC ao ESXi e recebimento do ESXi ao PC.
+- Velocidade real em MB/s, percentual, volume transferido e previsão de conclusão quando calculável.
+- Medição do payload sem requisições adicionais ao servidor; fluxo NFC da 0.7.8 preservado.
+
+## [0.7.8](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.8) — 2026-12-27
+
+- Restauração da sequência nativa SOAP de importação, com consultas sequenciais e RetrieveProperties para acompanhar a sessão NFC.
+- Sessão de implantação exclusiva, isolada do monitoramento, inventário e TaskManager.
+- Preservação do descritor OVF original por padrão, do cancelamento, do histórico e das correções de compatibilidade.
+
+## [0.7.7](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.7) — 2026-12-27
+
+- Monitoramento da preparação NFC sem limite arbitrário de 120 segundos, aguardando o estado real ou cancelamento.
+- Remoção da confirmação redundante de importação; as validações e permissões permanecem.
+- Tentativa de consultar a sessão NFC com RetrievePropertiesEx, posteriormente substituída na 0.7.8.
+
+## [0.7.6](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.6) — 2026-12-27
+
+- Validação de destino OVA/OVF delegada ao ESXi via CreateImportSpec, ImportVApp e sessão NFC.
+- Remoção da consulta de pasta paralela que podia bloquear a implantação; a restauração VMX continua protegida contra sobrescrita.
+
+## [0.7.5](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.5) — 2026-12-27
+
+- Painel inferior recolhível de tarefas nativas do TaskManager do ESXi, sincronizado também com operações de outros clientes.
+- Tentativa de agilizar a consulta prévia de destino; a estratégia foi substituída na 0.7.6.
+
+## [0.7.4](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.4) — 2026-12-27
+
+- Uptime com dias, horas, minutos e segundos; atualização leve de métricas de CPU e RAM enquanto as informações do host estão abertas.
+- Diagnóstico das etapas de preparação da importação, tempo total e tempo por etapa.
+- Validação prévia de conflitos no destino e registro local das tarefas. A renomeação não movimenta os arquivos da VM.
+
+## [0.7.3](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.3) — 2026-12-27
+
+- Diálogo de importação com histórico antes da seleção de um arquivo novo.
+- Transferência com buffer de 1 MiB, métricas de velocidade e cancelamento durante a importação.
+- Nova aba Informações do servidor ESXi e opção de renomear VMs sem mover seus arquivos.
+- Teste de regressão dos buffers NFC com tolerância para ambientes de CI mais lentos.
+
+## [0.7.2](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.2) — 2026-12-27
+
+- Histórico de até 20 arquivos selecionados e memorização da pasta de importação.
+- Projeção de espaço provisionado nos datastores baseada em dados fornecidos pelo ESXi.
+- Opção explícita de ignorar mídias ISO no descritor durante o deploy, sem alterar o backup original.
+
+## [0.7.1](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.1) — 2026-12-27
+
+- Correção da leitura de referências NFC vinculadas à sessão do ESXi, inclusive referências mais longas.
+- Suporte aos endpoints de upload do HostAgent em /ha-nfc/ e /nfc/, com validação do host e certificado confirmado.
+
+## [0.7.0](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.0) — 2026-12-27
+
+- Novo padrão de versionamento A.B.C, com a versão centralizada no manifesto do aplicativo e exibida na barra de título.
+- Importação OVA/OVF/VMX movida para o cabeçalho do servidor ESXi.
+- Exploradores de datastores independentes, acessíveis pela seção do host; inventário de VMs em ordem alfanumérica.
