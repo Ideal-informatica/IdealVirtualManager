@@ -1,0 +1,42 @@
+name: Audit legacy IVM releases
+on:
+  push:
+    branches: ['release/audit-0.7-series']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Inventory releases and historical versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '=== Existing releases ==='
+          gh release list --limit 100 --json tagName,name,isDraft,isPrerelease,isLatest
+          echo '=== Existing 0.7 tags ==='
+          git tag -l 'v0.7.*' --sort=version:refname | while read -r tag; do
+            printf '%s %s\n' "$tag" "$(git rev-list -n1 "$tag")"
+          done
+          echo '=== Version history ==='
+          python3 - <<'PY'
+          import subprocess,json,re
+          def git(*args):
+              return subprocess.check_output(['git',*args],text=True).strip()
+          versions={}
+          for commit in git('rev-list','--first-parent','d9968fe28ca64afbf10428fce312a0b2830a8f0a').splitlines():
+              try: ver=json.loads(git('show',commit+':apps/desktop/package.json'))['version']
+              except (subprocess.CalledProcessError,KeyError,ValueError): continue
+              if re.fullmatch(r'0\.7\.\d+',ver) and ver not in versions:
+                  versions[ver] = {"sha":commit,"subject":git('show','-s','--format=%s',commit),"date":git('show','-s','--format=%cs',commit)}
+              if ver.startswith('0.6.'): break
+          for v,info in sorted(versions.items(),key=lambda kv:tuple(map(int,kv[0].split('.')))):
+              print('VERSION '+json.dumps(dict(version=v,**info),ensure_ascii=False))
+          PY
+          echo '=== Assets published for latest historical release ==='
+          gh release view v0.6.3.14 --json assets --jq '[.assets[].name]' || true
