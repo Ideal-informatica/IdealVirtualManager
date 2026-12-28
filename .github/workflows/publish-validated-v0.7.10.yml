@@ -1,0 +1,92 @@
+name: Publish validated Windows v0.7.10
+on:
+  push:
+    branches: [release/publish-v0.7.10]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify previous build and runtime results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run view 52247554411 -R Ideal-informatica/IdealVirtualManager --json jobs,headSha > "$RUNNER_TEMP/build.json"
+          jq -e '.headSha == "e5b85a38859e16b43480bd67ec43a2addef643a5" and ([.jobs[] | select(.name == "package" or .name == "runtime") | select(.conclusion == "success")] | length == 2)' "$RUNNER_TEMP/build.json"
+          gh api "repos/Ideal-informatica/IdealVirtualManager/actions/artifacts/18028914981" --jq '.digest' | grep -Fx 'sha256:98d429b78e720874d403d3a4290b522760313ca86a3db6e4c7d889e68897807f'
+      - uses: actions/download-artifact@v4
+        with:
+          name: IVM-Windows-v0.7.10
+          path: assets
+          github-token: ${{ github.token }}
+          repository: Ideal-informatica/IdealVirtualManager
+          run-id: 52247554411
+      - name: Publish validated artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          repo="Ideal-informatica/IdealVirtualManager"
+          commit="38eec5727e5bff4b67dbffd5c0d552e3f681f098"
+          tag="v0.7.10"
+          cd assets
+          files=("IVM-Instalador-Windows-x64-$tag.exe" "IVM-Windows-x64-$tag.zip" "IVM-atualizacao-app-$tag.zip" "IVM-app.asar.unpacked-$tag.zip" "SHA256SUMS-$tag.txt")
+          echo "Validando os arquivos já testados"
+          sha256sum --check --strict "${files[4]}"
+          for f in "${files[@]}"; do test -s "$f"; done
+          printf '%s\n' "${files[@]}" | sort > "$RUNNER_TEMP/expected.txt"
+          echo "Verificando tag"
+          if tagsha="$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null)"; then
+            test "$tagsha" = "$commit"
+          else
+            gh api -X POST "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$commit" --jq '.object.sha'
+          fi
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" = "$commit"
+          echo "Preparando release"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Ideal Virtual Manager v0.7.10
+          
+          - Novo inventário de VMs com ícones de energia e colunas de espaço provisionado, utilizado, IP, memória e DNS.
+          - Painel com totais clicáveis, filtros de estado, indicadores por plataforma configurada e contagem de containers Docker.
+          - Ações de VM com ícones, correção do fundo claro na edição e menu nativo superior ocultado.
+          - ESXi: remover do inventário preservando arquivos ou excluir do disco via API nativa, com confirmação reforçada e VM desligada.
+          - Console remoto em janela independente por VM, com memória de posição/tamanho e acesso restrito à própria máquina.
+          - Mecanismo de importação e medição da 0.7.9 preservado; 354 testes automatizados aprovados.
+          - Teste de execução do pacote portátil no Windows aprovado: quatro processos identificados como Ideal Virtual Manager, versão 0.7.10.
+          
+          ### Downloads Windows x64
+          
+          - Instalador completo (instalação nova).
+          - ZIP portátil completo.
+          - ZIP de atualização: somente `app.asar`, para instalação compatível.
+          - ZIP de módulos nativos `app.asar.unpacked`.
+          - SHA256SUMS: verificação de integridade.
+          
+          O GitHub disponibiliza também o código-fonte ZIP e tar.gz. Feche o aplicativo antes de atualizar. Consulte o README e o CHANGELOG.md. Proxmox permanece em demonstração; operações reais no ESXi devem ser validadas no ambiente de destino.
+          NOTES
+          if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/existing.txt"
+          else
+            gh release create "$tag" -R "$repo" --verify-tag --title "Ideal Virtual Manager $tag" --draft --notes-file "$RUNNER_TEMP/notes.md"
+            : > "$RUNNER_TEMP/existing.txt"
+          fi
+          for f in "${files[@]}"; do
+            if grep -Fxq "$f" "$RUNNER_TEMP/existing.txt"; then
+              tmp="$(mktemp -d)"
+              gh release download "$tag" -R "$repo" --pattern "$f" --dir "$tmp"
+              cmp "$f" "$tmp/$f"
+              rm -rf "$tmp"
+            else
+              echo "Publicando $f"
+              gh release upload "$tag" "$f" -R "$repo"
+            fi
+          done
+          gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/uploaded.txt"
+          diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/uploaded.txt"
+          gh release edit "$tag" -R "$repo" --draft=false --latest --notes-file "$RUNNER_TEMP/notes.md"
+          gh release view "$tag" -R "$repo" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
+          gh release list -R "$repo" --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName' | grep -Fx "$tag"
