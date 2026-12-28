@@ -1,0 +1,40 @@
+name: Validate actual BGR canvas rendering v0.7.13
+on:
+  push:
+    branches: [check/console-bgr-render-0.7.13]
+permissions:
+  contents: read
+jobs:
+  render-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 58a1abce434ca9626813f2e5eb028788d8fe1937
+          persist-credentials: false
+      - name: Render synthetic framebuffer and verify pixels
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          code=Path('apps/desktop/src/renderer/views/console-rfb.ts').read_text()
+          matrix=re.search(r"CONSOLE_BGR_MATRIX='([^']+)'",code).group(1)
+          css=Path('apps/desktop/src/renderer/styles.css').read_text()
+          selector=re.search(r'\.console-screen > div > canvas \{[^}]+\}',css).group(0)
+          html='<!DOCTYPE html><html><head><style>html,body{margin:0;padding:0;background:black} .console-color-defs{position:absolute;width:0;height:0} '+selector+'</style></head><body><svg class="console-color-defs" width="0" height="0"><defs><filter id="test-bgr" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="'+matrix+'"/></filter></defs></svg><div class="console-screen" style="--console-frame-filter:url(\'#test-bgr\')"><div><canvas width=400 height=100></canvas></div></div><script>const cx=document.querySelector("canvas").getContext("2d");["#0000ff","#ff0000","#00ff00","#1a6699"].forEach((color,i)=>{cx.fillStyle=color;cx.fillRect(i*100,0,100,100)})</script></body></html>'
+          Path('/tmp/ivm-bgr-test.html').write_text(html)
+          PY
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --hide-scrollbars --force-device-scale-factor=1 --window-size=420,160 --screenshot=/tmp/ivm-bgr-test.png file:///tmp/ivm-bgr-test.html
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" -q install Pillow
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          from PIL import Image
+          im=Image.open('/tmp/ivm-bgr-test.png').convert('RGB')
+          actual=[im.getpixel((x,50)) for x in (50,150,250,350)]
+          expected=[(255,0,0),(0,0,255),(0,255,0),(153,102,26)]
+          print('RENDERED PIXELS:',actual)
+          assert actual==expected,(actual,expected)
+          print('PASS: exact BGR to RGB correction; green and mixed intensities preserved.')
+          PY
