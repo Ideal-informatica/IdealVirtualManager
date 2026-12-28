@@ -26,6 +26,7 @@ export const IPC_CHANNELS = {
   vmDeviceOptions: 'ivm:vm:deviceOptions',
   consoleOpen: 'ivm:console:open',
   consoleWindowOpen: 'ivm:console:window:open',
+  consoleVmrcOpen: 'ivm:console:vmrc:open',
   consoleWindowContext: 'ivm:console:window:context',
   consoleWindowSelect: 'ivm:console:window:select',
   consoleWindowClose: 'ivm:console:window:close',
@@ -253,7 +254,7 @@ export interface TrustCertificateRequest { id: string; fingerprintSha256: string
 
 export interface VmRef { connectionId: string; vmId: string }
 export interface VmRemoveRequest extends VmRef { mode: 'unregister'|'destroy'; confirmed: boolean; acknowledgeDiskDeletion?: boolean }
-export interface ConsoleWindowContext extends VmRef { vmName: string; powered: boolean; clipboardEnabled: boolean }
+export interface ConsoleWindowContext extends VmRef { vmName: string; powered: boolean; clipboardEnabled: boolean; vmrcAllowed?: boolean }
 export interface ConsoleWorkspaceContext { tabs: ConsoleWindowContext[]; activeId: string; revision: number; detached?: boolean }
 export interface PowerRequest extends VmRef { action: PowerAction; confirmed?: boolean }
 export interface SnapshotDTO { id: string; name: string; description: string; createdAt: string; parentId: string | null }
@@ -305,6 +306,7 @@ export interface IvmApi {
   getVmDeviceOptions(req: VmRef): Promise<IpcResult<VmDeviceOptionsDTO>>;
   removeVm?(req: VmRemoveRequest): Promise<IpcResult<OperationResultDTO>>;
   openConsoleWindow?(req: VmRef): Promise<IpcResult<null>>;
+  openVmrc?(req: VmRef): Promise<IpcResult<null>>;
   getConsoleWindowContext?(): Promise<IpcResult<ConsoleWorkspaceContext>>;
   onConsoleWindowChanged?(cb: (state: ConsoleWorkspaceContext) => void): () => void;
   selectConsoleTab?(req: VmRef): Promise<IpcResult<null>>;

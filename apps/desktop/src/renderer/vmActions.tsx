@@ -55,6 +55,12 @@ export function useVmActions({ onChanged, onError, onNotice }: Deps) {
     try{if(window.ivm.openConsoleWindow)await unwrap(window.ivm.openConsoleWindow({connectionId:entry.connection.id,vmId:vm.id}));}
     catch(e){onError(errorMessage(e));}
   };
+  const offersVmrc=(entry:Entry)=>!!window.ivm.openVmrc&&entry.connection.platform==='esxi'&&!entry.simulated&&!entry.connection.readOnly&&entry.connection.enabled&&entry.connection.tlsStatus==='trusted';
+  const openVmrc=async(entry:Entry,vm:VmDTO)=>{
+    if(!offersVmrc(entry)||vm.powerState!=='on'||!window.ivm.openVmrc)return;
+    try{await unwrap(window.ivm.openVmrc({connectionId:entry.connection.id,vmId:vm.id}));}
+    catch(e){onError(errorMessage(e));}
+  };
   const remove=async(entry:Entry,vm:VmDTO,mode:RemoveMode)=>{
     if(!window.ivm.removeVm)return;
     setBusy(true);onError(null);
@@ -84,6 +90,7 @@ export function useVmActions({ onChanged, onError, onNotice }: Deps) {
     const items: MenuItem[] = [];
     if (onOpen) items.push({ label: 'Abrir detalhes', onClick: () => onOpen() }, { label: 'Abrir console', disabled: vm.powerState !== 'on' || entry.capabilities?.console.status !== 'supported', onClick: () => onOpen('console') }, { label: 'Abrir SSH…', disabled: !vm.ipAddress, onClick: () => onOpen('ssh') }, { separator: true, label: '' });
     if(window.ivm.openConsoleWindow&&entry.capabilities?.console.status==='supported')items.push({label:'Abrir console em janela separada',disabled:!canConsole(entry,vm),onClick:()=>void openConsoleWindow(entry,vm)});
+    if(offersVmrc(entry))items.push({label:'Abrir no VMware Remote Console (VMRC)',disabled:vm.powerState!=='on',onClick:()=>void openVmrc(entry,vm)});
     for (const a of ACTIONS) items.push({ label: a.label, danger: a.danger, disabled: busy || !ok.has(a.action), onClick: () => trigger(entry, vm, a) });
     items.push({ separator: true, label: '' },
       { label: 'Renomear…', disabled: busy || !canEdit(entry), onClick: () => setRename({entry,vm}) },

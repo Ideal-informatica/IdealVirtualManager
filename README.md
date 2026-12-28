@@ -1,6 +1,6 @@
 # Ideal Virtual Manager (IVM)
 
-**Última versão publicada: 0.7.10** · **Em desenvolvimento: 0.7.14** · Desenvolvido por **Ideal Informática**
+**Última versão publicada: 0.7.10** · **Em desenvolvimento: 0.7.15** · Desenvolvido por **Ideal Informática**
 
 O Ideal Virtual Manager centraliza a administração de ambientes de virtualização, containers e servidores remotos em um único aplicativo desktop.
 
@@ -25,7 +25,8 @@ O projeto está em desenvolvimento ativo. A disponibilidade de cada ação depen
 - Ícones de estado, espaço provisionado e utilizado, IP, memória configurada e DNS informado pelo convidado.
 - Painel de contagem de VMs e monitoramento de CPU, RAM, armazenamento e uptime.
 - Controle de energia, snapshots, edição de hardware, redes, discos e renomeação.
-- Console remoto integrado ou em janela de sessões com abas independentes, opção de destacar por VM, tela cheia, encodings sem perdas, compatibilidade BGR/RGB por servidor e clipboard de texto bidirecional nativo, com Ctrl+C/V ou Ctrl+Shift+C/V (terminais), sem digitação simulada nem envio de Enter/Tab. Requer suporte do ESXi e VMware Tools/open-vm-tools no convidado.
+- Console remoto integrado ou em janela de sessões com abas independentes, opção de destacar por VM, tela cheia, encodings sem perdas, compatibilidade BGR/RGB por servidor e clipboard de texto nativo em hosts que disponibilizam as mensagens RFB correspondentes, sem digitação simulada nem envio de Enter/Tab.
+- Opção **Abrir no VMware Remote Console (VMRC)** na barra do console e no menu de contexto de VMs ESXi reais. Quando o WebMKS não compartilha a área de transferência (como pode ocorrer no ESXi 6.5), use o VMRC instalado e associado ao protocolo `vmrc://` no Windows para copiar/colar nativamente nos dois sentidos. O VMRC é independente, pode solicitar autenticação e confirmação do certificado, e requer VMware Tools/open-vm-tools e a configuração de clipboard da VM. O console integrado continua disponível. Não são repassadas credenciais ou tickets e o lançamento é bloqueado no modo somente leitura.
 - Explorador de datastores em janelas independentes, com capacidade, espaço livre, previsão de provisionamento e transferências.
 - Importação OVA/OVF pela API nativa do ESXi, registro de VMX/VMDK local ou no datastore, histórico de arquivos, progresso, velocidade em MB/s, previsão de conclusão e cancelamento.
 - Painel inferior de tarefas nativas do ESXi, incluindo operações iniciadas por outros clientes.

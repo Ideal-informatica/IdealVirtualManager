@@ -38,6 +38,7 @@ const mainApi: IvmApi = {
   getVmDetails: (req) => invoke(IPC_CHANNELS.vmDetails, req),
   removeVm: req => invoke(IPC_CHANNELS.vmRemove,req),
   openConsoleWindow: req => invoke(IPC_CHANNELS.consoleWindowOpen,req),
+  openVmrc: req => invoke(IPC_CHANNELS.consoleVmrcOpen,req),
   getConsoleWindowContext: () => invoke(IPC_CHANNELS.consoleWindowContext),
   selectConsoleTab: req => invoke(IPC_CHANNELS.consoleWindowSelect,req),
   closeConsoleTab: req => invoke(IPC_CHANNELS.consoleWindowClose,req),
@@ -160,7 +161,7 @@ const datastoreApi = {
   onEsxiDatastoreProgress: mainApi.onEsxiDatastoreProgress, fileIcon: mainApi.fileIcon,
 };
 const consoleApi = {
-  getConsoleWindowContext: mainApi.getConsoleWindowContext, openConsole: mainApi.openConsole,
+  getConsoleWindowContext: mainApi.getConsoleWindowContext, openConsole: mainApi.openConsole, openVmrc:mainApi.openVmrc,
   selectConsoleTab:mainApi.selectConsoleTab, closeConsoleTab:mainApi.closeConsoleTab, detachConsoleTab:mainApi.detachConsoleTab,
   onConsoleWindowChanged:mainApi.onConsoleWindowChanged, setConsoleFullscreen:mainApi.setConsoleFullscreen,
   sendConsole: mainApi.sendConsole, closeConsole:mainApi.closeConsole, onConsoleEvent:mainApi.onConsoleEvent,

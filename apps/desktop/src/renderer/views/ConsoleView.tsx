@@ -21,7 +21,7 @@ class IpcChannel {
 
 interface Props {
   connectionId: string; vmId: string; vmName: string; powered: boolean; clipboardEnabled: boolean; canEdit: boolean;
-  active?: boolean; onClipboardEnabled: () => void; onError: (m: string | null) => void;
+  active?: boolean; vmrcAllowed?: boolean; onClipboardEnabled: () => void; onError: (m: string | null) => void;
 }
 // noVNC 1.7 exposes these documented members, missing in its bundled TS declaration.
 type ConsoleRfb = RFB & {sendKey(keysym:number,code:string,down?:boolean):void;qualityLevel:number};
@@ -33,7 +33,7 @@ function savedColor(connectionId:string):ConsoleColorOrder{
 const isLocalInput=(el:Element)=>!!el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"], [role="alertdialog"]');
 
 
-export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnabled, canEdit, active=true, onClipboardEnabled, onError }: Props) {
+export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnabled, canEdit, active=true, vmrcAllowed=false, onClipboardEnabled, onError }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const surface=useRef<HTMLDivElement>(null);
   const activeRef=useRef(active);
@@ -63,6 +63,14 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   const [fit, setFit] = useState(true);
   const [viewOnly, setViewOnly] = useState(false);
   const [askClip, setAskClip] = useState(false);
+  const [vmrcOpening,setVmrcOpening]=useState(false);
+  const openVmrc=async()=>{
+    if(!active||!vmrcAllowed||viewOnly||vmrcOpening||!window.ivm.openVmrc)return;
+    setVmrcOpening(true);
+    try{await unwrap(window.ivm.openVmrc({connectionId,vmId}));}
+    catch(e){onError(errorMessage(e));}
+    finally{setVmrcOpening(false);}
+  };
 
   const stop = useCallback(() => {
     generation.current++; pasteEpoch.current++; clipboardRevision.current++; ready.current=false; last.current='';
@@ -246,6 +254,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
         <VmIconButton icon="keyboard" label="Ctrl+Alt+Del" disabled={status !== 'connected' || viewOnly} onClick={() => rfb.current?.sendCtrlAltDel()} />
         <VmIconButton icon="clipboard" label="Colar do PC na VM" disabled={status !== 'connected' || viewOnly || !clipboardEnabled || pasting} onClick={() => void pasteToVm()} />
         <VmIconButton icon="clipboardSync" label="Sincronizar área de transferência" disabled={status !== 'connected' || viewOnly || !clipboardEnabled || pasting} onClick={() => void syncClipboard(true)} />
+        {vmrcAllowed&&window.ivm.openVmrc&&<VmIconButton icon="vmrc" label="Abrir no VMware Remote Console (VMRC)" disabled={vmrcOpening||viewOnly||!active} onClick={()=>void openVmrc()}/>}
         <VmIconButton icon="palette" label={color==='bgr'?'Cores ESXi (BGR) — alternar para RGB':'Cores padrão (RGB) — alternar para BGR'} pressed={color==='bgr'} onClick={toggleColor}/>
         <VmIconButton icon="fit" label="Ajustar à janela"  pressed={fit} onClick={() => setFit((value) => !value)} />
         <VmIconButton icon={fullscreen?'exitFullscreen':'fullscreen'} label={fullscreen?'Sair da tela cheia':'Tela cheia'} pressed={fullscreen} onClick={() => void toggleFullscreen()} />
@@ -255,7 +264,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       </div>
       {!clipboardEnabled && (
         <p className="warn" role="note">
-          Copiar/colar entre o PC e esta VM está <strong>desabilitado</strong> (padrão do ESXi). Para usar, é preciso habilitar na VM, reiniciá-la e ter o VMware Tools/open-vm-tools no sistema convidado.{' '}
+          Copiar/colar entre o PC e esta VM está <strong>desabilitado</strong> na configuração da VM. Habilite, desligue e ligue a VM e use VMware Tools/open-vm-tools. Em servidores sem compartilhamento de clipboard no WebMKS, utilize o VMRC.{' '}
           {canEdit && <button onClick={() => setAskClip(true)}>Habilitar copiar/colar</button>}
         </p>
       )}

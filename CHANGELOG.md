@@ -2,7 +2,14 @@
 
 Registro da série 0.7, associado aos commits originais do aplicativo. Consulte os [Releases](https://github.com/Ideal-informatica/IdealVirtualManager/releases) para baixar as distribuições. As versões antigas são mantidas para rastreabilidade; recomenda-se a versão mais recente para uso.
 
-## 0.7.14 — em desenvolvimento
+## 0.7.15 — em desenvolvimento
+
+- Console ESXi: opção de abrir a VM selecionada no VMware Remote Console (VMRC) instalado, mantendo a sessão integrada e as abas existentes. Disponível na barra do console e no menu da VM.
+- Alternativa oficial para clipboard bidirecional em hosts cujo WebMKS não compartilha o clipboard. Mantida a colagem sem digitação simulada no console integrado; a disponibilidade depende do transporte e do convidado.
+- URI construída no processo principal somente com endereço, porta e MOID validados; sem senha ou ticket, sem desativar validação TLS do IVM e sem abertura externa para perfis somente leitura. O cliente VMRC pode pedir login e confirmar o certificado separadamente.
+- Testes de autorização por aba ativa, modo somente leitura, destinos inválidos, IPv6, falha do cliente e preservação do console integrado.
+
+## 0.7.14 — compilação de teste
 
 - Correção crítica no console ESXi: removida a conversão de texto em teclas. O conteúdo é transferido pelo clipboard RFB nativo; Ctrl+V e Ctrl+Shift+V enviam apenas os atalhos do convidado, sem Enter/Tab artificiais, inclusive com texto multilinha e quebra de linha final.
 - Cópia VM → PC automática e silenciosa; colagem PC → VM sincroniza antes do atalho, dentro ou fora da tela da VM. Mantidas as restrições de clipboard e somente leitura.
