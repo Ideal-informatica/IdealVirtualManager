@@ -1,0 +1,18 @@
+name: Verify IVM 0.7.10
+on:
+  push:
+    branches: ['ci/verify-ivm-0.7.10*']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install -g pnpm@12.29.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
