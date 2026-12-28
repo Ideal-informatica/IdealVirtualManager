@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { FILE_ICON_CHANNEL, EDITOR_IPC, DOCKER_FILES_IPC, type DockerFilesApi, type DockerFilesTabRequest, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO, type EsxiDatastoreProgress } from '@ivm/shared';
+import { FILE_ICON_CHANNEL, EDITOR_IPC, DOCKER_FILES_IPC, type DockerFilesApi, type DockerFilesTabRequest, type EditorApi, type EditorDocument, IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConsoleEvent, type ConsoleWorkspaceContext, type IpcChannel, type SshEvent, type IpcResult, type IvmApi, type SftpProgressDTO, type SftpDragErrorDTO, type EsxiDatastoreProgress } from '@ivm/shared';
 
 const invoke = <T>(channel: IpcChannel, payload?: unknown): Promise<IpcResult<T>> =>
   ipcRenderer.invoke(channel, payload) as Promise<IpcResult<T>>;
@@ -39,6 +39,15 @@ const mainApi: IvmApi = {
   removeVm: req => invoke(IPC_CHANNELS.vmRemove,req),
   openConsoleWindow: req => invoke(IPC_CHANNELS.consoleWindowOpen,req),
   getConsoleWindowContext: () => invoke(IPC_CHANNELS.consoleWindowContext),
+  selectConsoleTab: req => invoke(IPC_CHANNELS.consoleWindowSelect,req),
+  closeConsoleTab: req => invoke(IPC_CHANNELS.consoleWindowClose,req),
+  detachConsoleTab: req => invoke(IPC_CHANNELS.consoleWindowDetach,req),
+  setConsoleFullscreen: enabled => invoke(IPC_CHANNELS.consoleFullscreen,enabled),
+  onConsoleWindowChanged: cb => {
+    const listener=(_:unknown,state:ConsoleWorkspaceContext)=>cb(state);
+    ipcRenderer.on(IPC_EVENTS.consoleWindowChanged,listener);
+    return ()=>ipcRenderer.removeListener(IPC_EVENTS.consoleWindowChanged,listener);
+  },
   openConsole: (req) => invoke(IPC_CHANNELS.consoleOpen, req),
   sendConsole: (id, data) => ipcRenderer.send(IPC_SEND.consoleSend, id, data),
   closeConsole: (id) => ipcRenderer.send(IPC_SEND.consoleClose, id),
@@ -152,6 +161,8 @@ const datastoreApi = {
 };
 const consoleApi = {
   getConsoleWindowContext: mainApi.getConsoleWindowContext, openConsole: mainApi.openConsole,
+  selectConsoleTab:mainApi.selectConsoleTab, closeConsoleTab:mainApi.closeConsoleTab, detachConsoleTab:mainApi.detachConsoleTab,
+  onConsoleWindowChanged:mainApi.onConsoleWindowChanged, setConsoleFullscreen:mainApi.setConsoleFullscreen,
   sendConsole: mainApi.sendConsole, closeConsole:mainApi.closeConsole, onConsoleEvent:mainApi.onConsoleEvent,
   readClipboard:mainApi.readClipboard, writeClipboard:mainApi.writeClipboard,
 };

@@ -1,6 +1,6 @@
 # Ideal Virtual Manager (IVM)
 
-**Última versão publicada: 0.7.10** · **Em desenvolvimento: 0.7.11** · Desenvolvido por **Ideal Informática**
+**Última versão publicada: 0.7.10** · **Em desenvolvimento: 0.7.12** · Desenvolvido por **Ideal Informática**
 
 O Ideal Virtual Manager centraliza a administração de ambientes de virtualização, containers e servidores remotos em um único aplicativo desktop.
 
@@ -25,7 +25,7 @@ O projeto está em desenvolvimento ativo. A disponibilidade de cada ação depen
 - Ícones de estado, espaço provisionado e utilizado, IP, memória configurada e DNS informado pelo convidado.
 - Painel de contagem de VMs e monitoramento de CPU, RAM, armazenamento e uptime.
 - Controle de energia, snapshots, edição de hardware, redes, discos e renomeação.
-- Console remoto integrado ou em janela independente por VM, com barra compacta de ícones, dicas de ação e indicação de estado.
+- Console remoto integrado ou em janela de sessões com abas independentes, opção de destacar por VM, tela cheia, encodings sem perdas e colagem por teclado ou sincronização nativa.
 - Explorador de datastores em janelas independentes, com capacidade, espaço livre, previsão de provisionamento e transferências.
 - Importação OVA/OVF pela API nativa do ESXi, registro de VMX/VMDK local ou no datastore, histórico de arquivos, progresso, velocidade em MB/s, previsão de conclusão e cancelamento.
 - Painel inferior de tarefas nativas do ESXi, incluindo operações iniciadas por outros clientes.

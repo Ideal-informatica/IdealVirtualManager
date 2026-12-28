@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { openWebmksChannel, type WebmksChannel, type WebmksOptions } from '@ivm/provider-esxi';
 import type { Logger } from '@ivm/security';
 import type { ConsoleTicket } from '@ivm/service';
-import { IPC_EVENTS, type ConsoleOpenDTO } from '@ivm/shared';
+import { IPC_EVENTS, type ConsoleOpenDTO, type VmRef } from '@ivm/shared';
 
 export interface SenderLike {
   send(channel: string, ...args: unknown[]): void;
@@ -43,7 +43,7 @@ export class RfbInputFilter {
   }
 }
 
-interface Session { chan: WebmksChannel; owner: SenderLike; filter: RfbInputFilter | null }
+interface Session { chan: WebmksChannel; owner: SenderLike; filter: RfbInputFilter | null; ref: Partial<VmRef> }
 
 /** Sessões de console abertas pelo processo principal; o ticket nunca sai daqui nem vai para o log. */
 export class ConsoleHub {
@@ -53,17 +53,18 @@ export class ConsoleHub {
     private readonly open: (o: WebmksOptions) => Promise<WebmksChannel> = openWebmksChannel,
   ) {}
 
-  async openSession(owner: SenderLike, input: unknown): Promise<ConsoleOpenDTO> {
+  async openSession(owner: SenderLike, input: unknown, authorized=()=>true): Promise<ConsoleOpenDTO> {
     const t = await this.service.acquireConsole(input);
     const id = randomUUID();
-    const alive = () => !(owner.isDestroyed?.() ?? false);
+    const alive = () => !(owner.isDestroyed?.() ?? false) && authorized();
     const chan = await this.open({
       host: t.host, port: t.port, pin: t.pin, ticket: t.ticket,
       onData: (d) => { if (alive()) owner.send(IPC_EVENTS.consoleData, id, d); },
       onClose: (reason) => { this.sessions.delete(id); if (alive()) owner.send(IPC_EVENTS.consoleState, id, { closed: true, reason }); },
     });
     if (!alive()) { chan.close(); throw new Error('Janela do console encerrada.'); }
-    this.sessions.set(id, { chan, owner, filter: t.viewOnly ? new RfbInputFilter() : null });
+    const ref=(input??{}) as Partial<VmRef>;
+    this.sessions.set(id, { chan, owner, ref:{connectionId:ref.connectionId,vmId:ref.vmId}, filter: t.viewOnly ? new RfbInputFilter() : null });
     this.logger.info('console aberto', { sessionId: id, viewOnly: t.viewOnly });
     return { id, viewOnly: t.viewOnly, title: t.title };
   }
@@ -83,6 +84,8 @@ export class ConsoleHub {
     this.sessions.delete(id as string);
     s.chan.close();
   }
+
+  closeVm(owner:SenderLike,ref:VmRef):void { for(const [id,s] of this.sessions)if(s.owner===owner&&s.ref.connectionId===ref.connectionId&&s.ref.vmId===ref.vmId)this.close(owner,id); }
 
   closeOwner(owner: SenderLike): void { for (const [id,s] of this.sessions) if(s.owner===owner)this.close(owner,id); }
 

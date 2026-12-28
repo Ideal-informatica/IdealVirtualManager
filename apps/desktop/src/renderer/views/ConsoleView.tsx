@@ -4,14 +4,16 @@ import type { ConsoleEvent } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog } from '../components';
 import { VmIcon, VmIconButton } from '../vm-icons';
+import { ConsoleRfbCompatibility, consoleTextKeys } from './console-rfb';
 
 /** Canal que o noVNC espera (parece um WebSocket), ligado ao processo principal por IPC. */
 class IpcChannel {
   binaryType = 'arraybuffer'; protocol = 'binary'; readyState: number = 1;
   onopen: (() => void) | null = null; onclose: ((e: unknown) => void) | null = null; onerror: ((e: unknown) => void) | null = null;
   onmessage: ((e: { data: ArrayBuffer }) => void) | null = null;
+  private readonly compatibility=new ConsoleRfbCompatibility();
   constructor(private readonly id: string) {}
-  send(data: ArrayLike<number> | ArrayBuffer): void { window.ivm.sendConsole(this.id, data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data)); } // copia: o noVNC reutiliza o buffer
+  send(data: ArrayLike<number> | ArrayBuffer): void { window.ivm.sendConsole(this.id, this.compatibility.outgoing(new Uint8Array(data instanceof ArrayBuffer ? new Uint8Array(data) : data))); } // copia: o noVNC reutiliza o buffer
   close(): void { this.readyState = 3; window.ivm.closeConsole(this.id); }
   deliver(d: Uint8Array): void { this.onmessage?.({ data: d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) as ArrayBuffer }); }
   remoteClosed(): void { this.readyState = 3; this.onclose?.({}); }
@@ -19,12 +21,21 @@ class IpcChannel {
 
 interface Props {
   connectionId: string; vmId: string; vmName: string; powered: boolean; clipboardEnabled: boolean; canEdit: boolean;
-  onClipboardEnabled: () => void; onNotice: (m: string) => void; onError: (m: string | null) => void;
+  active?: boolean; onClipboardEnabled: () => void; onNotice: (m: string) => void; onError: (m: string | null) => void;
 }
 type Status = 'idle' | 'connecting' | 'connected' | 'closed' | 'error';
 
-export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnabled, canEdit, onClipboardEnabled, onNotice, onError }: Props) {
+export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnabled, canEdit, active=true, onClipboardEnabled, onNotice, onError }: Props) {
   const box = useRef<HTMLDivElement>(null);
+  const surface=useRef<HTMLDivElement>(null);
+  const activeRef=useRef(active);
+  const ready=useRef(false);
+  const pasteEpoch=useRef(0);
+  const fullRef=useRef(false);
+  const fullPending=useRef(false);
+  const [fullscreen,setFullscreen]=useState(false);
+  const [typing,setTyping]=useState(false);
+  const [askPaste,setAskPaste]=useState<{keys:number[];session:RFB;epoch:number}|null>(null);
   const rfb = useRef<RFB | null>(null);
   const chan = useRef<IpcChannel | null>(null);
   const sessionId = useRef<string | null>(null);
@@ -38,7 +49,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   const [askClip, setAskClip] = useState(false);
 
   const stop = useCallback(() => {
-    generation.current++;
+    generation.current++; pasteEpoch.current++; ready.current=false; last.current='';
     off.current?.(); off.current = null;
     try { rfb.current?.disconnect(); } catch { /* já desconectado */ }
     rfb.current = null;
@@ -46,13 +57,68 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
     sessionId.current = null; chan.current = null;
   }, []);
 
-  const pasteToVm = useCallback(async (force = false) => {
-    if (!rfb.current || !clipboardEnabled || rfb.current.viewOnly) return;
-    const r = await window.ivm.readClipboard();
-    if (!r.ok || !r.data || (!force && r.data === last.current)) return;
-    last.current = r.data; rfb.current.clipboardPasteFrom(r.data);
-    if (force) onNotice('Texto do PC enviado à área de transferência da VM.');
-  }, [onNotice,clipboardEnabled]);
+  const currentInput = useCallback((r: RFB, epoch: number) =>
+    activeRef.current && ready.current && rfb.current===r && !r.viewOnly && pasteEpoch.current===epoch, []);
+  const syncClipboard = useCallback(async (force=false) => {
+    const r=rfb.current,epoch=pasteEpoch.current;
+    if(!r||!clipboardEnabled||!currentInput(r,epoch))return;
+    const result=await window.ivm.readClipboard();
+    if(!result.ok||!result.data||(!force&&result.data===last.current)||!currentInput(r,epoch))return;
+    last.current=result.data;r.clipboardPasteFrom(result.data);
+  },[clipboardEnabled,currentInput]);
+
+  const typeText = useCallback(async (request:{keys:number[];session:RFB;epoch:number})=>{
+    const {keys,session,epoch}=request;
+    if(!currentInput(session,epoch))return;
+    setTyping(true);
+    try{
+      session.focus();
+      for(let i=0;i<keys.length;i++){
+        if(!currentInput(session,epoch))break;
+        session.sendKey(keys[i]!, '');
+        if((i+1)%16===0)await new Promise<void>(resolve=>setTimeout(resolve,25));
+      }
+    }finally{setTyping(false);}
+  },[currentInput]);
+
+  const pasteToVm = useCallback(async ()=>{
+    const session=rfb.current,epoch=pasteEpoch.current;
+    if(!session||!clipboardEnabled||!currentInput(session,epoch)||typing)return;
+    try{
+      const result=await unwrap(window.ivm.readClipboard());
+      if(!result||!currentInput(session,epoch))return;
+      const keys=consoleTextKeys(result);
+      // Mantém o clipboard nativo para Ctrl+V, mas o botão também funciona sem agente no convidado.
+      last.current=result;session.clipboardPasteFrom(result);
+      const request={keys,session,epoch};
+      if(/[\r\n\t]/.test(result))setAskPaste(request);
+      else await typeText(request);
+    }catch(e){onError(errorMessage(e));}
+  },[clipboardEnabled,currentInput,onError,typeText,typing]);
+
+  const toggleFullscreen=useCallback(async()=>{
+    if(fullPending.current)return;
+    fullPending.current=true;const enabled=!fullRef.current;
+    try{
+      if(window.ivm.setConsoleFullscreen)await unwrap(window.ivm.setConsoleFullscreen(enabled));
+      else if(enabled){if(!surface.current?.requestFullscreen)throw new Error('Tela cheia indisponível.');await surface.current.requestFullscreen();}
+      else if(document.fullscreenElement)await document.exitFullscreen();
+      if(!surface.current&&enabled){if(window.ivm.setConsoleFullscreen)void window.ivm.setConsoleFullscreen(false);return;}
+      fullRef.current=enabled;setFullscreen(enabled);
+    }catch(e){onError(errorMessage(e));}finally{fullPending.current=false;}
+  },[onError]);
+  useEffect(()=>{
+    const key=(e:KeyboardEvent)=>{if(fullRef.current&&e.key==='Escape'){e.preventDefault();e.stopPropagation();void toggleFullscreen();}};
+    const changed=()=>{if(!window.ivm.setConsoleFullscreen&&!document.fullscreenElement){fullRef.current=false;setFullscreen(false);}};
+    window.addEventListener('keydown',key,true);document.addEventListener('fullscreenchange',changed);
+    return()=>{window.removeEventListener('keydown',key,true);document.removeEventListener('fullscreenchange',changed);};
+  },[toggleFullscreen]);
+  useEffect(()=>()=>{if(fullRef.current){fullRef.current=false;if(window.ivm.setConsoleFullscreen)void window.ivm.setConsoleFullscreen(false);else if(document.fullscreenElement===surface.current)void document.exitFullscreen();}},[]);
+  useEffect(()=>{
+    activeRef.current=active;
+    if(!active){pasteEpoch.current++;setAskPaste(null);rfb.current?.blur();if(fullRef.current)void toggleFullscreen();}
+    else if(ready.current){rfb.current?.focus();void syncClipboard();}
+  },[active,syncClipboard,toggleFullscreen]);
 
   const start = useCallback(async () => {
     stop(); const attempt=generation.current; setStatus('connecting'); setInfo('Pedindo o console ao ESXi…'); onError(null);
@@ -65,12 +131,12 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       sessionId.current = s.id; setViewOnly(s.viewOnly);
       const ch = new IpcChannel(s.id); chan.current = ch;
       const r = new RFB(box.current!, ch, { shared: true });
-      r.scaleViewport = fit; r.viewOnly = s.viewOnly; r.focusOnClick = true; r.showDotCursor = true;
-      r.addEventListener('connect', () => { setStatus('connected'); setInfo(s.viewOnly ? 'Somente visualização (conexão em modo somente leitura).' : 'Conectado.'); r.focus(); });
-      r.addEventListener('disconnect', () => { if (attempt !== generation.current) return; setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => !x || x === 'Conectado.' || x.startsWith('Somente visualização') ? 'Console desconectado.' : x); });
+      r.scaleViewport = fit; r.viewOnly = s.viewOnly; r.focusOnClick = true; r.showDotCursor = true; r.qualityLevel=9;
+      r.addEventListener('connect', () => { if(attempt!==generation.current)return; ready.current=true; setStatus('connected'); setInfo(s.viewOnly ? 'Somente visualização (conexão em modo somente leitura).' : 'Conectado.'); if(activeRef.current)r.focus(); });
+      r.addEventListener('disconnect', () => { if (attempt !== generation.current) return; ready.current=false; pasteEpoch.current++; setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => !x || x === 'Conectado.' || x.startsWith('Somente visualização') ? 'Console desconectado.' : x); });
       r.addEventListener('securityfailure', () => { setStatus('error'); setInfo('Falha de segurança ao abrir o console.'); });
       r.addEventListener('clipboard', (e) => {
-        if(s.viewOnly||!clipboardEnabled)return;
+        if(s.viewOnly||!clipboardEnabled||!activeRef.current||attempt!==generation.current)return;
         const text = (e as CustomEvent<{ text: string }>).detail.text;
         last.current = text; void window.ivm.writeClipboard(text); onNotice('Texto copiado da VM para a área de transferência do PC.');
       });
@@ -88,10 +154,10 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   useEffect(() => { if (rfb.current) rfb.current.scaleViewport = fit; }, [fit]);
   // PC → VM: ao focar o console (e ao voltar para a janela) envia o texto novo da área de transferência do PC
   useEffect(() => {
-    const el = box.current; const onFocus = () => void pasteToVm();
-    el?.addEventListener('focusin', onFocus); window.addEventListener('focus', onFocus);
-    return () => { el?.removeEventListener('focusin', onFocus); window.removeEventListener('focus', onFocus); };
-  }, [pasteToVm]);
+    const el = box.current; const onFocus = () => void syncClipboard();
+    el?.addEventListener('focusin', onFocus);el?.addEventListener('pointerdown',onFocus);window.addEventListener('focus', onFocus);
+    return () => { el?.removeEventListener('focusin', onFocus);el?.removeEventListener('pointerdown',onFocus);window.removeEventListener('focus', onFocus); };
+  }, [syncClipboard]);
 
   if (!powered) return <div className="console-empty" role="status"><p>A VM <strong>{vmName}</strong> está desligada. Ligue-a para abrir o console.</p></div>;
 
@@ -101,16 +167,17 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
     : status === 'connecting' ? 'clock' : status === 'error' ? 'warning' : 'disconnect';
 
   return (
-    <div className="console">
+    <div className={'console'+(fullscreen?' console-fullscreen':'')} ref={surface}>
       <div className="console-bar" role="toolbar" aria-label="Barra do console">
         <span className={`console-status console-status-${status}`} role="status" aria-label={statusLabel} title={info && status !== 'connected' ? `${statusLabel}: ${info}` : statusLabel}>
           <VmIcon icon={statusIcon} size={19} />
         </span>
         <VmIconButton icon={status === 'connected' ? 'restart' : 'connect'} label={status === 'connected' ? 'Reconectar' : 'Conectar'} disabled={status === 'connecting'} onClick={() => void start()} />
         <VmIconButton icon="keyboard" label="Ctrl+Alt+Del" disabled={status !== 'connected' || viewOnly} onClick={() => rfb.current?.sendCtrlAltDel()} />
-        <VmIconButton icon="clipboard" label="Colar do PC na VM" disabled={status !== 'connected' || viewOnly || !clipboardEnabled} onClick={() => void pasteToVm(true)} />
+        <VmIconButton icon="clipboard" label="Colar do PC na VM" disabled={status !== 'connected' || viewOnly || !clipboardEnabled || typing} onClick={() => void pasteToVm()} />
+        <VmIconButton icon="clipboardSync" label="Sincronizar área de transferência" disabled={status !== 'connected' || viewOnly || !clipboardEnabled} onClick={() => void syncClipboard(true)} />
         <VmIconButton icon="fit" label="Ajustar à janela" pressed={fit} onClick={() => setFit((value) => !value)} />
-        <VmIconButton icon="fullscreen" label="Tela cheia" onClick={() => void box.current?.requestFullscreen?.()} />
+        <VmIconButton icon={fullscreen?'exitFullscreen':'fullscreen'} label={fullscreen?'Sair da tela cheia':'Tela cheia'} pressed={fullscreen} onClick={() => void toggleFullscreen()} />
         <VmIconButton icon="disconnect" label="Desconectar" disabled={status !== 'connected'} danger onClick={() => { stop(); setStatus('closed'); setInfo('Console desconectado.'); }} />
         {status === 'error' && info && <span className="console-error error-text" role="alert">{info}</span>}
         {status === 'closed' && info && info !== 'Console desconectado.' && <span className="console-error muted">{info}</span>}
@@ -122,6 +189,9 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
         </p>
       )}
       <div className="console-screen" ref={box} tabIndex={-1} aria-label="Tela da máquina virtual" />
+      {askPaste && <ConfirmDialog title="Colar texto com quebras de linha ou tabulações?"
+        confirmLabel="Colar texto" summary={[['Atenção','O console enviará teclas Enter e Tab à VM. Em um terminal, isso pode executar comandos. Confira o destino antes de continuar.']]}
+        onCancel={()=>setAskPaste(null)} onConfirm={()=>{const request=askPaste;setAskPaste(null);void typeText(request);}} />}
       {askClip && (
         <ConfirmDialog title="Habilitar copiar/colar nesta VM?" confirmLabel="Habilitar"
           summary={[['Máquina virtual', vmName], ['O que muda', 'isolation.tools.copy/paste.disable = FALSE no arquivo da VM'], ['Atenção', 'Vale após reiniciar (desligar e ligar) a VM. Reduz o isolamento entre a VM e o PC de quem acessa o console.']]}

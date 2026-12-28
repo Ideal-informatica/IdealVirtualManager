@@ -2,7 +2,14 @@
 
 Registro da série 0.7, associado aos commits originais do aplicativo. Consulte os [Releases](https://github.com/Ideal-informatica/IdealVirtualManager/releases) para baixar as distribuições. As versões antigas são mantidas para rastreabilidade; recomenda-se a versão mais recente para uso.
 
-## 0.7.11 — em desenvolvimento
+## 0.7.12 — em desenvolvimento
+
+- Console ESXi: preferência por encodings RFB sem perdas, sem JPEG/H.264/CopyRect; melhora de compatibilidade visual a validar em hosts reais.
+- Colagem explícita por eventos de teclado, sincronização nativa separada, sem notificação de sucesso PC → VM; confirmação para Enter/Tab e limite de texto, mantendo restrições de leitura/clipboard.
+- Janela de consoles com abas, sessões persistentes ao alternar, rolagem, fechamento por botão central, destaque para janela própria (reconecta somente o console destacado).
+- Tela cheia nativa no Windows com retorno ao modo normal; barra permanece disponível; Escape sai da tela cheia.
+
+## 0.7.11 — compilação de teste
 
 - Console ESXi integrado e em janela independente: comandos e estado da conexão apresentados por ícones acessíveis, com dicas ao passar o mouse.
 - Ajuste à janela com botão alternável e estado visual; ocultado o texto redundante de conexão e a descrição de copiar/colar habilitado, preservando avisos, permissões e funções.

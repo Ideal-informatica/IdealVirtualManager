@@ -27,6 +27,10 @@ export const IPC_CHANNELS = {
   consoleOpen: 'ivm:console:open',
   consoleWindowOpen: 'ivm:console:window:open',
   consoleWindowContext: 'ivm:console:window:context',
+  consoleWindowSelect: 'ivm:console:window:select',
+  consoleWindowClose: 'ivm:console:window:close',
+  consoleWindowDetach: 'ivm:console:window:detach',
+  consoleFullscreen: 'ivm:console:fullscreen',
   sshAvailability: 'ivm:ssh:availability',
   docker: 'ivm:docker:request',
   dockerFilesOpen: 'ivm:docker:files:open',
@@ -66,7 +70,7 @@ export const IPC_SEND = {
   sshWrite: 'ivm:ssh:write', sshResize: 'ivm:ssh:resize', sshClose: 'ivm:ssh:close',
   sftpDragOut: 'ivm:sftp:dragOut',
 } as const;
-export const IPC_EVENTS = { esxiInventoryChanged: 'ivm:esxi:inventory:changed', esxiDatastoreProgress: 'ivm:esxi:datastore:progress', consoleData: 'ivm:console:data', consoleState: 'ivm:console:state', sshData: 'ivm:ssh:data', sshState: 'ivm:ssh:state', sftpProgress: 'ivm:sftp:progress', sftpDragError: 'ivm:sftp:dragError', sftpDragDone: 'ivm:sftp:dragDone' } as const;
+export const IPC_EVENTS = { esxiInventoryChanged: 'ivm:esxi:inventory:changed', esxiDatastoreProgress: 'ivm:esxi:datastore:progress', consoleData: 'ivm:console:data', consoleState: 'ivm:console:state', consoleWindowChanged: 'ivm:console:window:changed', sshData: 'ivm:ssh:data', sshState: 'ivm:ssh:state', sftpProgress: 'ivm:sftp:progress', sftpDragError: 'ivm:sftp:dragError', sftpDragDone: 'ivm:sftp:dragDone' } as const;
 export interface ConsoleOpenDTO { id: string; viewOnly: boolean; title: string }
 export type ConsoleEvent = { id: string; type: 'data'; data: Uint8Array } | { id: string; type: 'closed'; reason: string };
 
@@ -250,6 +254,7 @@ export interface TrustCertificateRequest { id: string; fingerprintSha256: string
 export interface VmRef { connectionId: string; vmId: string }
 export interface VmRemoveRequest extends VmRef { mode: 'unregister'|'destroy'; confirmed: boolean; acknowledgeDiskDeletion?: boolean }
 export interface ConsoleWindowContext extends VmRef { vmName: string; powered: boolean; clipboardEnabled: boolean }
+export interface ConsoleWorkspaceContext { tabs: ConsoleWindowContext[]; activeId: string; revision: number; detached?: boolean }
 export interface PowerRequest extends VmRef { action: PowerAction; confirmed?: boolean }
 export interface SnapshotDTO { id: string; name: string; description: string; createdAt: string; parentId: string | null }
 export interface CreateSnapshotRequest extends VmRef { name: string; description?: string }
@@ -300,7 +305,12 @@ export interface IvmApi {
   getVmDeviceOptions(req: VmRef): Promise<IpcResult<VmDeviceOptionsDTO>>;
   removeVm?(req: VmRemoveRequest): Promise<IpcResult<OperationResultDTO>>;
   openConsoleWindow?(req: VmRef): Promise<IpcResult<null>>;
-  getConsoleWindowContext?(): Promise<IpcResult<ConsoleWindowContext>>;
+  getConsoleWindowContext?(): Promise<IpcResult<ConsoleWorkspaceContext>>;
+  onConsoleWindowChanged?(cb: (state: ConsoleWorkspaceContext) => void): () => void;
+  selectConsoleTab?(req: VmRef): Promise<IpcResult<null>>;
+  closeConsoleTab?(req: VmRef): Promise<IpcResult<null>>;
+  detachConsoleTab?(req: VmRef): Promise<IpcResult<null>>;
+  setConsoleFullscreen?(enabled: boolean): Promise<IpcResult<null>>;
   openConsole(req: VmRef): Promise<IpcResult<ConsoleOpenDTO>>;
   sendConsole(id: string, data: Uint8Array): void;
   closeConsole(id: string): void;

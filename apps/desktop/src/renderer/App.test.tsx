@@ -11,14 +11,14 @@ import { IVM_TERMINAL_THEME } from './terminalTheme';
 const rfbs = vi.hoisted(() => [] as Array<Record<string, any>>); // eslint-disable-line @typescript-eslint/no-explicit-any
 vi.mock('@novnc/novnc', () => ({
   default: class FakeRfb extends EventTarget {
-    received: ArrayBuffer[] = []; pasted: string[] = []; ctrl = 0; disconnected = false;
+    received: ArrayBuffer[] = []; pasted: string[] = []; keys: number[] = []; ctrl = 0; disconnected = false;
     scaleViewport = false; viewOnly = false; focusOnClick = false; showDotCursor = false;
     constructor(public target: HTMLElement, public channel: { onmessage: ((e: { data: ArrayBuffer }) => void) | null; readyState: number }, public opts: unknown) {
       super(); rfbs.push(this as never);
       channel.onmessage = (e) => { this.received.push(e.data); };
       queueMicrotask(() => this.dispatchEvent(new Event('connect')));
     }
-    disconnect() { this.disconnected = true; } sendCtrlAltDel() { this.ctrl += 1; } clipboardPasteFrom(t: string) { this.pasted.push(t); } focus() { /* noop */ }
+    disconnect() { this.disconnected = true; } sendCtrlAltDel() { this.ctrl += 1; } clipboardPasteFrom(t: string) { this.pasted.push(t); } focus() { /* noop */ } blur() { /* noop */ } sendKey(key:number) { this.keys.push(key); }
   },
 }));
 vi.mock('@xterm/xterm', () => ({
@@ -1067,7 +1067,7 @@ describe('App', () => {
         expect(screen.getByRole('button', { name: 'Conectar' })).toBeTruthy();
       });
       it('barra do console compacta: ícones acessíveis, ajuste selecionado, tela cheia e reconexão', async () => {
-        const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'on'))), getVmDetails: vi.fn(async () => okR({ ...baseDetails(), clipboardEnabled: true })) });
+        const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'on'))), getVmDetails: vi.fn(async () => okR({ ...baseDetails(), clipboardEnabled: true })), setConsoleFullscreen:vi.fn(async()=>okR(null)) });
         const user = userEvent.setup();
         render(<App />);
         const rfb = await openConsoleTab(user);
@@ -1091,10 +1091,12 @@ describe('App', () => {
         expect(rfb['scaleViewport']).toBe(false);
         await user.click(fit);
         expect(rfb['scaleViewport']).toBe(true);
-        const fullscreen = vi.fn(async () => undefined);
-        screen.getByLabelText('Tela da máquina virtual').requestFullscreen = fullscreen;
         await user.click(toolbar.getByRole('button', { name: 'Tela cheia' }));
-        expect(fullscreen).toHaveBeenCalledOnce();
+        expect(api.setConsoleFullscreen).toHaveBeenCalledWith(true);
+        expect(screen.getByRole('button',{name:'Sair da tela cheia'})).toBeTruthy();
+        expect(screen.getByLabelText('Tela da máquina virtual').closest('.console')?.classList.contains('console-fullscreen')).toBe(true);
+        await user.click(toolbar.getByRole('button', { name: 'Sair da tela cheia' }));
+        expect(api.setConsoleFullscreen).toHaveBeenLastCalledWith(false);
         await user.click(toolbar.getByRole('button', { name: 'Reconectar' }));
         expect(await toolbar.findByRole('status', { name: 'Conectado' })).toBeTruthy();
         expect(api.openConsole).toHaveBeenCalledTimes(2);
@@ -1119,6 +1121,8 @@ describe('App', () => {
         await waitFor(() => expect(api.writeClipboard).toHaveBeenCalledWith('copiado na VM'));
         await user.click(screen.getByRole('button', { name: 'Colar do PC na VM' }));
         await waitFor(() => expect(rfb['pasted']).toEqual(['texto do PC']));
+        expect(rfb['keys']).toEqual([...('texto do PC')].map(c=>c.codePointAt(0)));
+        expect(screen.queryByText('Texto do PC enviado à área de transferência da VM.')).toBeNull();
         fireEvent.focusIn(screen.getByLabelText('Tela da máquina virtual'));
         await new Promise((r) => setTimeout(r, 20));
         expect(rfb['pasted']).toEqual(['texto do PC']); // mesmo texto: não repete (sem eco)

@@ -1841,3 +1841,20 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .vm-inventory-table td.vm-actions .vm-icon-button { margin:2px; }
 .tree .vm-link.sel { color:#8ec6ee; background:#203b55; }
 .tree .vm-link:hover,.node-name:hover { background:#263344; }
+
+/* Remote console workspace: preserve every mounted session; only the selected pane occupies space. */
+.console-native-window { padding:6px; overflow:hidden; }
+.console-tab-strip { display:flex; flex:none; gap:3px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; border-bottom:1px solid var(--line); padding:0 0 3px; min-width:0; }
+.console-tab { display:flex; align-items:center; flex:0 0 auto; max-width:290px; gap:2px; border:1px solid var(--line); border-bottom:2px solid transparent; border-radius:5px 5px 0 0; background:var(--white); }
+.console-tab.active { background:#203e59; border-bottom-color:#8ec6ee; }
+.console-tab > [role=tab] { min-width:0; display:flex; gap:6px; align-items:center; border:0; background:transparent; padding:7px; font-size:12px; color:var(--black); }
+.console-tab > [role=tab] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.console-tab .vm-icon-button { width:25px; height:25px; padding:3px; background:transparent; border-color:transparent; }
+.console-tab .vm-icon-button:hover:not(:disabled) { background:#31506e; }
+.console-tab-pane { flex:1; min-height:0; min-width:0; position:relative; display:flex; flex-direction:column; }
+.console-tab-pane[hidden] { display:none; }
+.console-pane-notice { position:absolute; top:40px; right:12px; z-index:3; padding:6px 10px; background:var(--white); border:1px solid var(--line); border-radius:4px; font-size:12px; pointer-events:none; }
+.console.console-fullscreen { position:fixed; inset:0; z-index:1000; padding:4px 6px 6px; display:flex; flex-direction:column; min-height:0; min-width:0; background:#090d12; }
+.console.console-fullscreen .console-bar { flex:none; }
+.console.console-fullscreen .console-screen { flex:1; height:auto; min-height:0; width:100%; border-radius:0; }
+.console.console-fullscreen .overlay { z-index:1001; }

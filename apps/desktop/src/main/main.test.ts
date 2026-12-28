@@ -136,6 +136,16 @@ describe('ConsoleHub', () => {
     hub.send(a.o, s.id, new Uint8Array([4, 1, 0, 0, 0, 0, 0, 65]));
     expect(Buffer.concat(sentToHost).length).toBe(14);
   });
+  it('fecha somente consoles da VM retirada da janela e impede abrir após revogação', async()=>{
+    const {hub,closed,sentToHost}=mk(false);const a=owner();
+    const vm1={connectionId:'c',vmId:'c:1'},vm2={connectionId:'c',vmId:'c:2'};
+    const s1=await hub.openSession(a.o,vm1),s2=await hub.openSession(a.o,vm2);
+    hub.closeVm(a.o,vm1);expect(closed()).toBe(1);
+    hub.send(a.o,s1.id,new Uint8Array([9]));hub.send(a.o,s2.id,new Uint8Array([8]));
+    expect(sentToHost).toEqual([new Uint8Array([8])]);
+    await expect(hub.openSession(a.o,vm1,()=>false)).rejects.toThrow(/encerrada/);
+    expect(closed()).toBe(2);
+  });
   it('quando o host encerra, avisa o dono e esquece a sessão', async () => {
     const { hub, closeFromHost, sentToHost } = mk(false); const a = owner();
     const s = await hub.openSession(a.o, {});

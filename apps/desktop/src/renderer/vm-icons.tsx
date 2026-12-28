@@ -24,6 +24,10 @@ const paths={
   clipboard:'M9 5H5v16h14V5h-4 M9 3h6v5H9z M8 13h8 M8 17h6',
   fit:'M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 8h10v8H7z',
   fullscreen:'M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5',
+  exitFullscreen:'M3 8h5V3 M21 8h-5V3 M16 21v-5h5 M8 21v-5H3',
+  detach:'M13 3h8v8 M21 3l-9 9 M10 5H3v16h16v-7',
+  close:'M6 6l12 12 M18 6 6 18',
+  clipboardSync:'M9 5H5v16h14v-7 M9 3h6v5H9z M14 11h8 M19 8l3 3-3 3',
 } as const;
 export type VmIconName=keyof typeof paths;
 export function VmIcon({icon,size=17}:{icon:VmIconName;size?:number}){
