@@ -1,0 +1,29 @@
+name: Validate console workspace lifecycle
+on:
+  push:
+    branches:
+      - 'check/console-workspace-0.7.16'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cbbf289c92b4f8f6c7b4281aefb06895b0f452ca
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install -g pnpm@12.29.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run --project renderer apps/desktop/src/renderer/views/ConsoleWorkspace.test.tsx
+      - run: pnpm verify
+      - run: pnpm build
+      - name: Validate update ZIP
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          bash scripts/package-asar.sh "$RUNNER_TEMP/IVM-atualizacao-app-v$version.zip"
+          test "$(unzip -Z1 "$RUNNER_TEMP/IVM-atualizacao-app-v$version.zip")" = app.asar
