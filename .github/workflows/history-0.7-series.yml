@@ -1,0 +1,251 @@
+name: Publish 0.7 historical releases
+on:
+  push:
+    branches: [release/history-0.7-series]
+permissions:
+  contents: write
+jobs:
+  historical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 38eec5727e5bff4b67dbffd5c0d552e3f681f098
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish historical tags and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="Ideal-informatica/IdealVirtualManager"
+          tag="v0.7.0"
+          commit="292ac36b467bc17765da17cb66ee2d41ad129dc6"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.0
+          
+          - Novo padrão de versionamento A.B.C, com a versão centralizada no manifesto do aplicativo e exibida na barra de título.
+          - Importação OVA/OVF/VMX movida para o cabeçalho do servidor ESXi.
+          - Exploradores de datastores independentes, acessíveis pela seção do host; inventário de VMs em ordem alfanumérica.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [292ac36](https://github.com/Ideal-informatica/IdealVirtualManager/commit/292ac36b467bc17765da17cb66ee2d41ad129dc6). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.1"
+          commit="7f340677e4b5af0e63fecab61c75313802b11382"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.1
+          
+          - Correção da leitura de referências NFC vinculadas à sessão do ESXi, inclusive referências mais longas.
+          - Suporte aos endpoints de upload do HostAgent em /ha-nfc/ e /nfc/, com validação do host e certificado confirmado.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [7f34067](https://github.com/Ideal-informatica/IdealVirtualManager/commit/7f340677e4b5af0e63fecab61c75313802b11382). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.2"
+          commit="7b91b6b19bd73dbf36a86a6835bfbf864e417ded"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.2
+          
+          - Histórico de até 20 arquivos selecionados e memorização da pasta de importação.
+          - Projeção de espaço provisionado nos datastores baseada em dados fornecidos pelo ESXi.
+          - Opção explícita de ignorar mídias ISO no descritor durante o deploy, sem alterar o backup original.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [7b91b6b](https://github.com/Ideal-informatica/IdealVirtualManager/commit/7b91b6b19bd73dbf36a86a6835bfbf864e417ded). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.3"
+          commit="bc501d9e5215530f217011987ff60a7aa452d7bb"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.3
+          
+          - Diálogo de importação com histórico antes da seleção de um arquivo novo.
+          - Transferência com buffer de 1 MiB, métricas de velocidade e cancelamento durante a importação.
+          - Nova aba Informações do servidor ESXi e opção de renomear VMs sem mover seus arquivos.
+          - Teste de regressão dos buffers NFC com tolerância para ambientes de CI mais lentos.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [bc501d9](https://github.com/Ideal-informatica/IdealVirtualManager/commit/bc501d9e5215530f217011987ff60a7aa452d7bb). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.4"
+          commit="7940693972385306ce0fa9a059bbdcf2376a13d6"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.4
+          
+          - Uptime com dias, horas, minutos e segundos; atualização leve de métricas de CPU e RAM enquanto as informações do host estão abertas.
+          - Diagnóstico das etapas de preparação da importação, tempo total e tempo por etapa.
+          - Validação prévia de conflitos no destino e registro local das tarefas. A renomeação não movimenta os arquivos da VM.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [7940693](https://github.com/Ideal-informatica/IdealVirtualManager/commit/7940693972385306ce0fa9a059bbdcf2376a13d6). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.5"
+          commit="1a5529b938da8d07cc64401d9845910734defb02"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.5
+          
+          - Painel inferior recolhível de tarefas nativas do TaskManager do ESXi, sincronizado também com operações de outros clientes.
+          - Tentativa de agilizar a consulta prévia de destino; a estratégia foi substituída na 0.7.6.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [1a5529b](https://github.com/Ideal-informatica/IdealVirtualManager/commit/1a5529b938da8d07cc64401d9845910734defb02). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.6"
+          commit="5361bf98ba7c4794652a7662febd05f4fd9d4a0b"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.6
+          
+          - Validação de destino OVA/OVF delegada ao ESXi via CreateImportSpec, ImportVApp e sessão NFC.
+          - Remoção da consulta de pasta paralela que podia bloquear a implantação; a restauração VMX continua protegida contra sobrescrita.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [5361bf9](https://github.com/Ideal-informatica/IdealVirtualManager/commit/5361bf98ba7c4794652a7662febd05f4fd9d4a0b). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.7"
+          commit="bc928cbb05ce72bebb897aa93b3f15f02d9ccb81"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.7
+          
+          - Monitoramento da preparação NFC sem limite arbitrário de 120 segundos, aguardando o estado real ou cancelamento.
+          - Remoção da confirmação redundante de importação; as validações e permissões permanecem.
+          - Tentativa de consultar a sessão NFC com RetrievePropertiesEx, posteriormente substituída na 0.7.8.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [bc928cb](https://github.com/Ideal-informatica/IdealVirtualManager/commit/bc928cbb05ce72bebb897aa93b3f15f02d9ccb81). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.8"
+          commit="1a6d2620f8d4ba8a08ce3a272d70326c2024e6b8"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.8
+          
+          - Restauração da sequência nativa SOAP de importação, com consultas sequenciais e RetrieveProperties para acompanhar a sessão NFC.
+          - Sessão de implantação exclusiva, isolada do monitoramento, inventário e TaskManager.
+          - Preservação do descritor OVF original por padrão, do cancelamento, do histórico e das correções de compatibilidade.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-27. Código-fonte correspondente: [1a6d262](https://github.com/Ideal-informatica/IdealVirtualManager/commit/1a6d2620f8d4ba8a08ce3a272d70326c2024e6b8). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
+          tag="v0.7.9"
+          commit="1ed0aab4766458762c6fde17e350f10367d6b3c5"
+          [[ "$(git show "$commit:apps/desktop/package.json" | jq -r '.version')" == "${tag#v}" ]]
+          existing="$(git rev-list -n1 "$tag" 2>/dev/null || true)"
+          [[ -z "$existing" || "$existing" == "$commit" ]]
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --latest=false --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.9
+          
+          - Monitoramento de transferência com direção explícita: envio do PC ao ESXi e recebimento do ESXi ao PC.
+          - Velocidade real em MB/s, percentual, volume transferido e previsão de conclusão quando calculável.
+          - Medição do payload sem requisições adicionais ao servidor; fluxo NFC da 0.7.8 preservado.
+          
+          ### Registro histórico
+          
+          Data do commit original: 2026-12-28. Código-fonte correspondente: [1ed0aab](https://github.com/Ideal-informatica/IdealVirtualManager/commit/1ed0aab4766458762c6fde17e350f10367d6b3c5). Esta versão foi registrada retrospectivamente para documentar a evolução do projeto. Recomenda-se a [versão mais recente](https://github.com/Ideal-informatica/IdealVirtualManager/releases/latest) para uso; correções posteriores não foram retroaplicadas.
+          NOTES
+          else
+            echo "Release $tag já existe; não será sobrescrita."
+          fi
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release view "$tag" -R "$repo" --json url,isDraft,assets --jq '"RELEASE " + .url + " draft=" + (.isDraft|tostring) + " assets=" + (.assets|length|tostring)'
+          
