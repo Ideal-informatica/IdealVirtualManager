@@ -741,7 +741,7 @@ describe('App', () => {
       host.vms.push({...host.vms[0]!,id:'c1:2',name:'VM desligada',powerState:'off'});
       mockApi({getInventory:vi.fn(async()=>okR(sample)),getDashboard:vi.fn(async()=>okR({...emptyDash,connections:[conn]}))});
       const user=userEvent.setup();render(<App/>);
-      await user.click(await screen.findByRole('button',{name:/1 Ligadas/}));
+      await user.click(await screen.findByRole('button',{name:'Ligadas: 1'}));
       const table=within(await within(screen.getByRole('main')).findByRole('table'));
       expect(table.getByRole('columnheader',{name:'Provisionado'})).toBeTruthy();
       expect(table.getByText('10 GiB')).toBeTruthy();expect(table.getByText('2 GiB')).toBeTruthy();
@@ -756,11 +756,11 @@ describe('App', () => {
         const api=mockApi({listSshProfiles:vi.fn(async()=>okR([sshP(),sshP({id:'p2'})])),
           docker:vi.fn(async()=>okR({rows:[['id','container','img','running']],logs:''}))});
         const user=userEvent.setup();render(<App/>);
-        await waitFor(()=>expect(screen.getByRole('button',{name:/1 Containers Docker/})).toBeTruthy());
+        await waitFor(()=>expect(screen.getByRole('button',{name:'Containers Docker: 1'})).toBeTruthy());
         expect(api.docker).toHaveBeenCalledWith({profileId:'p1',action:'containers'});
         expect(api.docker).not.toHaveBeenCalledWith({profileId:'p2',action:'containers'});
         expect(screen.queryByRole('button',{name:/Proxmox/})).toBeNull();
-        await user.click(screen.getByRole('button',{name:/1 Containers Docker/}));
+        await user.click(screen.getByRole('button',{name:'Containers Docker: 1'}));
         expect(await screen.findByRole('button',{name:'Docker'})).toBeTruthy();
       }finally{localStorage.removeItem('ivm.docker.servers.v1');}
     });
