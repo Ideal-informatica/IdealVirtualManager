@@ -24,18 +24,27 @@ it('monta sessões uma vez, alterna, destaca e fecha uma aba sem remontar a rest
   render(<ConsoleWorkspace/>);
   const windows=await screen.findByRole('tab',{name:'Windows'});
   expect(windows.getAttribute('aria-selected')).toBe('true');
-  expect(lifecycle.mount).toHaveBeenCalledTimes(2);
+  // A aba pode aparecer no DOM antes de os efeitos passivos das sessões rodarem.
+  // Sincronize com o ciclo de vida real, sem depender da velocidade do host.
+  await waitFor(()=>{
+    expect(lifecycle.mount).toHaveBeenCalledTimes(2);
+    expect(lifecycle.mount).toHaveBeenCalledWith('Windows');
+    expect(lifecycle.mount).toHaveBeenCalledWith('Kali Linux');
+  },{timeout:5000});
   fireEvent.click(screen.getByRole('tab',{name:'Kali Linux'}));
-  await waitFor(()=>expect(screen.getByRole('tab',{name:'Kali Linux'}).getAttribute('aria-selected')).toBe('true'));
+  await waitFor(()=>expect(screen.getByRole('tab',{name:'Kali Linux'}).getAttribute('aria-selected')).toBe('true'),{timeout:5000});
   expect(lifecycle.unmount).not.toHaveBeenCalled();
   expect(select).toHaveBeenCalledWith({connectionId:b.connectionId,vmId:b.vmId});
   fireEvent.click(screen.getByRole('button',{name:'Separar aba Kali Linux'}));
-  await waitFor(()=>expect(screen.queryByRole('tab',{name:'Kali Linux'})).toBeNull());
-  expect(lifecycle.unmount).toHaveBeenCalledWith('Kali Linux');
-  expect(lifecycle.mount).toHaveBeenCalledTimes(2);
+  await waitFor(()=>{
+    expect(screen.queryByRole('tab',{name:'Kali Linux'})).toBeNull();
+    expect(lifecycle.unmount).toHaveBeenCalledTimes(1);
+    expect(lifecycle.unmount).toHaveBeenCalledWith('Kali Linux');
+    expect(lifecycle.mount).toHaveBeenCalledTimes(2);
+  },{timeout:5000});
   fireEvent(screen.getByRole('tab',{name:'Windows'}),new MouseEvent('auxclick',{button:1,bubbles:true}));
   expect(close).toHaveBeenCalledWith({connectionId:a.connectionId,vmId:a.vmId});
   // Evento antigo recebido atrasado não pode recriar uma aba fechada.
   act(()=>onChange(state([a,b],b,2)));
   expect(screen.queryByRole('tab',{name:'Kali Linux'})).toBeNull();
-});
+},20000);
