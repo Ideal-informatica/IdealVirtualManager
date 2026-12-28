@@ -1,0 +1,28 @@
+name: IVM clipboard validation 0.7.16
+on:
+  push:
+    branches:
+      - 'check/guest-clipboard-0.7.16'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 12dffb73c3d9df1f639eb3dadb3736d6b80b5afb
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install -g pnpm@12.29.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
+      - name: Validate update ZIP
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          bash scripts/package-asar.sh "$RUNNER_TEMP/IVM-atualizacao-app-v$version.zip"
+          test "$(unzip -Z1 "$RUNNER_TEMP/IVM-atualizacao-app-v$version.zip")" = app.asar
