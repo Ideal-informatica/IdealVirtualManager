@@ -1,0 +1,128 @@
+name: Build and publish IVM v0.7.10
+on:
+  push:
+    branches: [release/windows-v0.7.10]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 38eec5727e5bff4b67dbffd5c0d552e3f681f098
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build verified Windows assets
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "38eec5727e5bff4b67dbffd5c0d552e3f681f098" ]]
+          [[ "v$(node -p "require('./apps/desktop/package.json').version")" == "v0.7.10" ]]
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386
+          npm install -g "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          IVM_BUILD_MODE=wine IVM_OUTPUT_DIR="$RUNNER_TEMP/assets" bash scripts/build-windows-local.sh --local
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IVM-Windows-v0.7.10
+          path: ${{ runner.temp }}/assets/*
+          if-no-files-found: error
+  runtime:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 38eec5727e5bff4b67dbffd5c0d552e3f681f098
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: IVM-Windows-v0.7.10
+          path: assets
+      - name: Validate actual Windows process names
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath assets/IVM-Windows-x64-v0.7.10.zip -DestinationPath portable
+          $exe = (Get-Item -LiteralPath 'portable/Ideal Virtual Manager.exe').FullName
+          .\scripts\verify-windows-identity.ps1 -Executable $exe
+          $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "IVM exited: $($app.ExitCode)" }
+              $processes = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe })
+              if ($processes.Count -ge 3) { $ready = $true; break }
+            }
+            if (!$ready) { throw "IVM did not launch three processes" }
+            .\scripts\verify-windows-identity.ps1 -Executable $exe -CheckRunning -MinimumProcesses 3
+          } finally {
+            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          }
+  publish:
+    needs: [package, runtime]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: IVM-Windows-v0.7.10
+          path: assets
+      - name: Verify and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="Ideal-informatica/IdealVirtualManager"
+          commit="38eec5727e5bff4b67dbffd5c0d552e3f681f098"
+          tag="v0.7.10"
+          cd assets
+          files=("IVM-Instalador-Windows-x64-$tag.exe" "IVM-Windows-x64-$tag.zip" "IVM-atualizacao-app-$tag.zip" "IVM-app.asar.unpacked-$tag.zip")
+          sums="SHA256SUMS-$tag.txt"
+          sha256sum --check --strict "$sums"
+          for f in "${files[@]}"; do [[ -s "$f" ]]; sha256sum "$f" | grep -Fx -f - "$sums"; done
+          [[ "$(unzip -Z1 "${files[2]}")" == app.asar ]]
+          for f in "${files[@]:1}"; do unzip -tqq "$f"; done
+          [[ "$(head -c 2 "${files[0]}")" == MZ ]]
+          if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            echo "Release já existe. Nenhum arquivo será sobrescrito."
+            exit 1
+          fi
+          tagsha="$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null || true)"
+          [[ -z "$tagsha" || "$tagsha" == "$commit" ]]
+          gh release create "$tag" "${files[@]}" "$sums" --repo "$repo" --target "$commit" --title "Ideal Virtual Manager $tag" --draft --notes-file - <<'NOTES'
+          ## Ideal Virtual Manager v0.7.10
+          
+          - Novo inventário de VMs com ícones de energia e colunas de espaço provisionado, utilizado, IP, memória e DNS.
+          - Painel com totais clicáveis, filtros de estado, indicadores por plataforma configurada e contagem de containers Docker.
+          - Ações de VM com ícones, correção do fundo claro na edição e menu nativo superior ocultado.
+          - ESXi: remover do inventário preservando arquivos ou excluir do disco via API nativa, com confirmação reforçada e VM desligada.
+          - Console remoto em janela independente por VM, com memória de posição/tamanho e acesso restrito à própria máquina.
+          - Mecanismo de importação e medição da 0.7.9 preservado; 354 testes automatizados aprovados.
+          
+          ### Downloads Windows x64
+          
+          - Instalador completo (recomendado para uma instalação nova).
+          - Portátil completo: extraia em uma pasta nova.
+          - ZIP de atualização: apenas app.asar, para instalações compatíveis.
+          - ZIP de módulos nativos separados: app.asar.unpacked.
+          - SHA256SUMS: verificação de integridade.
+          
+          O GitHub disponibiliza automaticamente o código-fonte em ZIP e tar.gz. Feche o aplicativo antes de atualizar e preserve o perfil e os módulos nativos da instalação. Consulte o README atualizado e o CHANGELOG.md. Proxmox permanece em demonstração; operações reais no ESXi devem ser testadas no ambiente de destino.
+          NOTES
+          printf '%s\n' "${files[@]}" "$sums" | sort > "$RUNNER_TEMP/expected-assets.txt"
+          gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/uploaded-assets.txt"
+          diff -u "$RUNNER_TEMP/expected-assets.txt" "$RUNNER_TEMP/uploaded-assets.txt"
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" == "$commit" ]]
+          gh release edit "$tag" -R "$repo" --draft=false --latest
+          gh release view "$tag" -R "$repo" --json url,isDraft,isLatest,assets --jq '.url, .isDraft, .isLatest, .assets[].name'
