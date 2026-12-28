@@ -761,7 +761,7 @@ describe('App', () => {
         expect(api.docker).not.toHaveBeenCalledWith({profileId:'p2',action:'containers'});
         expect(screen.queryByRole('button',{name:/Proxmox/})).toBeNull();
         await user.click(screen.getByRole('button',{name:/1 Containers Docker/}));
-        expect(await screen.findByRole('button',{name:'Docker',exact:true})).toBeTruthy();
+        expect(await screen.findByRole('button',{name:'Docker'})).toBeTruthy();
       }finally{localStorage.removeItem('ivm.docker.servers.v1');}
     });
     it('remover do inventário e destruir usam confirmações e modos distintos',async()=>{

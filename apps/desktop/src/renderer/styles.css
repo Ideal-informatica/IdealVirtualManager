@@ -1830,3 +1830,8 @@ button.primary { color: #fff; background: #0b5cab; border-color: #176da8; }
 .console-native-window { padding:10px; height:100vh; overflow:auto; display:flex; flex-direction:column; }
 .console-native-window .console { display:flex; flex-direction:column; flex:1; min-height:0; }
 .console-native-window .console-screen { flex:1; min-height:220px; height:auto; }
+.vm-actions .vm-icon-button { padding:4px; }
+.vm-inventory-table td.vm-actions { display:table-cell; }
+.vm-inventory-table td.vm-actions .vm-icon-button { margin:2px; }
+.tree .vm-link.sel { color:#8ec6ee; background:#203b55; }
+.tree .vm-link:hover,.node-name:hover { background:#263344; }
