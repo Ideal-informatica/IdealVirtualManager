@@ -1,0 +1,44 @@
+name: Validate ESXi console workspace v0.7.12
+on:
+  push:
+    branches: [check/console-workspace-0.7.12]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8bc9e97a8083826ef75ea6ba4a56ef8f081e0dcc
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        run: |
+          npm install -g pnpm@12.29.0
+          pnpm install --frozen-lockfile
+      - name: Check types, lint, and run all tests
+        run: pnpm verify
+      - name: Build production desktop
+        run: pnpm build
+      - name: Package update for existing Windows installation
+        id: package
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          test "$version" = "0.7.12"
+          bash scripts/package-asar.sh "$RUNNER_TEMP/IVM-atualizacao-app-v$version.zip"
+          test "$(unzip -Z1 "$RUNNER_TEMP/IVM-atualizacao-app-v$version.zip")" = app.asar
+          mkdir -p "$RUNNER_TEMP/update"
+          unzip -q "$RUNNER_TEMP/IVM-atualizacao-app-v$version.zip" -d "$RUNNER_TEMP/update"
+          test -s "$RUNNER_TEMP/update/app.asar"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IVM-atualizacao-app-v${{ steps.package.outputs.version }}
+          path: ${{ runner.temp }}/update/app.asar
+          if-no-files-found: error
+          retention-days: 30
