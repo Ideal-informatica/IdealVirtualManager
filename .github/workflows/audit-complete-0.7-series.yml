@@ -1,0 +1,47 @@
+name: Audit complete 0.7 release series
+on:
+  push:
+    branches: [release/verify-0.7-series]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Verify tags and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          repo="Ideal-informatica/IdealVirtualManager"
+          # The previous publish job is allowed time to finish; audit is read-only.
+          for i in $(seq 1 36); do
+            if [[ "$(gh release list -R "$repo" --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')" == v0.7.10 ]]; then break; fi
+            sleep 5
+          done
+          test "$(gh release list -R "$repo" --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')" = v0.7.10
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq '.object.sha')" = "38eec5727e5bff4b67dbffd5c0d552e3f681f098"
+          while read -r version sha; do
+            tag="v$version"
+            test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq '.object.sha')" = "$sha"
+            gh release view "$tag" -R "$repo" --json url,isDraft,isPrerelease,assets > "$RUNNER_TEMP/release.json"
+            jq -e '.isDraft == false and .isPrerelease == false and (.assets | length == 5) and ([.assets[].size > 0] | all)' "$RUNNER_TEMP/release.json" >/dev/null
+            printf '%s\n' "IVM-Instalador-Windows-x64-$tag.exe" "IVM-Windows-x64-$tag.zip" "IVM-atualizacao-app-$tag.zip" "IVM-app.asar.unpacked-$tag.zip" "SHA256SUMS-$tag.txt" | sort > "$RUNNER_TEMP/expected.txt"
+            jq -r '.assets[].name' "$RUNNER_TEMP/release.json" | sort > "$RUNNER_TEMP/actual.txt"
+            diff -u "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+            echo "VERIFIED $tag: 5 named binaries/checksums + 2 automatic source archives; exact commit $sha"
+          done <<'VERSIONS'
+          0.7.0 292ac36b467bc17765da17cb66ee2d41ad129dc6
+          0.7.1 7f340677e4b5af0e63fecab61c75313802b11382
+          0.7.2 7b91b6b19bd73dbf36a86a6835bfbf864e417ded
+          0.7.3 bc501d9e5215530f217011987ff60a7aa452d7bb
+          0.7.4 7940693972385306ce0fa9a059bbdcf2376a13d6
+          0.7.5 1a5529b938da8d07cc64401d9845910734defb02
+          0.7.6 5361bf98ba7c4794652a7662febd05f4fd9d4a0b
+          0.7.7 bc928cbb05ce72bebb897aa93b3f15f02d9ccb81
+          0.7.8 1a6d2620f8d4ba8a08ce3a272d70326c2024e6b8
+          0.7.9 1ed0aab4766458762c6fde17e350f10367d6b3c5
+          0.7.10 38eec5727e5bff4b67dbffd5c0d552e3f681f098
+          VERSIONS
+          echo "All 11 releases verified; main and latest at v0.7.10."
