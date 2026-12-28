@@ -2,6 +2,12 @@
 
 Registro da série 0.7, associado aos commits originais do aplicativo. Consulte os [Releases](https://github.com/Ideal-informatica/IdealVirtualManager/releases) para baixar as distribuições. As versões antigas são mantidas para rastreabilidade; recomenda-se a versão mais recente para uso.
 
+## 0.7.11 — em desenvolvimento
+
+- Console ESXi integrado e em janela independente: comandos e estado da conexão apresentados por ícones acessíveis, com dicas ao passar o mouse.
+- Ajuste à janela com botão alternável e estado visual; ocultado o texto redundante de conexão e a descrição de copiar/colar habilitado, preservando avisos, permissões e funções.
+- Desconexão manual atualiza o indicador imediatamente; testes de interação, reconexão, tela cheia e modo somente leitura.
+
 ## [0.7.10](https://github.com/Ideal-informatica/IdealVirtualManager/releases/tag/v0.7.10) — 2026-12-28
 
 - Novo inventário de VMs com ícones de energia e colunas de espaço provisionado, utilizado, IP, memória e DNS.

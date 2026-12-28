@@ -85,7 +85,13 @@ i.m-min { border-left-color: #e0a100; } i.m-rec { border-left-color: #1f9d55; } 
 .form.one { display: grid; grid-template-columns: 1fr; max-width: 560px; } .form.two { grid-template-columns: 1fr 1fr; } fieldset { border: 1px solid var(--line); border-radius: 6px; display: grid; gap: 8px; }
 .props-buttons { display: flex; gap: 6px; margin: 6px 0; } tr.removed td { text-decoration: line-through; color: var(--gray); }
 
-.console-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.console-bar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin: 6px 0; }
+.console-status { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 29px; margin-right: 3px; border-right: 1px solid var(--line); color: var(--gray); }
+.console-status-connected { color: var(--green); }
+.console-status-connecting { color: #e7b454; }
+.console-status-error { color: var(--red); }
+.console-bar .vm-icon-button[aria-pressed='true'] { background: #203e59; color: #8ec6ee; border-color: #528cb9; }
+.console-error { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
 .console-screen { background: #000; min-height: 480px; height: 62vh; border-radius: 6px; overflow: hidden; position: relative; }
 .console-empty { padding: 32px; text-align: center; color: var(--gray); }
 

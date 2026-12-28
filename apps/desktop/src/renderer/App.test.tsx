@@ -1050,7 +1050,7 @@ describe('App', () => {
         render(<App />);
         const rfb = await openConsoleTab(user);
         expect(api.openConsole).toHaveBeenCalledWith({ connectionId: 'c1', vmId: 'c1:1' });
-        expect(await screen.findByText('Conectado.')).toBeTruthy();
+        expect(await screen.findByRole('status', { name: 'Conectado' })).toBeTruthy();
         consoleCb!({ id: 'sess1', type: 'data', data: new Uint8Array([1, 2]) });
         expect(rfb['received'][0].byteLength).toBe(2);
         consoleCb!({ id: 'outra', type: 'data', data: new Uint8Array([9]) });
@@ -1062,13 +1062,59 @@ describe('App', () => {
         await user.click(screen.getByRole('button', { name: 'Desconectar' }));
         expect(api.closeConsole).toHaveBeenCalledWith('sess1');
         expect(rfb['disconnected']).toBe(true);
+        expect(await screen.findByRole('status', { name: 'Desconectado' })).toBeTruthy();
+        expect((screen.getByRole('button', { name: 'Desconectar' }) as HTMLButtonElement).disabled).toBe(true);
+        expect(screen.getByRole('button', { name: 'Conectar' })).toBeTruthy();
+      });
+      it('barra do console compacta: ícones acessíveis, ajuste selecionado, tela cheia e reconexão', async () => {
+        const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'on'))), getVmDetails: vi.fn(async () => okR({ ...baseDetails(), clipboardEnabled: true })) });
+        const user = userEvent.setup();
+        render(<App />);
+        const rfb = await openConsoleTab(user);
+        await screen.findByRole('status', { name: 'Conectado' });
+        const toolbar = within(screen.getByRole('toolbar', { name: 'Barra do console' }));
+        const status = toolbar.getByRole('status', { name: 'Conectado' });
+        expect(status.textContent).toBe('');
+        expect(status.getAttribute('title')).toBe('Conectado');
+        for (const label of ['Reconectar', 'Ctrl+Alt+Del', 'Colar do PC na VM', 'Ajustar à janela', 'Tela cheia', 'Desconectar']) {
+          const button = toolbar.getByRole('button', { name: label });
+          expect(button.textContent).toBe('');
+          expect(button.querySelector('svg')).toBeTruthy();
+          expect(button.getAttribute('title')).toBe(label);
+        }
+        expect(screen.queryByText(/Copiar\/colar habilitado:/)).toBeNull();
+        const fit = toolbar.getByRole('button', { name: 'Ajustar à janela' });
+        expect(fit.getAttribute('aria-pressed')).toBe('true');
+        expect(rfb['scaleViewport']).toBe(true);
+        await user.click(fit);
+        expect(fit.getAttribute('aria-pressed')).toBe('false');
+        expect(rfb['scaleViewport']).toBe(false);
+        await user.click(fit);
+        expect(rfb['scaleViewport']).toBe(true);
+        const fullscreen = vi.fn(async () => undefined);
+        screen.getByLabelText('Tela da máquina virtual').requestFullscreen = fullscreen;
+        await user.click(toolbar.getByRole('button', { name: 'Tela cheia' }));
+        expect(fullscreen).toHaveBeenCalledOnce();
+        await user.click(toolbar.getByRole('button', { name: 'Reconectar' }));
+        expect(await toolbar.findByRole('status', { name: 'Conectado' })).toBeTruthy();
+        expect(api.openConsole).toHaveBeenCalledTimes(2);
+        expect(rfb['disconnected']).toBe(true);
+      });
+      it('console somente leitura mantém ações de entrada bloqueadas', async () => {
+        mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'on'))), openConsole: vi.fn(async () => okR({ id: 'sess1', viewOnly: true, title: 'ESXi Lab' })), getVmDetails: vi.fn(async () => okR({ ...baseDetails(), clipboardEnabled: true })) });
+        const user = userEvent.setup();
+        render(<App />);
+        await openConsoleTab(user);
+        expect(await screen.findByRole('status', { name: 'Conectado (somente visualização)' })).toBeTruthy();
+        expect((screen.getByRole('button', { name: 'Ctrl+Alt+Del' }) as HTMLButtonElement).disabled).toBe(true);
+        expect((screen.getByRole('button', { name: 'Colar do PC na VM' }) as HTMLButtonElement).disabled).toBe(true);
       });
       it('copiar/colar habilitado: VM → PC automático e PC → VM ao clicar/focar', async () => {
         const api = mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'on'))), getVmDetails: vi.fn(async () => okR({ ...baseDetails(), clipboardEnabled: true })) });
         const user = userEvent.setup();
         render(<App />);
         const rfb = await openConsoleTab(user);
-        await screen.findByText('Conectado.');
+        await screen.findByRole('status', { name: 'Conectado' });
         rfb.dispatchEvent(new CustomEvent('clipboard', { detail: { text: 'copiado na VM' } }));
         await waitFor(() => expect(api.writeClipboard).toHaveBeenCalledWith('copiado na VM'));
         await user.click(screen.getByRole('button', { name: 'Colar do PC na VM' }));

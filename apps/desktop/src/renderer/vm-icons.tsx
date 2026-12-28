@@ -14,11 +14,24 @@ const paths={
   console:'M3 4h18v13H3z M8 21h8 M12 17v4 M9 8l3 3-3 3 M15 14h2',
   unregister:'M3 5h18v14H3z M7 12h10',
   trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+  connect:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+  disconnect:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-5-8 M9 19l-1 1a5 5 0 0 1-7-7l3-3a5 5 0 0 1 4-1 M3 3l18 18',
+  checkCircle:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M8 12l3 3 5-6',
+  clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2',
+  warning:'M12 3 2 20h20z M12 9v4 M12 16h.01',
+  lock:'M6 10h12v11H6z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  keyboard:'M3 5h18v14H3z M7 9h.01 M12 9h.01 M17 9h.01 M7 12h.01 M12 12h.01 M17 12h.01 M8 15h8',
+  clipboard:'M9 5H5v16h14V5h-4 M9 3h6v5H9z M8 13h8 M8 17h6',
+  fit:'M3 8V3h5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5 M7 8h10v8H7z',
+  fullscreen:'M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5',
 } as const;
 export type VmIconName=keyof typeof paths;
-export function VmIconButton({icon,label,onClick,disabled,danger=false}:{icon:VmIconName;label:string;onClick:()=>void;disabled?:boolean;danger?:boolean}){
-  return <button type="button" className={'vm-icon-button'+(danger?' danger':'')} aria-label={label} title={label} disabled={disabled} onClick={onClick}>
-    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[icon]}/></svg>
+export function VmIcon({icon,size=17}:{icon:VmIconName;size?:number}){
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[icon]}/></svg>;
+}
+export function VmIconButton({icon,label,onClick,disabled,danger=false,pressed}:{icon:VmIconName;label:string;onClick:()=>void;disabled?:boolean;danger?:boolean;pressed?:boolean}){
+  return <button type="button" className={'vm-icon-button'+(danger?' danger':'')} aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+    <VmIcon icon={icon}/>
   </button>;
 }
 export function VmStateIcon({state}:{state:VmDTO['powerState']}){

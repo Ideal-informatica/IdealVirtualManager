@@ -3,6 +3,7 @@ import RFB from '@novnc/novnc';
 import type { ConsoleEvent } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog } from '../components';
+import { VmIcon, VmIconButton } from '../vm-icons';
 
 /** Canal que o noVNC espera (parece um WebSocket), ligado ao processo principal por IPC. */
 class IpcChannel {
@@ -66,7 +67,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       const r = new RFB(box.current!, ch, { shared: true });
       r.scaleViewport = fit; r.viewOnly = s.viewOnly; r.focusOnClick = true; r.showDotCursor = true;
       r.addEventListener('connect', () => { setStatus('connected'); setInfo(s.viewOnly ? 'Somente visualização (conexão em modo somente leitura).' : 'Conectado.'); r.focus(); });
-      r.addEventListener('disconnect', () => { setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => x || 'Console desconectado.'); });
+      r.addEventListener('disconnect', () => { if (attempt !== generation.current) return; setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => !x || x === 'Conectado.' || x.startsWith('Somente visualização') ? 'Console desconectado.' : x); });
       r.addEventListener('securityfailure', () => { setStatus('error'); setInfo('Falha de segurança ao abrir o console.'); });
       r.addEventListener('clipboard', (e) => {
         if(s.viewOnly||!clipboardEnabled)return;
@@ -94,17 +95,25 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
 
   if (!powered) return <div className="console-empty" role="status"><p>A VM <strong>{vmName}</strong> está desligada. Ligue-a para abrir o console.</p></div>;
 
+  const statusLabel = status === 'connected' ? (viewOnly ? 'Conectado (somente visualização)' : 'Conectado')
+    : status === 'connecting' ? 'Conectando' : status === 'error' ? 'Erro de conexão' : 'Desconectado';
+  const statusIcon = status === 'connected' ? (viewOnly ? 'lock' : 'checkCircle')
+    : status === 'connecting' ? 'clock' : status === 'error' ? 'warning' : 'disconnect';
+
   return (
     <div className="console">
       <div className="console-bar" role="toolbar" aria-label="Barra do console">
-        <span className={`badge badge-${status === 'connected' ? 'connected' : status === 'error' ? 'error' : 'connecting'}`}>{status === 'connected' ? 'Conectado' : status === 'connecting' ? 'Conectando' : status === 'error' ? 'Erro' : 'Desconectado'}</span>
-        <button disabled={status === 'connecting'} onClick={() => void start()}>{status === 'connected' ? 'Reconectar' : 'Conectar'}</button>
-        <button disabled={status !== 'connected' || viewOnly} onClick={() => rfb.current?.sendCtrlAltDel()}>Ctrl+Alt+Del</button>
-        <button disabled={status !== 'connected' || viewOnly || !clipboardEnabled} onClick={() => void pasteToVm(true)} title="Envia o texto da área de transferência do PC para a VM">Colar do PC na VM</button>
-        <label className="check"><input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> Ajustar à janela</label>
-        <button onClick={() => void box.current?.requestFullscreen?.()}>Tela cheia</button>
-        <button disabled={status !== 'connected'} onClick={stop}>Desconectar</button>
-        <span className="muted">{info}</span>
+        <span className={`console-status console-status-${status}`} role="status" aria-label={statusLabel} title={info && status !== 'connected' ? `${statusLabel}: ${info}` : statusLabel}>
+          <VmIcon icon={statusIcon} size={19} />
+        </span>
+        <VmIconButton icon={status === 'connected' ? 'restart' : 'connect'} label={status === 'connected' ? 'Reconectar' : 'Conectar'} disabled={status === 'connecting'} onClick={() => void start()} />
+        <VmIconButton icon="keyboard" label="Ctrl+Alt+Del" disabled={status !== 'connected' || viewOnly} onClick={() => rfb.current?.sendCtrlAltDel()} />
+        <VmIconButton icon="clipboard" label="Colar do PC na VM" disabled={status !== 'connected' || viewOnly || !clipboardEnabled} onClick={() => void pasteToVm(true)} />
+        <VmIconButton icon="fit" label="Ajustar à janela" pressed={fit} onClick={() => setFit((value) => !value)} />
+        <VmIconButton icon="fullscreen" label="Tela cheia" onClick={() => void box.current?.requestFullscreen?.()} />
+        <VmIconButton icon="disconnect" label="Desconectar" disabled={status !== 'connected'} danger onClick={() => { stop(); setStatus('closed'); setInfo('Console desconectado.'); }} />
+        {status === 'error' && info && <span className="console-error error-text" role="alert">{info}</span>}
+        {status === 'closed' && info && info !== 'Console desconectado.' && <span className="console-error muted">{info}</span>}
       </div>
       {!clipboardEnabled && (
         <p className="warn" role="note">
@@ -112,7 +121,6 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
           {canEdit && <button onClick={() => setAskClip(true)}>Habilitar copiar/colar</button>}
         </p>
       )}
-      {clipboardEnabled && <p className="muted">Copiar/colar habilitado: o que você copia na VM vai para o PC automaticamente; ao clicar no console, o texto copiado no PC é enviado à VM.</p>}
       <div className="console-screen" ref={box} tabIndex={-1} aria-label="Tela da máquina virtual" />
       {askClip && (
         <ConfirmDialog title="Habilitar copiar/colar nesta VM?" confirmLabel="Habilitar"
