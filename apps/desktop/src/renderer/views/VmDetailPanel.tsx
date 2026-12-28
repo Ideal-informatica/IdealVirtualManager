@@ -57,7 +57,7 @@ export function VmPage({ entry, vm, actions, reloadToken, onBack, initialTab, on
       </div>
       {tab === 'console' ? (
         <ConsoleView connectionId={connectionId} vmId={vm.id} vmName={d.name} powered={vm.powerState === 'on'} clipboardEnabled={d.clipboardEnabled}
-          canEdit={actions.canEdit(entry)} vmrcAllowed={entry.connection.platform==='esxi'&&!entry.simulated&&entry.connection.enabled&&entry.connection.tlsStatus==='trusted'&&!entry.connection.readOnly} onError={onError}
+          canEdit={actions.canEdit(entry)} onError={onError}
           onClipboardEnabled={() => { void (async () => { try { const r = await unwrap(window.ivm.editVm({ connectionId, vmId: vm.id, clipboardEnabled: true, confirmed: true })); onNotice(`${d.name}: ${r.message} Reinicie a VM para valer.`); await load(); } catch (e) { onError(errorMessage(e)); } })(); }} />
       ) : tab === 'resumo' ? (
         <dl className="kv">

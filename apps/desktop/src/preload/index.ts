@@ -38,7 +38,6 @@ const mainApi: IvmApi = {
   getVmDetails: (req) => invoke(IPC_CHANNELS.vmDetails, req),
   removeVm: req => invoke(IPC_CHANNELS.vmRemove,req),
   openConsoleWindow: req => invoke(IPC_CHANNELS.consoleWindowOpen,req),
-  openVmrc: req => invoke(IPC_CHANNELS.consoleVmrcOpen,req),
   getConsoleWindowContext: () => invoke(IPC_CHANNELS.consoleWindowContext),
   selectConsoleTab: req => invoke(IPC_CHANNELS.consoleWindowSelect,req),
   closeConsoleTab: req => invoke(IPC_CHANNELS.consoleWindowClose,req),
@@ -50,6 +49,7 @@ const mainApi: IvmApi = {
     return ()=>ipcRenderer.removeListener(IPC_EVENTS.consoleWindowChanged,listener);
   },
   openConsole: (req) => invoke(IPC_CHANNELS.consoleOpen, req),
+  guestClipboard: req=>invoke(IPC_CHANNELS.consoleGuestClipboard,req),
   sendConsole: (id, data) => ipcRenderer.send(IPC_SEND.consoleSend, id, data),
   closeConsole: (id) => ipcRenderer.send(IPC_SEND.consoleClose, id),
   onConsoleEvent: (cb: (e: ConsoleEvent) => void) => {
@@ -161,7 +161,7 @@ const datastoreApi = {
   onEsxiDatastoreProgress: mainApi.onEsxiDatastoreProgress, fileIcon: mainApi.fileIcon,
 };
 const consoleApi = {
-  getConsoleWindowContext: mainApi.getConsoleWindowContext, openConsole: mainApi.openConsole, openVmrc:mainApi.openVmrc,
+  getConsoleWindowContext: mainApi.getConsoleWindowContext, openConsole: mainApi.openConsole, guestClipboard:mainApi.guestClipboard,
   selectConsoleTab:mainApi.selectConsoleTab, closeConsoleTab:mainApi.closeConsoleTab, detachConsoleTab:mainApi.detachConsoleTab,
   onConsoleWindowChanged:mainApi.onConsoleWindowChanged, setConsoleFullscreen:mainApi.setConsoleFullscreen,
   sendConsole: mainApi.sendConsole, closeConsole:mainApi.closeConsole, onConsoleEvent:mainApi.onConsoleEvent,

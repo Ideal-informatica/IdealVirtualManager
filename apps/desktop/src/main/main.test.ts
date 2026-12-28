@@ -108,7 +108,7 @@ describe('ConsoleHub', () => {
   const owner = () => { const sent: unknown[][] = []; return { sent, o: { send: (...a: unknown[]) => { sent.push(a); }, isDestroyed: () => false } }; };
   const mk = (viewOnly: boolean) => {
     const sentToHost: Uint8Array[] = []; let onClose: (r: string) => void = () => undefined; let closed = 0;
-    const service = { acquireConsole: vi.fn(async () => ({ ticket: 'TICKET-SECRETO', host: 'h', port: 443, pin: 'AA', viewOnly, title: 'Lab' })) };
+    const service = { guestClipboard:vi.fn(async()=> 'texto da VM\n'), acquireConsole: vi.fn(async () => ({ ticket: 'TICKET-SECRETO', host: 'h', port: 443, pin: 'AA', viewOnly, title: 'Lab' })) };
     const logs: string[] = [];
     const hub = new ConsoleHub(service, createLogger((l) => logs.push(l)), async (o) => { onClose = o.onClose; o.onData(new Uint8Array([1, 2, 3])); return { send: (d) => { sentToHost.push(d); }, close: () => { closed += 1; } }; });
     return { hub, service, sentToHost, logs, closeFromHost: (r: string) => onClose(r), closed: () => closed };
@@ -145,6 +145,32 @@ describe('ConsoleHub', () => {
     expect(sentToHost).toEqual([new Uint8Array([8])]);
     await expect(hub.openSession(a.o,vm1,()=>false)).rejects.toThrow(/encerrada/);
     expect(closed()).toBe(2);
+  });
+  it('clipboard Guest Tools exige proprietário, VM ativa e autenticação; texto só passa pelo processo principal',async()=>{
+    const {hub,service,logs}=mk(false),a=owner(),b=owner();
+    const ref={connectionId:'c',vmId:'c:1'},session=await hub.openSession(a.o,ref);
+    const req={...ref,sessionId:session.id};const clip={read:vi.fn(()=> 'texto PC\r\n\t'),write:vi.fn()};
+    const credentials={username:'guest',password:'SENHA-DA-VM'};
+    await expect(hub.guestClipboard(a.o,{...req,action:'paste'},clip,()=>true)).rejects.toThrow(/primeiro/);
+    await expect(hub.guestClipboard(b.o,{...req,action:'enable',...credentials},clip,()=>true)).rejects.toThrow(/autorizada/);
+    await expect(hub.guestClipboard(a.o,{...req,action:'enable',...credentials},clip,()=>false)).rejects.toThrow(/autorizada/);
+    expect(service.guestClipboard).not.toHaveBeenCalled();
+    await hub.guestClipboard(a.o,{...req,action:'enable',...credentials},clip,()=>true);
+    await hub.guestClipboard(a.o,{...req,action:'paste'},clip,()=>true);
+    expect(service.guestClipboard).toHaveBeenLastCalledWith(ref,credentials,'write','texto PC\r\n\t',expect.any(AbortSignal));
+    await hub.guestClipboard(a.o,{...req,action:'copy'},clip,()=>true);
+    expect(clip.write).toHaveBeenCalledWith('texto da VM\n');
+    expect(logs.join('')).not.toContain(credentials.password);
+    await hub.guestClipboard(a.o,{...req,action:'disable'},clip,()=>true);
+    await expect(hub.guestClipboard(a.o,{...req,action:'copy'},clip,()=>true)).rejects.toThrow(/primeiro/);
+    hub.close(a.o,session.id);
+    await expect(hub.guestClipboard(a.o,{...req,action:'copy'},clip,()=>true)).rejects.toThrow(/autorizada/);
+  });
+  it('Guest Tools não altera uma VM em modo somente leitura',async()=>{
+    const {hub,service}=mk(true),a=owner(),ref={connectionId:'c',vmId:'c:1'};
+    const session=await hub.openSession(a.o,ref);
+    await expect(hub.guestClipboard(a.o,{...ref,sessionId:session.id,action:'enable',username:'guest',password:'test'}, {read:()=>'',write:vi.fn()},()=>true)).rejects.toThrow(/autorizada/);
+    expect(service.guestClipboard).not.toHaveBeenCalled();
   });
   it('quando o host encerra, avisa o dono e esquece a sessão', async () => {
     const { hub, closeFromHost, sentToHost } = mk(false); const a = owner();

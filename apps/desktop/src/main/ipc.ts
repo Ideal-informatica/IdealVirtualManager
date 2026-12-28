@@ -29,7 +29,7 @@ export interface IpcExtras {
   dockerFiles?: Pick<DockerFilesWindow, 'open' | 'isOwner' | 'allows'>;
   esxiDatastoreWindows?: Pick<EsxiDatastoreWindows, 'open' | 'isOwner' | 'allows' | 'context' | 'run'>;
   editor?: Pick<EditorWindow, 'open' | 'checkSession'>;
-  consoleWindows?: Pick<ConsoleWindows,'open'|'openVmrc'|'context'|'isOwner'|'allows'|'select'|'closeTab'|'detach'|'fullscreen'>;
+  consoleWindows?: Pick<ConsoleWindows,'open'|'context'|'isOwner'|'allows'|'select'|'closeTab'|'detach'|'fullscreen'>;
   hub: ConsoleHub;
   ssh: SshService;
   sshHub: SshHub;
@@ -62,7 +62,6 @@ export function registerIpcHandlers(
     [IPC_CHANNELS.certificateProbe]: (p) => service.probeCertificate(p),
     [IPC_CHANNELS.certificateTrust]: (p) => service.trustCertificate(p),
     [IPC_CHANNELS.consoleWindowOpen]: (p,e) => need(need(extras).consoleWindows).open(need(e.sender),p),
-    [IPC_CHANNELS.consoleVmrcOpen]: (p,e) => need(need(extras).consoleWindows).openVmrc(need(e.sender),p),
     [IPC_CHANNELS.consoleWindowContext]: (_p,e) => need(need(extras).consoleWindows).context(need(e.sender)),
     [IPC_CHANNELS.vmRemove]: p => service.removeVm(p),
     [IPC_CHANNELS.consoleWindowSelect]: (p,e) => need(need(extras).consoleWindows).select(need(e.sender),p),
@@ -74,6 +73,11 @@ export function registerIpcHandlers(
       const windows=extras?.consoleWindows;
       const restricted=windows?.isOwner(owner);
       return need(extras).hub.openSession(owner,p,()=>!restricted||!!windows?.allows(owner,IPC_CHANNELS.consoleOpen,p));
+    },
+    [IPC_CHANNELS.consoleGuestClipboard]: (p,e)=>{
+      const owner=need(e.sender),x=need(extras),windows=x.consoleWindows;
+      const restricted=windows?.isOwner(owner);
+      return x.hub.guestClipboard(owner,p,x.clipboard,()=>!restricted||!!windows?.allows(owner,IPC_CHANNELS.consoleGuestClipboard,p));
     },
     [IPC_CHANNELS.sshAvailability]: (id) => checkAvailability(need(extras).ssh.list(), id),
     [IPC_CHANNELS.dockerFilesOpen]: (p, e) => need(need(extras).dockerFiles).open(need(e.sender), p),

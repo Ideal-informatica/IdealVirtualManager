@@ -1102,31 +1102,6 @@ describe('App', () => {
         expect(api.openConsole).toHaveBeenCalledTimes(2);
         expect(rfb['disconnected']).toBe(true);
       });
-      it('ícone VMRC abre a VM real sem alterar a sessão integrada; opção também no menu',async()=>{
-        const inventory=inv(true,'on');
-        inventory.connections[0]!.connection={...conn,readOnly:false,tlsStatus:'trusted'};
-        const api=mockApi({getInventory:vi.fn(async()=>okR(inventory)),openVmrc:vi.fn(async()=>okR(null))});
-        const user=userEvent.setup();render(<App/>);
-        const rfb=await openConsoleTab(user);
-        await screen.findByRole('status',{name:'Conectado'});
-        const button=within(screen.getByRole('toolbar',{name:'Barra do console'})).getByRole('button',{name:'Abrir no VMware Remote Console (VMRC)'});
-        expect(button.textContent).toBe('');expect(button.querySelector('svg')).toBeTruthy();
-        await user.click(button);
-        expect(api.openVmrc).toHaveBeenCalledWith({connectionId:'c1',vmId:'c1:1'});
-        expect(api.openConsole).toHaveBeenCalledTimes(1);
-        expect(rfb['disconnected']).toBe(false);
-        expect(api.closeConsole).not.toHaveBeenCalled();
-        await user.click(screen.getByRole('button',{name:'Inventário'}));
-        fireEvent.contextMenu(await within((await screen.findAllByRole('table'))[0]!).findByRole('button',{name:'lab-dc01'}));
-        await user.click(within(await screen.findByRole('menu')).getByRole('menuitem',{name:'Abrir no VMware Remote Console (VMRC)'}));
-        expect(api.openVmrc).toHaveBeenCalledTimes(2);
-      });
-      it('VMRC não é oferecido em conexões somente leitura',async()=>{
-        mockApi({getInventory:vi.fn(async()=>okR(inv(false,'on'))),openVmrc:vi.fn(async()=>okR(null)),
-          openConsole:vi.fn(async()=>okR({id:'sess1',viewOnly:true,title:'ESXi Lab'}))});
-        const user=userEvent.setup();render(<App/>);await openConsoleTab(user);
-        expect(screen.queryByRole('button',{name:'Abrir no VMware Remote Console (VMRC)'})).toBeNull();
-      });
       it('console somente leitura mantém ações de entrada bloqueadas', async () => {
         mockApi({ getInventory: vi.fn(async () => okR(inv(true, 'on'))), openConsole: vi.fn(async () => okR({ id: 'sess1', viewOnly: true, title: 'ESXi Lab' })), getVmDetails: vi.fn(async () => okR({ ...baseDetails(), clipboardEnabled: true })) });
         const user = userEvent.setup();
@@ -1156,6 +1131,31 @@ describe('App', () => {
         vi.mocked(api.readClipboard).mockResolvedValueOnce(okR('outro texto'));
         fireEvent.focusIn(screen.getByLabelText('Tela da máquina virtual'));
         await waitFor(() => expect(rfb['pasted']).toEqual(['texto do PC', 'outro texto']));
+      });
+      it('clipboard Guest Tools usa a sessão autenticada antes de enviar Ctrl+V e copia sem transmitir texto pelo RFB',async()=>{
+        const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on'))),
+          getVmDetails:vi.fn(async()=>okR({...baseDetails(),clipboardEnabled:true})),
+          guestClipboard:vi.fn(async()=>okR(null))});
+        const user=userEvent.setup();render(<App/>);
+        const rfb=await openConsoleTab(user);
+        await screen.findByRole('status',{name:'Conectado'});
+        await user.click(screen.getByRole('button',{name:'Conectar clipboard bidirecional (VMware Tools)'}));
+        const dialog=screen.getByRole('dialog',{name:'Clipboard bidirecional VMware Tools'});
+        await user.type(within(dialog).getByLabelText('Usuário da VM'),'guest');
+        await user.type(within(dialog).getByLabelText('Senha da VM'),'secret');
+        await user.click(within(dialog).getByRole('button',{name:'Conectar'}));
+        const ref={connectionId:'c1',vmId:'c1:1',sessionId:'sess1'};
+        await screen.findByRole('button',{name:'Desconectar clipboard VMware Tools'});
+        expect(api.guestClipboard).toHaveBeenCalledWith({...ref,action:'enable',username:'guest',password:'secret'});
+        const count=rfb['pasted'].length;
+        await user.click(screen.getByRole('button',{name:'Colar do PC na VM'}));
+        await waitFor(()=>expect(rfb['keys']).toEqual([0xffe3,0x76,0xffe3]));
+        expect(api.guestClipboard).toHaveBeenCalledWith({...ref,action:'paste'});
+        expect(rfb['pasted']).toHaveLength(count);
+        await user.click(screen.getByRole('button',{name:'Copiar da VM para o PC'}));
+        await waitFor(()=>expect(api.guestClipboard).toHaveBeenCalledWith({...ref,action:'copy'}));
+        expect(rfb['keys']).not.toContain(0xff0d);
+        expect(rfb['keys']).not.toContain(0xff09);
       });
       it('Ctrl+V e Ctrl+C fora e dentro da imagem: clipboard nativo, sem Enter/Tab simulados e foco preservado',async()=>{
         const api=mockApi({getInventory:vi.fn(async()=>okR(inv(true,'on'))),

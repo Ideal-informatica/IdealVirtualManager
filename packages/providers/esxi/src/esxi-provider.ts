@@ -10,6 +10,7 @@ import {
 import type { Logger } from '@ivm/security';
 import { buildDeviceChanges, extractRawDevices } from './devices';
 import { VimClient } from './vim-client';
+import { guestClipboard, type GuestClipboardAction, type GuestClipboardCredentials } from './guest-clipboard';
 import { EsxiDatastoreBrowser } from './datastores';
 import { asArray, deepFind, esc, get, isObj, isMoRef, str, text } from './xml';
 
@@ -221,6 +222,11 @@ export class EsxiProvider implements Provider {
       cpuAllocation: allocOf(p, 'config.cpuAllocation'), memoryAllocation: allocOf(p, 'config.memoryAllocation'), devices,
       clipboardEnabled: clipboardOf(p['config.extraConfig']),
     };
+  }
+
+  async guestClipboard(vmId:string,credentials:GuestClipboardCredentials,action:GuestClipboardAction,contents?:string,signal?:AbortSignal):Promise<string>{
+    this.assertWritable('Clipboard da VM');
+    return guestClipboard(this.client,this.moid(vmId),credentials,action,contents,signal);
   }
 
   /** Edita nome, vCPUs, memória e anotações (ReconfigVM_Task). A ordem dos elementos segue o esquema VIM (gSOAP é estrito). */

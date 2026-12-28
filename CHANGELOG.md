@@ -2,7 +2,14 @@
 
 Registro da série 0.7, associado aos commits originais do aplicativo. Consulte os [Releases](https://github.com/Ideal-informatica/IdealVirtualManager/releases) para baixar as distribuições. As versões antigas são mantidas para rastreabilidade; recomenda-se a versão mais recente para uso.
 
-## 0.7.15 — em desenvolvimento
+## 0.7.16 — em desenvolvimento
+
+- Ponte de clipboard de texto bidirecional dentro do console IVM via API nativa Guest Operations do ESXi; substitui o atalho para cliente externo introduzido na 0.7.15.
+- Autenticação explícita com as credenciais do usuário da sessão gráfica, exclusivamente em memória; execução de operações específicas de clipboard e transferência por ticket de arquivo temporário no ESXi confiável, com limpeza ao final. Sem simulação de Enter/Tab e sem serviço de rede adicional.
+- Windows/Windows Server gráfico e Linux X11/Wayland (VMware Tools, sessão interativa e utilitário nativo de clipboard compatível); em servidor Linux sem desktop, use SSH integrado. Suporte de texto até 1 MiB, não de arquivos ou imagens.
+- Operações restritas ao console autorizado, à VM e à aba ativa nas janelas de console; rejeita somente leitura, tickets externos e operações simultâneas. Compatibilidade com convidados reais a validar.
+
+## 0.7.15 — compilação de teste
 
 - Console ESXi: opção de abrir a VM selecionada no VMware Remote Console (VMRC) instalado, mantendo a sessão integrada e as abas existentes. Disponível na barra do console e no menu da VM.
 - Alternativa oficial para clipboard bidirecional em hosts cujo WebMKS não compartilha o clipboard. Mantida a colagem sem digitação simulada no console integrado; a disponibilidade depende do transporte e do convidado.

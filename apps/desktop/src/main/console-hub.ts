@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { PermissionError, ValidationError } from '@ivm/core';
 import { openWebmksChannel, type WebmksChannel, type WebmksOptions } from '@ivm/provider-esxi';
 import type { Logger } from '@ivm/security';
 import type { ConsoleTicket } from '@ivm/service';
@@ -9,7 +10,10 @@ export interface SenderLike {
   isDestroyed?(): boolean;
   startDrag?(item: { files: string[]; icon: string }): void;
 }
-export interface ConsoleService { acquireConsole(input: unknown): Promise<ConsoleTicket> }
+export interface ConsoleService {
+  acquireConsole(input: unknown): Promise<ConsoleTicket>;
+  guestClipboard?(ref:VmRef,credentials:{username:string;password:string},action:'probe'|'read'|'write',contents?:string,signal?:AbortSignal):Promise<string>;
+}
 
 /**
  * Filtro do que o cliente envia ao host numa sessão SOMENTE LEITURA (RFB): deixa passar o handshake e os pedidos de tela,
@@ -43,7 +47,7 @@ export class RfbInputFilter {
   }
 }
 
-interface Session { chan: WebmksChannel; owner: SenderLike; filter: RfbInputFilter | null; ref: Partial<VmRef> }
+interface Session { chan: WebmksChannel; owner: SenderLike; filter: RfbInputFilter | null; ref: Partial<VmRef>; abort:AbortController; guest?:{username:string;password:string}; guestBusy?:boolean }
 
 /** Sessões de console abertas pelo processo principal; o ticket nunca sai daqui nem vai para o log. */
 export class ConsoleHub {
@@ -60,13 +64,60 @@ export class ConsoleHub {
     const chan = await this.open({
       host: t.host, port: t.port, pin: t.pin, ticket: t.ticket,
       onData: (d) => { if (alive()) owner.send(IPC_EVENTS.consoleData, id, d); },
-      onClose: (reason) => { this.sessions.delete(id); if (alive()) owner.send(IPC_EVENTS.consoleState, id, { closed: true, reason }); },
+      onClose: (reason) => { this.sessions.get(id)?.abort.abort();this.sessions.delete(id); if (alive()) owner.send(IPC_EVENTS.consoleState, id, { closed: true, reason }); },
     });
     if (!alive()) { chan.close(); throw new Error('Janela do console encerrada.'); }
     const ref=(input??{}) as Partial<VmRef>;
-    this.sessions.set(id, { chan, owner, ref:{connectionId:ref.connectionId,vmId:ref.vmId}, filter: t.viewOnly ? new RfbInputFilter() : null });
+    this.sessions.set(id, { chan, owner, ref:{connectionId:ref.connectionId,vmId:ref.vmId},abort:new AbortController(), filter: t.viewOnly ? new RfbInputFilter() : null });
     this.logger.info('console aberto', { sessionId: id, viewOnly: t.viewOnly });
     return { id, viewOnly: t.viewOnly, title: t.title };
+  }
+
+  /** No arbitrary guest commands or clipboard contents are accepted from the renderer.
+   * The OS clipboard and the guest credentials stay in the main process. */
+  async guestClipboard(owner:SenderLike,input:unknown,clipboard:{read():string|Promise<string>;write(text:string):void|Promise<void>},authorized:()=>boolean):Promise<null>{
+    const p=input as Record<string,unknown>|null;
+    const id=p?.['sessionId'];
+    const s=typeof id==='string'?this.sessions.get(id):undefined;
+    if(!s||s.owner!==owner||s.filter||!authorized()||s.ref.connectionId!==p?.['connectionId']||s.ref.vmId!==p?.['vmId']||
+       typeof s.ref.connectionId!=='string'||typeof s.ref.vmId!=='string')
+      throw new PermissionError('Clipboard do convidado: sessão não autorizada.');
+    const still=()=>this.sessions.get(id as string)===s&&!s.abort.signal.aborted&&!(owner.isDestroyed?.()??false)&&authorized();
+    const ref:VmRef={connectionId:s.ref.connectionId,vmId:s.ref.vmId};
+    const action=p?.['action'];
+    if(s.guestBusy)throw new ValidationError('Aguarde a operação de clipboard em andamento.');
+    if(action==='disable'){s.guest=undefined;return null;}
+    if(!this.service.guestClipboard)throw new ValidationError('Guest Operations indisponível.');
+    if(action!=='enable'&&action!=='copy'&&action!=='paste')throw new ValidationError('Ação de clipboard inválida.');
+    let creds=s.guest;
+    if(action==='enable'){
+      const username=p?.['username'],password=p?.['password'];
+      // eslint-disable-next-line no-control-regex
+      if(typeof username!=='string'||!username.trim()||username.length>256||typeof password!=='string'||!password||password.length>4096||/[\x00-\x1f\x7f]/.test(username+password))
+        throw new ValidationError('Informe as credenciais válidas do usuário da VM.');
+      creds={username,password};
+    }
+    if(!creds)throw new ValidationError('Conecte o clipboard pelo VMware Tools primeiro.');
+    s.guestBusy=true;
+    const signal=AbortSignal.any([s.abort.signal,AbortSignal.timeout(45000)]);
+    try{
+      if(action==='enable'){
+        await this.service.guestClipboard(ref,creds,'probe',undefined,signal);
+        if(!still())throw new PermissionError('O console não está mais ativo.');
+        s.guest=creds;
+      }else if(action==='copy'){
+        const text=await this.service.guestClipboard(ref,creds,'read',undefined,signal);
+        if(!still()||s.guest!==creds)throw new PermissionError('O console não está mais ativo.');
+        if(text)await clipboard.write(text);
+      }else{
+        const text=await clipboard.read();
+        if(!still()||s.guest!==creds)throw new PermissionError('O console não está mais ativo.');
+        if(!text)throw new ValidationError('A área de transferência do PC está sem texto.');
+        await this.service.guestClipboard(ref,creds,'write',text,signal);
+        if(!still()||s.guest!==creds)throw new PermissionError('O console não está mais ativo.');
+      }
+      return null;
+    }finally{s.guestBusy=false;}
   }
 
   send(owner: SenderLike, id: unknown, data: unknown): void {
@@ -82,6 +133,7 @@ export class ConsoleHub {
     const s = typeof id === 'string' ? this.sessions.get(id) : undefined;
     if (!s || s.owner !== owner) return;
     this.sessions.delete(id as string);
+    s.abort.abort();s.guest=undefined;
     s.chan.close();
   }
 
@@ -89,5 +141,5 @@ export class ConsoleHub {
 
   closeOwner(owner: SenderLike): void { for (const [id,s] of this.sessions) if(s.owner===owner)this.close(owner,id); }
 
-  closeAll(): void { for (const [id, s] of this.sessions) { this.sessions.delete(id); s.chan.close(); } }
+  closeAll(): void { for (const [id, s] of this.sessions) { this.sessions.delete(id); s.abort.abort();s.guest=undefined;s.chan.close(); } }
 }

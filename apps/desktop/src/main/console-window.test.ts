@@ -2,7 +2,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { IPC_CHANNELS, IPC_EVENTS, IPC_SEND, type ConnectionDTO } from '@ivm/shared';
 import type { SenderLike } from './console-hub';
 
-const openExternal=vi.hoisted(()=>vi.fn(async(_url:string)=>undefined));
 const windows=vi.hoisted(()=>[] as Array<{options:unknown;webContents:SenderLike;destroy():void;isDestroyed():boolean;setFullScreen:(enabled:boolean)=>void}>);
 vi.mock('electron',async()=>{
   const {EventEmitter}=await import('node:events');
@@ -19,19 +18,19 @@ vi.mock('electron',async()=>{
     loadFile(){return Promise.resolve();}
     destroy(){this.dead=true;this.emit('closed');}
   }
-  return {BrowserWindow:MockWindow,dialog:{showErrorBox:vi.fn()},shell:{openExternal}};
+  return {BrowserWindow:MockWindow,dialog:{showErrorBox:vi.fn()}};
 });
 vi.mock('./window-layout',()=>({applicationIcon:()=>undefined,windowLayout:()=>({restored:{x:0,y:0,width:1000,height:600},track:()=>undefined})}));
 import { ConsoleWindows } from './console-window';
 
-beforeEach(()=>{windows.length=0;openExternal.mockReset().mockResolvedValue(undefined);});
+beforeEach(()=>{windows.length=0;});
 const a={connectionId:'c1',vmId:'c1:1'},b={connectionId:'c1',vmId:'c1:2'},c={connectionId:'c1',vmId:'c1:3'};
 function setup(){
   const main={webContents:{send:vi.fn()},isDestroyed:()=>false,setFullScreen:vi.fn()};
-  const connection={id:'c1',platform:'esxi',enabled:true,tlsStatus:'trusted',readOnly:false,host:'192.168.1.50',port:443} as ConnectionDTO;
+  const connection={id:'c1',platform:'esxi',enabled:true,tlsStatus:'trusted'} as ConnectionDTO;
   const svc={listConnections:()=>[connection],getVmDetails:vi.fn(async()=>({name:'Lab',powerState:'on',clipboardEnabled:false}))};
   const hub={closeOwner:vi.fn(),closeVm:vi.fn()};
-  return {main,hub,connection,svc,manager:new ConsoleWindows(svc as never,hub,main as never,'/tmp')};
+  return {main,hub,manager:new ConsoleWindows(svc as never,hub,main as never,'/tmp')};
 }
 it('agrupa consoles, evita duplicados e restringe acesso às VMs de cada janela',async()=>{
   const {main,manager,hub}=setup();
@@ -88,47 +87,4 @@ it('tela cheia nativa afeta apenas a janela autorizada e aceita restaurar',async
   manager.fullscreen(main.webContents,true);
   expect(main.setFullScreen).toHaveBeenCalledWith(true);
   manager.destroy();
-});
-
-
-it('abre a VM ativa no VMRC instalado sem senha/ticket e sem fechar ou reconectar o console integrado',async()=>{
-  const {main,manager,hub}=setup();
-  await manager.open(main.webContents,a);
-  await manager.open(main.webContents,b);
-  const first=windows[0]!;
-  expect(manager.allows(first.webContents,IPC_CHANNELS.consoleVmrcOpen,a)).toBe(false);
-  await expect(manager.openVmrc(first.webContents,a)).rejects.toThrow(/não autorizada/);
-  await expect(manager.openVmrc({send:vi.fn()},b)).rejects.toThrow(/não autorizada/);
-  expect(manager.allows(first.webContents,IPC_CHANNELS.consoleVmrcOpen,b)).toBe(true);
-  await manager.openVmrc(first.webContents,{...b,host:'host-injetado',url:'https://host-injetado'});
-  expect(openExternal).toHaveBeenCalledTimes(1);
-  expect(openExternal).toHaveBeenCalledWith('vmrc://192.168.1.50:443/?moid=2');
-  expect(manager.context(first.webContents).tabs).toHaveLength(2);
-  expect(hub.closeVm).not.toHaveBeenCalled();
-  expect(hub.closeOwner).not.toHaveBeenCalled();
-  await manager.openVmrc(main.webContents,a);
-  expect(openExternal).toHaveBeenLastCalledWith('vmrc://192.168.1.50:443/?moid=1');
-  manager.destroy();
-});
-it('bloqueia modo somente leitura, VM desligada, destino/ID inválidos e endereço não confiável',async()=>{
-  const {main,manager,connection,svc}=setup();
-  connection.readOnly=true;
-  await expect(manager.openVmrc(main.webContents,a)).rejects.toThrow(/somente leitura/);
-  connection.readOnly=false;connection.tlsStatus='pending';
-  await expect(manager.openVmrc(main.webContents,a)).rejects.toThrow(/não confiável/);
-  connection.tlsStatus='trusted';connection.host='host@outro';
-  await expect(manager.openVmrc(main.webContents,a)).rejects.toThrow(/Endereço ESXi inválido/);
-  connection.host='192.168.1.50';
-  await expect(manager.openVmrc(main.webContents,{connectionId:'c1',vmId:'c1:1&foo=bar'})).rejects.toThrow(/Identificador/);
-  svc.getVmDetails.mockResolvedValueOnce({name:'Lab',powerState:'off',clipboardEnabled:false});
-  await expect(manager.openVmrc(main.webContents,a)).rejects.toThrow(/Ligue/);
-  expect(openExternal).not.toHaveBeenCalled();
-});
-it('formata IPv6, respeita a porta do cadastro e trata falha de abertura sem expor detalhes do sistema',async()=>{
-  const {main,manager,connection}=setup();
-  connection.host='2001:db8::1';connection.port=8443;
-  await manager.openVmrc(main.webContents,a);
-  expect(openExternal).toHaveBeenCalledWith('vmrc://[2001:db8::1]:8443/?moid=1');
-  openExternal.mockRejectedValueOnce(new Error('erro interno do shell'));
-  await expect(manager.openVmrc(main.webContents,a)).rejects.toThrow(/Instale o VMRC/);
 });

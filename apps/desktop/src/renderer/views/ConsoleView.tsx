@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import RFB from '@novnc/novnc';
-import type { ConsoleEvent } from '@ivm/shared';
+import type { ConsoleEvent, GuestClipboardRequest } from '@ivm/shared';
 import { errorMessage, unwrap } from '../api';
 import { ConfirmDialog } from '../components';
 import { VmIcon, VmIconButton } from '../vm-icons';
@@ -21,7 +21,7 @@ class IpcChannel {
 
 interface Props {
   connectionId: string; vmId: string; vmName: string; powered: boolean; clipboardEnabled: boolean; canEdit: boolean;
-  active?: boolean; vmrcAllowed?: boolean; onClipboardEnabled: () => void; onError: (m: string | null) => void;
+  active?: boolean; onClipboardEnabled: () => void; onError: (m: string | null) => void;
 }
 // noVNC 1.7 exposes these documented members, missing in its bundled TS declaration.
 type ConsoleRfb = RFB & {sendKey(keysym:number,code:string,down?:boolean):void;qualityLevel:number};
@@ -33,7 +33,7 @@ function savedColor(connectionId:string):ConsoleColorOrder{
 const isLocalInput=(el:Element)=>!!el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="dialog"], [role="alertdialog"]');
 
 
-export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnabled, canEdit, active=true, vmrcAllowed=false, onClipboardEnabled, onError }: Props) {
+export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnabled, canEdit, active=true, onClipboardEnabled, onError }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const surface=useRef<HTMLDivElement>(null);
   const activeRef=useRef(active);
@@ -63,17 +63,15 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
   const [fit, setFit] = useState(true);
   const [viewOnly, setViewOnly] = useState(false);
   const [askClip, setAskClip] = useState(false);
-  const [vmrcOpening,setVmrcOpening]=useState(false);
-  const openVmrc=async()=>{
-    if(!active||!vmrcAllowed||viewOnly||vmrcOpening||!window.ivm.openVmrc)return;
-    setVmrcOpening(true);
-    try{await unwrap(window.ivm.openVmrc({connectionId,vmId}));}
-    catch(e){onError(errorMessage(e));}
-    finally{setVmrcOpening(false);}
-  };
+  const [guestDialog,setGuestDialog]=useState(false);
+  const [guestEnabled,setGuestEnabled]=useState(false);
+  const guestEnabledRef=useRef(false);
+  const guestBusyRef=useRef(false);
+  const [guestBusy,setGuestBusy]=useState(false);
 
   const stop = useCallback(() => {
     generation.current++; pasteEpoch.current++; clipboardRevision.current++; ready.current=false; last.current='';
+    guestEnabledRef.current=false;setGuestEnabled(false);setGuestDialog(false);
     off.current?.(); off.current = null;
     try { rfb.current?.disconnect(); } catch { /* já desconectado */ }
     rfb.current = null;
@@ -83,7 +81,33 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
 
   const currentInput = useCallback((r: ConsoleRfb, epoch: number) =>
     activeRef.current && ready.current && clipboardRef.current && rfb.current===r && !r.viewOnly && pasteEpoch.current===epoch, []);
+  // Only an explicit session opt-in enables Guest Operations. Credentials are
+  // passed once from this form and retained only by the process principal.
+  const guestRequest=useCallback(async(action:'enable'|'disable'|'copy'|'paste',credentials?:{username:string;password:string}):Promise<boolean>=>{
+    const r=rfb.current,id=sessionId.current,api=window.ivm.guestClipboard;
+    if(!r||!id||!api||!currentInput(r,pasteEpoch.current)||guestBusyRef.current)return false;
+    if(action==='enable'&&!credentials)return false;
+    guestBusyRef.current=true;setGuestBusy(true);
+    try{
+      const base={connectionId,vmId,sessionId:id};
+      const req:GuestClipboardRequest=action==='enable'?{...base,action,username:credentials!.username,password:credentials!.password}:{...base,action};
+      await unwrap(api(req));
+      if(rfb.current!==r||sessionId.current!==id||!ready.current)return false;
+      if(action==='enable'||action==='disable'){guestEnabledRef.current=action==='enable';setGuestEnabled(action==='enable');}
+      return true;
+    }catch(e){if(rfb.current===r)onError(errorMessage(e));return false;}
+    finally{guestBusyRef.current=false;setGuestBusy(false);}
+  },[connectionId,vmId,currentInput,onError]);
+
+  const submitGuest=(e:FormEvent<HTMLFormElement>)=>{
+    e.preventDefault();
+    const form=e.currentTarget,values=new FormData(form);
+    const username=String(values.get('guestUser')??''),password=String(values.get('guestPassword')??'');
+    form.reset();setGuestDialog(false);
+    void guestRequest('enable',{username,password});
+  };
   const syncClipboard = useCallback(async (force=false):Promise<boolean> => {
+    if(guestEnabledRef.current)return force?guestRequest('paste'):false;
     const r=rfb.current,epoch=pasteEpoch.current;
     if(!r||!currentInput(r,epoch)||(!force&&pastePending.current))return false;
     const revision=++clipboardRevision.current;
@@ -102,7 +126,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       if(force&&currentInput(r,epoch))onError(errorMessage(e));
       return false;
     }
-  },[currentInput,onError]);
+  },[currentInput,onError,guestRequest]);
 
   const pasteToVm = useCallback(async (shift=false)=>{
     const session=rfb.current,epoch=pasteEpoch.current;
@@ -110,7 +134,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
     pastePending.current=true;setPasting(true);
     clipboardRevision.current++; // invalida sincronizações automáticas anteriores
     try{
-      // Primeiro transfere o texto como clipboard RFB, nunca como digitação.
+      // Primeiro transfere o texto pelo clipboard (Guest Operations ou RFB), nunca como digitação.
       // Depois envia SOMENTE Ctrl+V (ou Ctrl+Shift+V, atalho de terminal).
       if(await syncClipboard(true)&&currentInput(session,epoch)){
         sendConsoleClipboardShortcut(session,'v',shift);
@@ -121,9 +145,17 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
 
   const copyFromVm=useCallback((shift:boolean)=>{
     const r=rfb.current;
-    if(!r||!currentInput(r,pasteEpoch.current))return;
+    if(!r||!currentInput(r,pasteEpoch.current)||guestBusyRef.current)return;
     sendConsoleClipboardShortcut(r,'c',shift);
-  },[currentInput]);
+    if(guestEnabledRef.current){
+      // Give the focused guest application time to process the native Copy.
+      // Do not poll or read clipboard contents in the background.
+      void (async()=>{
+        await new Promise(resolve=>setTimeout(resolve,180));
+        if(rfb.current===r&&guestEnabledRef.current&&currentInput(r,pasteEpoch.current))await guestRequest('copy');
+      })();
+    }
+  },[currentInput,guestRequest]);
 
   // Dentro do canvas, o noVNC continua responsável pelo teclado. Só a colagem
   // espera o clipboard do PC chegar antes de repassar o mesmo atalho à VM.
@@ -146,7 +178,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       if(tab?.getAttribute('aria-selected')==='false')return;
       const name=e.key.toLowerCase();
       if(name!=='c'&&name!=='v')return;
-      if(inGuest(target)&&name==='c')return; // cópia normal do teclado no convidado
+      if(inGuest(target)&&name==='c'&&!guestEnabledRef.current)return; // cópia normal quando o servidor fornece clipboard RFB
       // Preserve a seleção de texto do próprio aplicativo.
       if(name==='c'&&window.getSelection()?.toString())return;
       e.preventDefault();e.stopPropagation();
@@ -202,10 +234,10 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       const r = new RFB(box.current!, ch, { shared: true }) as ConsoleRfb;
       r.scaleViewport = fit; r.viewOnly = s.viewOnly; r.focusOnClick = true; r.showDotCursor = true; r.qualityLevel=9;
       r.addEventListener('connect', () => { if(attempt!==generation.current)return; ready.current=true; setStatus('connected'); setInfo(s.viewOnly ? 'Somente visualização (conexão em modo somente leitura).' : 'Conectado.');  });
-      r.addEventListener('disconnect', () => { if (attempt !== generation.current) return; ready.current=false; pasteEpoch.current++; setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => !x || x === 'Conectado.' || x.startsWith('Somente visualização') ? 'Console desconectado.' : x); });
+      r.addEventListener('disconnect', () => { if (attempt !== generation.current) return; ready.current=false; guestEnabledRef.current=false;setGuestEnabled(false);pasteEpoch.current++; setStatus((x) => (x === 'error' ? x : 'closed')); setInfo((x) => !x || x === 'Conectado.' || x.startsWith('Somente visualização') ? 'Console desconectado.' : x); });
       r.addEventListener('securityfailure', () => { setStatus('error'); setInfo('Falha de segurança ao abrir o console.'); });
       r.addEventListener('clipboard', (e) => {
-        if(s.viewOnly||!clipboardRef.current||!activeRef.current||attempt!==generation.current)return;
+        if(s.viewOnly||!clipboardRef.current||!activeRef.current||attempt!==generation.current||guestEnabledRef.current)return;
         const text = (e as CustomEvent<{ text: string }>).detail.text;
         if(typeof text!=='string')return;
         clipboardRevision.current++; // descarta leitura do PC iniciada antes desta cópia
@@ -252,9 +284,10 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
         </span>
         <VmIconButton icon={status === 'connected' ? 'restart' : 'connect'} label={status === 'connected' ? 'Reconectar' : 'Conectar'} disabled={status === 'connecting'} onClick={() => void start()} />
         <VmIconButton icon="keyboard" label="Ctrl+Alt+Del" disabled={status !== 'connected' || viewOnly} onClick={() => rfb.current?.sendCtrlAltDel()} />
-        <VmIconButton icon="clipboard" label="Colar do PC na VM" disabled={status !== 'connected' || viewOnly || !clipboardEnabled || pasting} onClick={() => void pasteToVm()} />
-        <VmIconButton icon="clipboardSync" label="Sincronizar área de transferência" disabled={status !== 'connected' || viewOnly || !clipboardEnabled || pasting} onClick={() => void syncClipboard(true)} />
-        {vmrcAllowed&&window.ivm.openVmrc&&<VmIconButton icon="vmrc" label="Abrir no VMware Remote Console (VMRC)" disabled={vmrcOpening||viewOnly||!active} onClick={()=>void openVmrc()}/>}
+        <VmIconButton icon="clipboard" label="Colar do PC na VM" disabled={status !== 'connected' || viewOnly || !clipboardEnabled || pasting || guestBusy} onClick={() => void pasteToVm()} />
+        <VmIconButton icon="clipboardSync" label="Sincronizar área de transferência" disabled={status !== 'connected' || viewOnly || !clipboardEnabled || pasting || guestBusy} onClick={() => void syncClipboard(true)} />
+        {window.ivm.guestClipboard&&<VmIconButton icon="clipboardLink" label={guestEnabled?'Desconectar clipboard VMware Tools':'Conectar clipboard bidirecional (VMware Tools)'} pressed={guestEnabled} disabled={status!=='connected'||viewOnly||!clipboardEnabled||guestBusy||pasting} onClick={()=>guestEnabled?void guestRequest('disable'):setGuestDialog(true)}/>}
+        {guestEnabled&&<VmIconButton icon="clipboardCopy" label="Copiar da VM para o PC" disabled={status!=='connected'||viewOnly||guestBusy||pasting} onClick={()=>void guestRequest('copy')}/>}
         <VmIconButton icon="palette" label={color==='bgr'?'Cores ESXi (BGR) — alternar para RGB':'Cores padrão (RGB) — alternar para BGR'} pressed={color==='bgr'} onClick={toggleColor}/>
         <VmIconButton icon="fit" label="Ajustar à janela"  pressed={fit} onClick={() => setFit((value) => !value)} />
         <VmIconButton icon={fullscreen?'exitFullscreen':'fullscreen'} label={fullscreen?'Sair da tela cheia':'Tela cheia'} pressed={fullscreen} onClick={() => void toggleFullscreen()} />
@@ -264,7 +297,7 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       </div>
       {!clipboardEnabled && (
         <p className="warn" role="note">
-          Copiar/colar entre o PC e esta VM está <strong>desabilitado</strong> na configuração da VM. Habilite, desligue e ligue a VM e use VMware Tools/open-vm-tools. Em servidores sem compartilhamento de clipboard no WebMKS, utilize o VMRC.{' '}
+          Copiar/colar entre o PC e esta VM está <strong>desabilitado</strong> (padrão do ESXi). Para usar, é preciso habilitar na VM, reiniciá-la e ter o VMware Tools/open-vm-tools no sistema convidado.{' '}
           {canEdit && <button onClick={() => setAskClip(true)}>Habilitar copiar/colar</button>}
         </p>
       )}
@@ -273,6 +306,18 @@ export function ConsoleView({ connectionId, vmId, vmName, powered, clipboardEnab
       </svg>
       <div className="console-screen" ref={box} tabIndex={-1} aria-label="Tela da máquina virtual"
         style={{'--console-frame-filter':wireBgr?'url("#'+filterId+'")':'none'} as CSSProperties} />
+      {guestDialog&&(
+        <div className="overlay">
+          <form className="dialog" role="dialog" aria-label="Clipboard bidirecional VMware Tools" onSubmit={submitGuest}>
+            <h3>Clipboard bidirecional</h3>
+            <p>Entre com a conta que está conectada ao desktop da VM <strong>{vmName}</strong>. A senha será mantida somente durante esta sessão de console.</p>
+            <label>Usuário da VM<input name="guestUser" autoComplete="off" required maxLength={256}/></label>
+            <label>Senha da VM<input name="guestPassword" type="password" autoComplete="off" required maxLength={4096}/></label>
+            <p className="muted">Exige VMware Tools e uma sessão gráfica ativa. Para servidores Linux sem desktop, use o SSH integrado.</p>
+            <div className="actions"><button type="button" onClick={()=>setGuestDialog(false)}>Cancelar</button><button type="submit">Conectar</button></div>
+          </form>
+        </div>
+      )}
       {askClip && (
         <ConfirmDialog title="Habilitar copiar/colar nesta VM?" confirmLabel="Habilitar"
           summary={[['Máquina virtual', vmName], ['O que muda', 'isolation.tools.copy/paste.disable = FALSE no arquivo da VM'], ['Atenção', 'Vale após reiniciar (desligar e ligar) a VM. Reduz o isolamento entre a VM e o PC de quem acessa o console.']]}

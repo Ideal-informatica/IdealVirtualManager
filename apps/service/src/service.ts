@@ -53,6 +53,7 @@ export class IvmService {
   private readonly probe: (host: string, port: number) => Promise<CertificateInfo>;
   private readonly runtimeStatus = new Map<string, ConnectionStatus>();
   private readonly pool = new Map<string, Provider>();
+  private readonly guestClipboardBusy = new Set<string>();
   private readonly deploymentSessions = new Set<Provider>();
   private readonly esxiTasks:EsxiTasks;
   private readonly taskReconciliation=new Set<string>();
@@ -423,6 +424,22 @@ export class IvmService {
       this.record('console.open', 'failure', correlationId, conn, { vmId, code: err instanceof IvmError ? err.code : 'INTERNAL' });
       throw err;
     }
+  }
+
+  /** Credenciais de convidado ficam somente na sessão de console no processo principal. */
+  async guestClipboard(ref:{connectionId:string;vmId:string},credentials:{username:string;password:string},action:'probe'|'read'|'write',contents?:string,signal?:AbortSignal):Promise<string>{
+    const {connectionId,vmId}=parseVmRef(ref);
+    const conn=this.vmTarget(connectionId,vmId);
+    if(conn.platform!=='esxi'||conn.readOnly||!conn.tlsFingerprintSha256)throw new PermissionError('Clipboard do convidado exige uma conexão ESXi confiável e não somente leitura.');
+    const key=JSON.stringify([connectionId,vmId]);
+    if(this.guestClipboardBusy.has(key))throw new ValidationError('Outra operação de clipboard está em andamento nesta VM.');
+    this.guestClipboardBusy.add(key);
+    try{
+      return await this.withProvider(conn,async p=>{
+        if(!(p instanceof EsxiProvider))throw new ValidationError('Guest Operations exige um ESXi real.');
+        return p.guestClipboard(vmId,credentials,action,contents,signal);
+      });
+    }finally{this.guestClipboardBusy.delete(key);}
   }
 
   async getVmEditOptions(input: unknown): Promise<VmEditOptionsDTO> {

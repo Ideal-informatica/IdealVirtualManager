@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { type Readable, Transform } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
   AuthenticationError, IvmError, PermissionError, ProviderUnavailableError, TimeoutError,
@@ -13,7 +13,7 @@ const MAX_RESPONSE = 32 * 1024 * 1024;
 
 export interface ServiceContent {
   rootFolder: string; propertyCollector: string; sessionManager: string; viewManager: string;
-  fileManager: string; ovfManager: string; taskManager: string;
+  fileManager: string; ovfManager: string; taskManager: string; guestOperationsManager: string;
   fullName: string; version: string; build: string; apiVersion: string; apiType: string;
 }
 export interface MoProps { type: string; id: string; props: Record<string, unknown> }
@@ -175,7 +175,7 @@ export class VimClient {
     this.content = {
       rootFolder: str(rv, 'rootFolder') ?? '', propertyCollector: str(rv, 'propertyCollector') ?? '',
       sessionManager: str(rv, 'sessionManager') ?? '', viewManager: str(rv, 'viewManager') ?? '',
-      fileManager: str(rv, 'fileManager') ?? '', ovfManager: str(rv, 'ovfManager') ?? '', taskManager: str(rv, 'taskManager') ?? '',
+      fileManager: str(rv, 'fileManager') ?? '', ovfManager: str(rv, 'ovfManager') ?? '', taskManager: str(rv, 'taskManager') ?? '', guestOperationsManager: str(rv,'guestOperationsManager') ?? '',
       fullName: str(rv, 'about', 'fullName') ?? 'VMware ESXi', version: str(rv, 'about', 'version') ?? '',
       build: str(rv, 'about', 'build') ?? '', apiVersion, apiType: str(rv, 'about', 'apiType') ?? '',
     };
@@ -275,6 +275,35 @@ export class VimClient {
       throw new ValidationError('O ESXi devolveu uma URL de transferência fora do host confiável.');
     await this.fileRequest(create?'PUT':'POST',target.pathname+target.search,{stream,size,progress,
       type:create?'application/octet-stream':'application/x-vnd.vmware-streamVmdk',...(create?{headers:{Overwrite:'t'}}:{})},signal);
+  }
+
+  /** Guest Operations issues a short-lived URL; keep the transfer on the
+   * same pinned ESXi host. Never expose the ticket or follow redirects. */
+  private guestFilePath(url:string):string {
+    try{
+      const authority=this.o.host.includes(':')?'['+this.o.host.replace(/^\[|\]$/g,'')+']':this.o.host;
+      const expected=new URL('https://'+authority+':'+this.o.port);
+      const target=new URL(url);
+      if(target.hostname==='*'){target.hostname=expected.hostname;if(!target.port)target.port=expected.port;}
+      if(target.protocol!=='https:'||target.hostname!==expected.hostname||target.port!==expected.port||
+         target.username||target.password||target.hash||target.pathname!=='/guestFile'||!target.search)
+        throw new Error();
+      return target.pathname+target.search;
+    }catch{throw new ValidationError('O ESXi devolveu um endereço inválido para o arquivo temporário da VM.');}
+  }
+  async readGuestClipboardFile(url:string,size:number,signal?:AbortSignal):Promise<Buffer>{
+    if(!Number.isSafeInteger(size)||size<0||size>1024*1024)throw new ValidationError('Clipboard excede o limite de 1 MiB.');
+    const res=await this.fileRequest('GET',this.guestFilePath(url),undefined,signal);
+    const chunks:Buffer[]=[];let total=0;
+    try{
+      for await(const chunk of res){const b=Buffer.from(chunk);total+=b.length;if(total>size){res.destroy();throw new ValidationError('Tamanho do clipboard inválido.');}chunks.push(b);}
+      if(total!==size)throw new ValidationError('Transferência de clipboard incompleta.');
+      return Buffer.concat(chunks);
+    }finally{res.destroy();}
+  }
+  async writeGuestClipboardFile(url:string,bytes:Buffer,signal?:AbortSignal):Promise<void>{
+    if(bytes.length>1024*1024)throw new ValidationError('Clipboard excede o limite de 1 MiB.');
+    await this.fileRequest('PUT',this.guestFilePath(url),{stream:Readable.from([bytes]),size:bytes.length,type:'application/octet-stream',progress:()=>undefined},signal);
   }
 
   async retrieve(type: string, paths: string[], objectSet: string, signal?:AbortSignal): Promise<MoProps[]> {
