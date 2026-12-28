@@ -7,7 +7,7 @@ import type { ConsoleHub, SenderLike } from './console-hub';
 import { applicationIcon, windowLayout } from './window-layout';
 import { buildWebPreferences } from './window-options';
 
-interface Owned { win: BrowserWindow; context: ConsoleWindowContext; owner: SenderLike }
+interface Owned { win: BrowserWindow; context: ConsoleWindowContext; owner: Pick<SenderLike,'send'|'isDestroyed'> }
 
 /** Console windows are tied to a single VM, not a second administrative renderer. */
 export class ConsoleWindows {
@@ -46,7 +46,7 @@ export class ConsoleWindows {
     const {restored,track}=windowLayout(this.dataDir,false,false,'console:'+key);
     const icon=applicationIcon();
     const win=new BrowserWindow({
-      ...restored, minWidth:Math.min(640,restored.width),minHeight:Math.min(400,restored.height),
+      x:restored.x,y:restored.y,width:restored.width,height:restored.height,minWidth:Math.min(640,restored.width),minHeight:Math.min(400,restored.height),
       title:vm.name+' — Console · Ideal Virtual Manager',show:false,backgroundColor:'#171d26',autoHideMenuBar:true,
       ...(icon?{icon}:{}),webPreferences:{...buildWebPreferences(join(__dirname,'../preload/index.js')),additionalArguments:['--ivm-console']},
     });
